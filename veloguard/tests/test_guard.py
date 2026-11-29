@@ -8,6 +8,8 @@ that reached a root-run command, a fail-open path, or a check that never fired.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import socket
@@ -548,28 +550,6 @@ class Updater(unittest.TestCase):
             with self.assertRaises(updater.UpdateError):
                 updater.stage_kernel(self.manifest("7.2.11"), dry_run=True)
 
-    def guard_manifest(self, version):
-        art = self.d / "rel.tar.gz"
-        art.write_bytes(b"release")
-        mf = self.d / "guard-manifest.json"
-        mf.write_text(json.dumps({"veloguard": {"version": version, "artifact": str(art),
-                                                "sha256": updater.sha256(art)}}))
-        subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(self.key), "-out",
-                        str(mf) + ".sig", str(mf)], check=True)
-        return str(mf)
-
-    def test_guard_downgrade_refused_and_not_offered(self):
-        # a validly-signed old manifest (replay, stale mirror) must not roll the guard back
-        with mock.patch.object(updater, "local_veloguard_version", return_value="0.3.0"):
-            old = self.guard_manifest("0.2.9")
-            self.assertFalse(updater.check(old)["domains"]["veloguard"]["update_available"])
-            with self.assertRaises(updater.UpdateError):
-                updater.apply_veloguard(old, dry_run=True)
-            self.assertIn("already at", updater.apply_veloguard(self.guard_manifest("0.3.0"), dry_run=True))
-            new = self.guard_manifest("0.3.1")
-            self.assertTrue(updater.check(new)["domains"]["veloguard"]["update_available"])
-            self.assertIn("[dry-run]", updater.apply_veloguard(new, dry_run=True))
-
     def test_package_name_cannot_traverse(self):
         with mock.patch.object(updater, "local_kernel_version", return_value="none"), \
              mock.patch.object(updater, "running_kernel_version", return_value="6.0"):
@@ -586,6 +566,269 @@ class Updater(unittest.TestCase):
         self.assertEqual(updater._norm_kver("7.2.0"), "7.2")
         self.assertGreater(updater._vercmp("7.2.11", "7.2.9"), 0)
         self.assertLess(updater._vercmp("7.0", "7.2.11"), 0)
+
+
+class VeloGuardRelease(unittest.TestCase):
+    """The veloguard and system streams against a local repository with real
+    commits, a throwaway signing key, a temp root and a fake pacman."""
+
+    STUB_LAYOUT = """#!/usr/bin/env bash
+set -eu
+while [ $# -gt 0 ]; do
+  case "$1" in --src) S="$2"; shift ;; --root) R="$2"; shift ;; --mode) shift ;; esac; shift
+done
+mkdir -p "$R/opt/veloguard" "$R/etc/veloguard"
+cp "$S/veloguard/VERSION" "$R/opt/veloguard/VERSION"
+cp "$S/conf/app.conf" "$R/etc/veloguard/app.conf"
+if [ -f "$S/conf/extra.txt" ]; then cp "$S/conf/extra.txt" "$R/opt/veloguard/extra.txt"; fi
+"""
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(prefix="vg-rel-"))
+        self.addCleanup(subprocess.run, ["rm", "-rf", "--", str(self.d)])
+        key = self.d / "k.pem"
+        subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(key)],
+                       check=True, capture_output=True)
+        subprocess.run(["openssl", "ec", "-in", str(key), "-pubout", "-out", str(self.d / "pub.pem")],
+                       check=True, capture_output=True)
+        self.key = key
+        self.origin = self.d / "origin"
+        self.root = self.d / "root"
+        self.root.mkdir()
+        self.git("init", "-q", "-b", "main", str(self.origin), cwd=self.d)
+        (self.origin / "iso").mkdir()
+        (self.origin / "iso/install-tree.sh").write_text(self.STUB_LAYOUT)
+        (self.origin / "veloguard/provision").mkdir(parents=True)
+        (self.origin / "veloguard/provision/sysdeploy.py").write_text(
+            (HERE.parent / "provision" / "sysdeploy.py").read_text())
+        (self.origin / "conf").mkdir()
+        (self.origin / ".gitignore").write_text("*.secret\n")
+        self.A = self.commit("0.1.0", "setting=1\n", "A")
+        self.B = self.commit("0.2.0", "setting=2\n", "B", extra="new in B\n")
+        self.git("checkout", "-q", "-b", "side", self.A)
+        self.C = self.commit("0.1.9", "setting=side\n", "C")
+        self.git("checkout", "-q", "main")
+        self.patches = [mock.patch.object(updater, k, v) for k, v in {
+            "PUBKEY": self.d / "pub.pem", "REPO_URL": str(self.origin),
+            "UPGRADE_CONF": self.d / "upgrade.conf", "UPGRADE_STATE": self.d / "state",
+            "UPGRADE_CACHE": self.d / "cache", "BUILD_STAMP": self.d / "veloguard-build",
+            "PACKAGE_LISTS": self.d / "lists", "PACMAN_CONF": self.d / "pacman.conf",
+            "ROOT": self.root, "LOCK": self.d / "lock"}.items()]
+        self.patches += [mock.patch.object(updater, "_booted", return_value=False),
+                         mock.patch.object(updater, "_log")]
+        for p in self.patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def git(self, *args, cwd=None):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                               "-c", "commit.gpgsign=false", *args], cwd=cwd or self.origin,
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, version, conf, msg, extra=None):
+        (self.origin / "veloguard/VERSION").write_text(version + "\n")
+        (self.origin / "conf/app.conf").write_text(conf)
+        if extra:
+            (self.origin / "conf/extra.txt").write_text(extra)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", msg)
+        return self.git("rev-parse", "HEAD")
+
+    def manifest(self, commit=None, version="0.2.0", tamper=False):
+        v = {"version": version}
+        if commit:
+            v["commit"] = commit
+        mf = self.d / f"manifest-{(commit or 'none')[:8]}.json"
+        mf.write_text(json.dumps({"veloguard": v}))
+        subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(self.key), "-out", str(mf) + ".sig",
+                        str(mf)], check=True)
+        if tamper:
+            mf.write_text(json.dumps({"veloguard": {"version": version, "commit": self.C}}))
+        return str(mf)
+
+    def deploy(self, commit, **kw):
+        rel = updater.fetch_release(self.manifest(commit), **kw)
+        updater.apply_veloguard(rel, dry_run=False)
+        return rel
+
+    def test_signed_release_is_verified_fetched_and_deployed(self):
+        rel = updater.fetch_release(self.manifest(self.B))
+        self.assertEqual(rel.commit, self.B)
+        self.assertIn("signed release 0.2.0", rel.how)
+        self.assertIn("[dry run]", updater.apply_veloguard(rel, dry_run=True))
+        self.assertFalse((self.root / "opt/veloguard/VERSION").exists())     # a preview changes nothing
+        updater.apply_veloguard(rel, dry_run=False)
+        self.assertEqual((self.root / "opt/veloguard/VERSION").read_text(), "0.2.0\n")
+        self.assertEqual((self.root / "opt/veloguard/extra.txt").read_text(), "new in B\n")
+        self.assertEqual(updater.deployed_commit(), self.B)
+        self.assertEqual(os.stat(self.root / "etc/veloguard/app.conf").st_mode & 0o777, 0o644)
+        self.assertFalse(updater.check(self.manifest(self.B))["domains"]["veloguard"]["update_available"])
+        self.assertTrue(updater.fetch_release(self.manifest(self.B)).current)
+
+    def test_never_backwards_unless_asked(self):
+        self.deploy(self.B)
+        with self.assertRaisesRegex(updater.UpdateError, "older than the installed"):
+            updater.fetch_release(self.manifest(self.A))          # a replayed, older signed manifest
+        self.assertFalse(updater.check(self.manifest(self.A))["domains"]["veloguard"]["update_available"])
+        with self.assertRaisesRegex(updater.UpdateError, "another line of history"):
+            updater.fetch_release(self.manifest(self.C))
+        rel = updater.fetch_release(self.manifest(self.C), allow_downgrade=True)
+        self.assertTrue(any("--allow-downgrade" in n for n in rel.notes))
+
+    def test_what_isnt_signed_or_published_is_refused(self):
+        with self.assertRaisesRegex(updater.UpdateError, "INVALID"):
+            updater.fetch_release(self.manifest(self.B, tamper=True))
+        with self.assertRaises(updater.NotOffered):
+            updater.fetch_release(self.manifest(None))              # no commit named yet
+        self.assertFalse(updater.check(self.manifest(None))["domains"]["veloguard"]["update_available"])
+        with self.assertRaisesRegex(updater.UpdateError, "doesn't have"):
+            updater.fetch_release(self.manifest("0" * 40))
+        with mock.patch.object(updater, "PUBKEY", self.d / "no-key.pem"):
+            with self.assertRaises(updater.NotOffered):
+                updater.fetch_release()
+        self.assertFalse((self.root / "opt").exists())
+
+    def test_a_release_from_before_this_updater_is_refused(self):
+        self.git("rm", "-q", "iso/install-tree.sh")
+        self.git("commit", "-q", "-m", "no layout")
+        with self.assertRaisesRegex(updater.UpdateError, "predates"):
+            updater.fetch_release(self.manifest(self.git("rev-parse", "HEAD")))
+
+    def test_iso_install_takes_its_build_commit_as_the_floor(self):
+        updater.BUILD_STAMP.write_text(f"2026-11-01T00:00Z\n{self.B[:9]}\n")
+        with self.assertRaisesRegex(updater.UpdateError, "older than the installed"):
+            updater.fetch_release(self.manifest(self.A))
+        rel = updater.fetch_release(self.manifest(self.B))
+        self.assertTrue(rel.current)
+        self.assertIn("up to date", updater.apply_veloguard(rel, dry_run=False))
+        updater.BUILD_STAMP.write_text(f"2026-11-01T00:00Z\n{'1234567'}\n")   # a commit nobody has
+        with self.assertRaisesRegex(updater.UpdateError, "doesn't know the installed"):
+            updater.fetch_release(self.manifest(self.B))
+
+    def test_your_edits_are_kept_and_rollback_puts_the_files_back(self):
+        updater.BUILD_STAMP.write_text(f"2026-11-01T00:00Z\n{self.A}\n")
+        (self.root / "etc/veloguard").mkdir(parents=True)          # the ISO's files, one edited
+        (self.root / "opt/veloguard").mkdir(parents=True)
+        (self.root / "etc/veloguard/app.conf").write_text("setting=mine\n")
+        (self.root / "opt/veloguard/VERSION").write_text("0.1.0\n")
+        rel = self.deploy(self.B)
+        self.assertIsNotNone(rel.base)
+        self.assertEqual((self.root / "etc/veloguard/app.conf").read_text(), "setting=mine\n")
+        self.assertEqual((self.root / "etc/veloguard/app.conf.vgnew").read_text(), "setting=2\n")
+        self.assertEqual((self.root / "opt/veloguard/VERSION").read_text(), "0.2.0\n")
+        self.assertIn("1 replaced", updater.update_status())
+        self.assertIn("rolled back", updater.rollback_veloguard())
+        self.assertEqual((self.root / "opt/veloguard/VERSION").read_text(), "0.1.0\n")
+        self.assertFalse((self.root / "opt/veloguard/extra.txt").exists())
+        self.assertFalse((self.root / "etc/veloguard/app.conf.vgnew").exists())
+        self.assertEqual(updater.deployed_commit(), "")
+        with self.assertRaisesRegex(updater.UpdateError, "nothing to roll back"):
+            updater.rollback_veloguard()
+
+    def test_a_checkout_goes_in_as_it_is_and_a_branch_unsigned(self):
+        (self.origin / "conf/app.conf").write_text("setting=wip\n")      # not committed
+        (self.origin / "conf/new.txt").write_text("untracked\n")
+        (self.origin / "conf/token.secret").write_text("ignored\n")
+        rel = updater.fetch_release(source=str(self.origin))
+        self.assertEqual(rel.commit, self.B)
+        self.assertEqual((rel.tree / "conf/app.conf").read_text(), "setting=wip\n")
+        self.assertTrue((rel.tree / "conf/new.txt").is_file())
+        self.assertFalse((rel.tree / "conf/token.secret").exists())
+        self.assertTrue(any("aren't committed" in n for n in rel.notes))
+        updater.apply_veloguard(rel, dry_run=False)
+        self.assertFalse(updater.fetch_release(source=str(self.origin)).current)   # always laid down
+        rel = updater.fetch_release(allow_unsigned=True, branch="side", allow_downgrade=True)
+        self.assertEqual(rel.commit, self.C)
+        self.assertIn("UNSIGNED", rel.how)
+        updater.UPGRADE_CONF.write_text('ALLOW_UNSIGNED=yes\nBRANCH="main"\nREPO_URL=ext::sh -c evil\n')
+        self.assertEqual(updater.settings()["REPO_URL"], str(self.origin))   # odd values ignored
+        self.assertEqual(updater.fetch_release().commit, self.B)            # the owner's choice
+
+    def fake_pacman(self, fail=False):
+        bin_ = self.d / "bin"
+        bin_.mkdir(exist_ok=True)
+        (bin_ / "pacman").write_text(f"""#!/usr/bin/env bash
+log={self.d}/pacman.log
+echo "$*" >> "$log"
+conf=""; prev=""
+for a in "$@"; do [ "$prev" = --config ] && conf="$a"; prev="$a"; done
+case " $* " in
+  *" -T "*) exit 0 ;;
+  *" -Qq "*) exit 1 ;;
+  *" -Sy "*) exit 0 ;;
+  *" -Qu"*) printf 'linux 7.3.5-1 -> 7.3.6-1\\nhyprgraphics 0.6.0-1 -> 0.7.0-1\\n'; exit 0 ;;
+  *" -Su --print "*) echo "error: failed to prepare transaction"
+                    echo ":: installing hyprgraphics (0.7.0-1) breaks dependency 'libhyprgraphics.so=5-64' required by hyprland-multicursor"
+                    exit 1 ;;
+  *" -Syu "*) cp "$conf" {self.d}/seen.conf; {'exit 1' if fail else 'exit 0'} ;;
+esac
+""")
+        (bin_ / "pacman").chmod(0o755)
+        updater.PACMAN_CONF.write_text("[options]\nHoldPkg = pacman\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n")
+        (self.d / "lists").mkdir(exist_ok=True)
+        (self.d / "lists/packages.extra").write_text("git\nnano  # an editor\n")
+        p = mock.patch.dict(os.environ, {"PATH": f"{bin_}:{os.environ['PATH']}"})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def release_with_packages(self):
+        (self.origin / "iso/pkgs").mkdir(parents=True)
+        (self.origin / "iso/pkgs/veloguard.db.tar.gz").write_bytes(b"db")
+        (self.origin / "iso/packages.extra").write_text("git\nnano\nnewtool\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "packages")
+        return updater.fetch_release(self.manifest(self.git("rev-parse", "HEAD")))
+
+    def test_system_upgrade_carries_the_releases_packages(self):
+        self.fake_pacman()
+        rel = self.release_with_packages()
+        with mock.patch.object(updater.os, "geteuid", return_value=0):
+            self.assertIn("2 packages to upgrade", updater.upgrade_system(rel, dry_run=True))
+            self.assertEqual(updater.check(self.manifest(rel.commit), system=True)["domains"]["system"]["packages"], 2)
+        self.assertIn("this release adds newtool", updater.upgrade_system(rel, dry_run=True))
+        self.assertNotIn("-Syu", (self.d / "pacman.log").read_text())        # looking never syncs the system
+        out = updater.upgrade_system(rel, yes=True, dry_run=False)
+        self.assertIn("added newtool", out)
+        last = (self.d / "pacman.log").read_text().splitlines()[-1]
+        self.assertRegex(last, r"--config \S+ -Syu --noconfirm --needed newtool$")
+        seen = (self.d / "seen.conf").read_text()
+        self.assertIn(f"[veloguard]\nSigLevel = Optional TrustAll\nServer = file://{rel.tree}/iso/pkgs", seen)
+        self.assertIn("[core]", seen)
+
+    def test_a_held_back_upgrade_says_why_and_changes_nothing(self):
+        self.fake_pacman(fail=True)
+        rel = self.release_with_packages()
+        with self.assertRaisesRegex(updater.UpdateError, "hyprland-multicursor.*no rebuild"):
+            updater.upgrade_system(rel, yes=True, dry_run=False)
+        with self.assertRaisesRegex(updater.UpdateError, "none could be fetched"):
+            updater.upgrade_system(None, yes=True, dry_run=False)
+
+    def test_cli_previews_without_a_terminal_and_updates_with_apply_yes(self):
+        from guardd import __main__ as cli
+        self.fake_pacman()
+        with mock.patch.object(updater.os, "geteuid", return_value=0), \
+             mock.patch.object(updater, "DEFAULT_MANIFEST", self.manifest(self.B)), \
+             mock.patch.object(sys, "stdin", mock.Mock(isatty=lambda: False)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cli._update(["apply", "--domain", "veloguard"]), 0)
+            self.assertIn("preview only", out.getvalue())
+            self.assertFalse((self.root / "opt/veloguard/VERSION").exists())
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cli._update(["apply", "--apply", "--domain", "veloguard"]), 2)  # nobody to ask
+                self.assertEqual(cli._update(["apply", "--apply", "--yes", "--domain", "veloguard"]), 0)
+                self.assertEqual(cli._update(["apply", "--frobnicate"]), 2)
+            self.assertEqual((self.root / "opt/veloguard/VERSION").read_text(), "0.2.0\n")
+            self.assertFalse((updater.UPGRADE_CACHE / "work").exists())            # cleaned up
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli._update(["rollback"]), 0)
+        self.assertFalse((self.root / "opt/veloguard/VERSION").exists())
+
+    def test_one_update_at_a_time(self):
+        with updater.Lock():
+            with self.assertRaisesRegex(updater.UpdateError, "another update"):
+                with updater.Lock():
+                    pass
 
 
 class Honeypot(unittest.TestCase):
@@ -1413,6 +1656,8 @@ class RustCmdGuard(unittest.TestCase):
               "--vacuum-size=1M", "auditctl", "-D", "claude", "plugin", "plugins", "uninstall", "remove",
               "veloguard@veloguard", "veloguard-agent", "set", "mock", "guard", "use", "nc", "-e", "socat",
               "/dev/tcp/203.0.113.9/4444", "mkfs.ext4", "wipefs", "ufw", "iptables", "-F", "setenforce", "0",
+              "veloguard-update", "update", "apply", "--source", "--allow-unsigned", "--allow-downgrade",
+              "rollback", "sysdeploy.py", "/var/cache/veloguard/upgrade", "/etc/veloguard/upgrade.conf",
               "'", '"', "`", "\\", "\\\n", "\n", "\r\n", "\t", "\x1c", "\u2003", "\u3000", "  ", "'sys''temctl'",
               '"/opt/vel"oguard', "Σ", "ΣA", "İ", "K", "ẞ", "ﬁle", "-i.bak", "--", "x", "build/", "README.md",
               "~root/x", "../opt/veloguard", "//opt/veloguard", "$home/.config/veloguard/x"]

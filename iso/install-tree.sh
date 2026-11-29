@@ -4,7 +4,7 @@
 # updates: ONE layout, so an updated system matches a fresh install.
 #
 #   install-tree.sh --src REPO --root DIR --mode live        # iso/build.sh: the live image
-#   install-tree.sh --src REPO --root DIR --mode installed   # veloguard-upgrade: an installed system
+#   install-tree.sh --src REPO --root DIR --mode installed   # veloguard-update: an installed system
 #
 # DIR must not have /opt/veloguard yet (a fresh profile or staging tree).
 #
@@ -95,7 +95,7 @@ ln -sfn /usr/share/veloguard/themes/frost "$R/etc/skel/.config/veloguard/current
 # 6. the guard's tools on PATH (the launcher cd's into /opt/veloguard)
 for b in veloguard veloguard-install veloguard-install-gui veloguard-vpn veloguard-vpn-ui \
          veloguard-wifi-doctor veloguard-wifi-autodetect veloguard-wifi-trust \
-         veloguard-update veloguard-upgrade veloguard-netwatch veloguard-netid \
+         veloguard-update veloguard-netwatch veloguard-netid \
          veloguard-bulgarian-mode veloguard-mcp; do
   [ -e "$SRC/veloguard/bin/$b" ] || continue
   ln -sf "/opt/veloguard/bin/$b" "$R/usr/local/bin/$b"

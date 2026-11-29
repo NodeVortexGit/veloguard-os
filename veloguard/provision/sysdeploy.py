@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """sysdeploy — put a staged VeloGuard release onto a system without losing
-anyone's changes. veloguard-upgrade stages the release (iso/install-tree.sh
---mode installed) and hands it here. The rules, pacman-style:
+anyone's changes. veloguard-update stages the release (iso/install-tree.sh
+--mode installed) and hands it here — this script from the release itself,
+so its command line is a contract: an older updater calls a newer copy. The rules, pacman-style:
 
   a new file                                  installed
   unchanged since VeloGuard put it there      replaced

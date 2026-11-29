@@ -1,10 +1,21 @@
 #!/usr/bin/env bash
 #
-# veloguard-update — stable entry point for the updater (and the update agent).
-# Thin wrapper over `guardd update`, so it runs on the compatible-Python venv.
+# veloguard-update — the updater: VeloGuard from its signed release, Arch
+# underneath (pacman -Syu), and the kernel — nobody's data touched. A thin
+# wrapper over `guardd update` (guardd/updater.py), so it runs on the guard's
+# Python.
 #
-#   veloguard-update check --json        # read-only; safe to poll
-#   veloguard-update apply --domain veloguard --apply --yes
-#   veloguard-update rollback
+#   veloguard-update check [--json]       # what's new; read-only, safe to poll
+#   veloguard-update status               # which VeloGuard this system runs
+#   sudo veloguard-update apply           # what's new, then asks; --apply --yes: no questions
+#   sudo veloguard-update apply --domain system|veloguard|kernel
+#   sudo veloguard-update rollback        # put back the files the last update changed
+#   veloguard-update kernel --pending|--arm|--disarm
+#
+# A development machine may follow a branch, or a checkout of its own,
+# unsigned — and has to say so:
+#   sudo veloguard-update apply --allow-unsigned [--branch main]
+#   sudo veloguard-update apply --source ~/src/veloguard-os
+# (or once, in /etc/veloguard/upgrade.conf: REPO_URL=, BRANCH=, ALLOW_UNSIGNED=yes)
 #
 exec "$(dirname "$(readlink -f "$0")")/veloguard" update "$@"

@@ -25,7 +25,7 @@ Two kinds of command:
     python3 -m guardd analyze <captures.jsonl>          # diagnose a saved capture
     python3 -m guardd run-safe ./sketchy.AppImage       # run isolated (AI picks tier)
     python3 -m guardd update check --json               # signed update check (agent)
-    python3 -m guardd update apply --domain veloguard --apply
+    python3 -m guardd update apply --apply              # VeloGuard + pacman -Syu + kernel
 
   AGENTIC (full control via API, through the guard):
     python3 -m guardd agent --autonomy full "lock down: block 203.0.113.10, vpn up"
@@ -599,77 +599,105 @@ def _agent(rest: list[str]) -> int:
 
 
 # ===========================================================================
-# UPDATER — signed VeloGuard releases + kernel re-merge (agent-drivable)
+# UPDATER — signed VeloGuard releases, pacman -Syu, the kernel (agent-drivable)
 # ===========================================================================
 
+_UPDATE_USAGE = """\
+veloguard-update — VeloGuard (its signed release), the system (pacman -Syu), the kernel
+  veloguard-update check [--json]       what's new; read-only, safe to poll
+  veloguard-update status               which VeloGuard this system runs, the last update
+  sudo veloguard-update apply           what's new, then asks (--apply --yes: no questions)
+       [--domain all|system|veloguard|kernel] [--build]
+       [--allow-unsigned [--branch B] | --source DIR] [--allow-downgrade]
+  sudo veloguard-update rollback        put back the files the last VeloGuard update changed
+  veloguard-update kernel [--pending | --arm | --disarm | --apply]"""
+
+
 def _update(rest: list[str]) -> int:
+    """veloguard update — VeloGuard (its signed release, from its repository),
+    the system under it (pacman -Syu) and the kernel. See guardd/updater.py."""
+    if {"-h", "--help", "help"} & set(rest[:1] + [a for a in rest if a.startswith("-")]):
+        print(_UPDATE_USAGE)
+        return 0
     sub = rest[0] if rest and not rest[0].startswith("-") else "check"
     flags = [a for a in rest if a.startswith("-")]
     as_json = "--json" in flags
     do_apply = "--apply" in flags
-    yes = "--yes" in flags
+    yes = "--yes" in flags or "-y" in flags
     build = "--build" in flags
-    domain = "all"
-    if "--domain" in rest:
-        i = rest.index("--domain")
-        domain = rest[i + 1] if i + 1 < len(rest) else "all"
+
+    def value(opt: str) -> str | None:
+        if opt not in rest:
+            return None
+        i = rest.index(opt)
+        if i + 1 >= len(rest) or rest[i + 1].startswith("-"):
+            raise ValueError(f"{opt} needs a value")
+        return rest[i + 1]
+
+    known = {"--json", "--apply", "--yes", "-y", "--build", "--domain", "--allow-unsigned", "--branch",
+             "--source", "--allow-downgrade", "--pending", "--arm", "--disarm"}
+    try:
+        domain = value("--domain") or "all"
+        source = value("--source")
+        if source:                                 # relative to where it was started
+            source = os.path.join(os.environ.get("VELOGUARD_CWD") or os.getcwd(),
+                                  os.path.expanduser(source))
+        release = {"allow_unsigned": "--allow-unsigned" in flags, "branch": value("--branch"),
+                   "source": source, "allow_downgrade": "--allow-downgrade" in flags}
+        odd = [f for f in flags if f not in known]
+        if odd:
+            raise ValueError(f"unknown option {odd[0]} (veloguard-update --help)")
+    except ValueError as e:
+        print(f"veloguard update: {e}", file=sys.stderr)
+        return 2
+    if domain not in ("all", "system", "veloguard", "kernel"):
+        print(f"veloguard update: unknown domain {domain!r} (all | system | veloguard | kernel)",
+              file=sys.stderr)
+        return 2
 
     try:
-        if sub in ("check", "apply") and not updater.PUBKEY.exists():
-            print("updater: not configured yet — add your release key to "
-                  "veloguard/keys/veloguard-release.pem and set VELOGUARD_UPDATE_URL "
-                  "(see keys/SIGNING.md). Nothing to do.")
-            record({"control": "update", "sub": sub, "result": "not_configured"})
-            return 0
         if sub == "check":
-            res = updater.check()
+            if not updater.PUBKEY.exists():
+                print("updater: not configured yet — add your release key to "
+                      "veloguard/keys/veloguard-release.pem and set VELOGUARD_UPDATE_URL "
+                      "(see keys/SIGNING.md). Nothing to do.")
+                record({"control": "update", "sub": sub, "result": "not_configured"})
+                return 0
+            res = updater.check(system=os.geteuid() == 0)
             if as_json:
                 print(json.dumps(res))
             else:
-                print(f"signature: verified ✓   (root of trust: keys/veloguard-release.pem)")
+                print("signature: verified ✓   (root of trust: keys/veloguard-release.pem)")
                 for dom, d in res["domains"].items():
+                    if d["update_available"] is None:
+                        print(f"  {dom:<9} ? — {d.get('error', 'unknown')}")
+                        continue
                     flag = "UPDATE" if d["update_available"] else "up to date"
-                    print(f"  {dom:<9} {d['current']} → {d['latest']}   [{flag}]")
+                    what = d["latest"] if "packages" in d else f"{d['current']} → {d['latest']}"
+                    print(f"  {dom:<9} {what}   [{flag}]" + (f"  ({d['note']})" if d.get("note") else ""))
             record({"control": "update", "sub": "check", "result": "ok"})
             return 0
 
+        if sub == "status":
+            print(updater.update_status())
+            return 0
+
         if sub == "rollback":
-            print(updater.rollback_veloguard())
+            if os.geteuid() != 0:
+                print("veloguard update rollback: run as root (sudo veloguard-update rollback)",
+                      file=sys.stderr)
+                return 1
+            with updater.Lock():
+                print(updater.rollback_veloguard())
             record({"control": "update", "sub": "rollback", "result": "ok"})
             return 0
 
         if sub == "apply":
-            # Verification happens inside the updater regardless of consent.
-            # The kernel domain means the shippable path — stage the signed
-            # prebuilt package for apply-on-reboot. Compiling from source
-            # (--build) is the developer/kernel-tree path only.
-            def _kernel(dry: bool) -> str:
-                if build:
-                    return updater.apply_kernel(build=True, dry_run=dry)
-                return updater.stage_kernel(dry_run=dry)
-            if not do_apply:
-                if domain in ("all", "veloguard"):
-                    print(updater.apply_veloguard(dry_run=True))
-                if domain in ("all", "kernel"):
-                    print(_kernel(True))
-                print("\n(preview only — add --apply to execute)")
-                return 0
-            if not yes:
-                sys.stderr.write(f"\n  Apply VeloGuard updates ({domain})? Signature is "
-                                 "verified. This is privileged. [y/N] ")
-                if input().strip().lower() not in ("y", "yes"):
-                    print("aborted by user", file=sys.stderr)
-                    return 1
-            out = []
-            if domain in ("all", "veloguard"):
-                out.append(updater.apply_veloguard(dry_run=False))
-            if domain in ("all", "kernel"):
-                out.append(_kernel(False))
-            for line in out:
-                print(line)
-            record({"control": "update", "sub": "apply", "domain": domain,
-                    "build": build, "result": "executed"})
-            return 0
+            if os.geteuid() != 0:
+                print("veloguard update apply: run as root (sudo veloguard-update apply …) — it "
+                      "fetches the release and changes the system", file=sys.stderr)
+                return 1
+            return _update_apply(domain, release, do_apply=do_apply, yes=yes, build=build)
 
         if sub == "kernel":
             # Offline, prebuilt kernel path (Fedora-style apply-on-reboot).
@@ -697,13 +725,139 @@ def _update(rest: list[str]) -> int:
                     "apply": do_apply, "result": "executed" if do_apply else "preview"})
             return 0
 
-        print(f"unknown update subcommand {sub!r} (check | apply | kernel | rollback)",
+        print(f"unknown update subcommand {sub!r} (check | status | apply | rollback | kernel)",
               file=sys.stderr)
         return 2
     except updater.UpdateError as e:
         print(f"update refused (fail-closed): {e}", file=sys.stderr)
         record({"control": "update", "sub": sub, "result": "refused", "error": str(e)})
         return 1
+
+
+def _update_apply(domain: str, release: dict, *, do_apply: bool, yes: bool, build: bool) -> int:
+    """What's new, consent, then in order: the system's packages (a new
+    VeloGuard may need them; a -Syu that fails leaves VeloGuard's files as they
+    are), VeloGuard, the kernel. A stream with nothing to offer is skipped."""
+    names = {"system": "the system (pacman -Syu)", "veloguard": "VeloGuard",
+             "kernel": "the kernel (installed at a restart you confirm)"}
+    unsigned = bool(release["allow_unsigned"] or release["source"])
+    rc, rel, streams = 0, None, []
+
+    def kernel(dry: bool) -> str:
+        if build:
+            return updater.apply_kernel(build=True, dry_run=dry)
+        return updater.stage_kernel(dry_run=dry)
+
+    with updater.Lock():
+        try:
+            # 1. the release: VeloGuard's files, and its own packages for -Syu
+            if domain != "kernel":
+                try:
+                    rel = updater.fetch_release(**release)
+                except updater.NotOffered as e:
+                    print(f"veloguard: nothing to install — {e}")
+                    if not unsigned:
+                        print("  (a development machine may follow a branch instead: "
+                              "--allow-unsigned [--branch main])")
+                except updater.UpdateError as e:
+                    if domain == "veloguard":
+                        raise
+                    print(f"veloguard: refused — {e}", file=sys.stderr)
+                    rc = 1
+            if rel:
+                print(f"veloguard: {rel.installed[:12] or 'as installed'} → {rel.commit[:12]}  ({rel.how})")
+                for note in rel.notes:
+                    print(f"  ! {note}")
+                for line in rel.log[:25]:
+                    print(f"    {line}")
+                if len(rel.log) > 25:
+                    print(f"    … and {len(rel.log) - 25} more")
+            if domain in ("all", "system"):
+                streams.append("system")
+            if domain in ("all", "veloguard") and rel:
+                streams.append("veloguard")
+            if domain in ("all", "kernel"):
+                streams.append("kernel")
+
+            # 2. what each would do
+            for s in list(streams):
+                try:
+                    if s == "system":
+                        print(updater.upgrade_system(rel, dry_run=True))
+                    elif s == "veloguard":
+                        print(updater.apply_veloguard(rel, dry_run=True))
+                        if rel.current:
+                            streams.remove(s)
+                    else:
+                        if not updater.PUBKEY.exists():
+                            raise updater.NotOffered("no release key pinned yet (keys/SIGNING.md)")
+                        msg = kernel(True)
+                        print(f"kernel: {msg}")
+                        if not msg.startswith("[dry-run]"):     # already there, or nothing newer
+                            streams.remove(s)
+                except updater.NotOffered as e:
+                    print(f"{s}: nothing to install — {e}")
+                    streams.remove(s)
+                except updater.UpdateError as e:
+                    if domain == s:
+                        raise
+                    print(f"{s}: refused — {e}", file=sys.stderr)
+                    streams.remove(s)
+                    rc = 1
+
+            # 3. consent
+            if not streams:
+                print("nothing to do")
+                return rc
+            if not do_apply and not sys.stdin.isatty():
+                print("\n(preview only — add --apply to do it)")
+                record({"control": "update", "sub": "apply", "domain": domain, "streams": streams,
+                        "commit": rel.commit if rel else None, "unsigned": unsigned, "result": "preview"})
+                return rc
+            if not yes:
+                if not sys.stdin.isatty():
+                    print("nobody to ask (not a terminal) — add --yes to go ahead without asking",
+                          file=sys.stderr)
+                    return 2
+                what = [names[s] for s in streams]
+                sys.stderr.write(f"\nUpdate {', '.join(what[:-1]) + ' and ' if len(what) > 1 else ''}"
+                                 f"{what[-1]}? [y/N] ")
+                sys.stderr.flush()
+                try:
+                    ok = input().strip().lower() in ("y", "yes")
+                except EOFError:
+                    ok = False
+                if not ok:
+                    print("nothing was changed")
+                    return rc
+
+            # 4. do it
+            done = []
+            if "system" in streams:
+                try:
+                    print(updater.upgrade_system(rel, yes=yes, dry_run=False))
+                except updater.UpdateError as e:
+                    print(f"system: {e}", file=sys.stderr)
+                    record({"control": "update", "sub": "apply", "domain": domain, "streams": done,
+                            "result": "failed", "error": str(e)})
+                    return 1
+                done.append("system")
+            if "veloguard" in streams:
+                print(updater.apply_veloguard(rel, dry_run=False))
+                done.append("veloguard")
+            if "kernel" in streams:
+                try:
+                    print(f"kernel: {kernel(False)}")
+                    done.append("kernel")
+                except updater.UpdateError as e:
+                    print(f"kernel: refused — {e}", file=sys.stderr)
+                    rc = 1
+            record({"control": "update", "sub": "apply", "domain": domain, "streams": done,
+                    "commit": rel.commit if rel else None, "unsigned": unsigned, "build": build,
+                    "result": "executed"})
+            return rc
+        finally:
+            updater.cleanup()
 
 
 # ===========================================================================

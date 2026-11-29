@@ -50,7 +50,7 @@ msg="After this update these can't load their libraries — don't log out yet:"
 echo ":: VeloGuard: $msg" >&2
 printf '::   %s\n' "${broken[@]}" >&2
 case " ${broken[*]} " in *hyprland-multicursor*|*albert*)
-  echo ":: Fix: sudo veloguard-upgrade once a VeloGuard release carries the rebuild" >&2
+  echo ":: Fix: sudo veloguard-update apply --apply once a VeloGuard release carries the rebuild" >&2
   echo "::      (maintainers: iso/pkgs-src/rebuild.sh <package>)" >&2 ;;
 esac
 case " ${broken[*]} " in *hyprland-multicursor*)

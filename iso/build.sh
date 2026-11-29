@@ -69,7 +69,7 @@ fi
 
 # 4–7. VeloGuard's own files — the guard (/opt/veloguard), the overlay, the
 #      desktop layer, its tools on PATH, its units — laid out by the SAME script
-#      veloguard-upgrade uses on installed systems, so an updated system is a
+#      veloguard-update uses on installed systems, so an updated system is a
 #      fresh install's twin. (The self-built packages go to
 #      /usr/share/veloguard/repo there too.) What follows here is the live
 #      ISO's own business: which services are on, the live user, the art.

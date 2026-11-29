@@ -1,4 +1,4 @@
-"""Tests for veloguard-upgrade's deployer (provision/sysdeploy.py): a release
+"""Tests for veloguard-update's deployer (provision/sysdeploy.py): a release
 goes on, nobody's changes or data go away. stdlib unittest, no root needed.
 
     cd veloguard && python3 -m unittest tests.test_sysdeploy -v
@@ -256,12 +256,13 @@ class Layout(unittest.TestCase):
     def test_both_carry_the_guard_its_tools_and_the_updater(self):
         for mode in ("installed", "live"):
             root = self.tmp / mode
-            for rel in ("opt/veloguard/provision/sysdeploy.py", "opt/veloguard/bin/veloguard-upgrade",
+            for rel in ("opt/veloguard/provision/sysdeploy.py", "opt/veloguard/bin/veloguard-update",
                         "etc/xdg/quickshell/veloguard/VoicePopup.qml", "usr/local/bin/veloguard-voice",
                         "usr/share/veloguard/packages.extra", "etc/skel/.config/veloguard/current"):
                 self.assertTrue((root / rel).exists() or (root / rel).is_symlink(), f"{mode}: {rel}")
-            self.assertEqual(os.readlink(root / "usr/local/bin/veloguard-upgrade"),
-                             "/opt/veloguard/bin/veloguard-upgrade")
+            self.assertEqual(os.readlink(root / "usr/local/bin/veloguard-update"),
+                             "/opt/veloguard/bin/veloguard-update")
+            self.assertFalse((root / "usr/local/bin/veloguard-upgrade").is_symlink())   # folded into it
             self.assertTrue(os.access(root / "usr/local/bin/veloguard-voice", os.X_OK))
 
     def test_nothing_it_lays_out_is_on_the_deny_list(self):
@@ -269,14 +270,20 @@ class Layout(unittest.TestCase):
         self.assertEqual([p for p in staged if sysdeploy.denied(p)], [])
 
 
-class AgentsAndTheUpgrader(unittest.TestCase):
+class AgentsAndTheUpdater(unittest.TestCase):
     def test_agents_cant_put_unsigned_code_in_the_guards_place(self):
         sys.path.insert(0, str(HERE.parent))
         from guardd import cmdguard
-        for cmd in ("sudo veloguard-upgrade --source /tmp/mine --yes",
-                    "sudo veloguard-upgrade --allow-unsigned --branch main",
-                    "veloguard-elevate -- veloguard-upgrade --allow-downgrade",
-                    "python3 /opt/veloguard/provision/sysdeploy.py --stage /tmp/s --commit abcdef1"):
+        for cmd in ("sudo veloguard-update apply --apply --source /tmp/mine --yes",
+                    "sudo veloguard-update apply --allow-unsigned --branch main",
+                    "veloguard-elevate -- veloguard-update apply --allow-downgrade",
+                    "sudo /opt/veloguard/bin/veloguard update apply --source=/tmp/mine",
+                    "cd /opt/veloguard && sudo python3 -m guardd update apply --allow-unsigned",
+                    "sudo veloguard-update rollback", "veloguard update rollback",
+                    "python3 /opt/veloguard/provision/sysdeploy.py --stage /tmp/s --commit abcdef1",
+                    "echo ALLOW_UNSIGNED=yes | sudo tee /etc/veloguard/upgrade.conf"):
             self.assertEqual(cmdguard.check(cmd)[0], "deny", cmd)
-        for cmd in ("veloguard-upgrade --check", "sudo veloguard-upgrade --yes", "veloguard-upgrade --status"):
-            self.assertNotEqual(cmdguard.check(cmd)[0], "deny", cmd)
+        for cmd in ("veloguard-update check", "veloguard-update check --json", "veloguard-update status",
+                    "sudo veloguard-update apply", "sudo veloguard-update apply --apply --yes",
+                    "sudo veloguard-update apply --domain system --apply", "veloguard-update kernel --pending"):
+            self.assertEqual(cmdguard.check(cmd)[0], "allow", cmd)

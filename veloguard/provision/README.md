@@ -306,7 +306,9 @@ one-time `waydroid init` (downloads ~1 GB Android image) on first run.
 
 # Built-in updater
 
-`veloguard-update check|apply|rollback` (or `guardd update`). Signed and
-fail-closed — see the main `veloguard/README.md`. The systemd timer
-(`veloguard-update.{service,timer}`) polls `check` every 12 h; applying is
-deliberate (user or update-agent). Sign releases per `keys/SIGNING.md`.
+`veloguard-update check|status|apply|rollback|kernel` (or `guardd update`):
+VeloGuard's signed release from git, `pacman -Syu` and the kernel, in one go.
+Signed and fail-closed — see the main `veloguard/README.md`. The systemd timer
+(`veloguard-update.{service,timer}`) runs `check` every 12 h and stages a signed
+kernel; updating VeloGuard and the system is deliberate (user or update-agent).
+Its deployer is `sysdeploy.py` (here). Sign releases per `keys/SIGNING.md`.

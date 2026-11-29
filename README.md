@@ -51,12 +51,12 @@ do anything outside policy.
 - **📦 Virtualization layer** — unsure about an app? `run-safe` launches it in a
   read-only/RAM-overlay sandbox (bubblewrap → gVisor → microVM by risk). On disk
   one second, in a disposable digital layer the next.
-- **🔄 Signed updater** — kernel + VeloGuard updates, **verified against a pinned
-  key and fail-closed**. Agent-drivable (`update check --json`). One command for
-  the whole system: `sudo veloguard-upgrade` — the signed VeloGuard release from
-  git plus `pacman -Syu`, keeping your data, your config edits (`.vgnew` beside
-  them) and your enabled/disabled services; `--rollback` undoes the files.
-  See [`veloguard/README.md`](veloguard/README.md#upgrading-an-installed-system--veloguard-upgrade).
+- **🔄 Signed updater** — one command for the whole system: `sudo veloguard-update
+  apply` — VeloGuard's signed release from git (**verified against a pinned key,
+  fail-closed**), `pacman -Syu`, and the kernel, keeping your data, your config
+  edits (`.vgnew` beside them) and your enabled/disabled services; `rollback`
+  undoes the files. Agent-drivable (`veloguard-update check --json`).
+  See [`veloguard/README.md`](veloguard/README.md#updating--veloguard-update).
 - **🧩 Universal apps** — Flatpak, Snap, AppImage, `.deb`/`.rpm` — one
   `veloguard-install <anything>`.
 - **🐧 Custom kernel** — fetched from Linus's tree, re-merged with our config

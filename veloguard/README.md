@@ -272,70 +272,64 @@ no-model falls back to a heuristic (downloaded/`.AppImage` → high). **Verified
 live**: a write to `~/vproof.txt` inside the layer was readable *inside* and
 **absent on the real host** — it stayed in RAM and vanished.
 
-## Upgrading an installed system — `veloguard-upgrade`
+## Updating — `veloguard-update`
 
-One command brings an installed VeloGuardOS up to date: VeloGuard itself,
-straight from its git repository, and Arch underneath (`pacman -Syu`), without
-touching anyone's data.
+One updater for the whole system: VeloGuard itself, from its git repository;
+Arch underneath (`pacman -Syu`); and the kernel — without touching anyone's
+data. **Every VeloGuard update is verified against a pinned key before anything
+touches disk, and it fails closed** (no key, no openssl, a bad or missing
+signature all mean "do not apply").
 
 ```bash
-sudo veloguard-upgrade              # what's new, then both (asks first)
-sudo veloguard-upgrade --check      # what's new; changes nothing
-sudo veloguard-upgrade --no-syu     # VeloGuard only
-sudo veloguard-upgrade --rollback   # put back the files the last run changed
-veloguard-upgrade --status
+veloguard-update check [--json]     # what's new — read-only; what the update agent polls
+veloguard-update status             # which VeloGuard this system runs, the last update
+sudo veloguard-update apply         # what's new, then asks; --apply --yes: no questions
+sudo veloguard-update apply --domain system|veloguard|kernel
+sudo veloguard-update rollback      # put back the files the last VeloGuard update changed
 ```
 
-- **Which VeloGuard**: the commit the signed manifest names (`veloguard.commit`,
-  verified against the pinned release key, fail closed — see
-  [`keys/SIGNING.md`](keys/SIGNING.md)); the commit's hash pins every file. It
-  never moves to a commit that doesn't descend from the installed one. A
-  development machine may follow a branch or a checkout instead, unsigned, and
-  has to say so: `--allow-unsigned [--branch main]`, `--source DIR`. (Agents
-  can't use those: the command guard refuses them.)
-- **The same layout as a fresh install**: the release is staged by
-  `iso/install-tree.sh`, the script the ISO itself is built with, minus what
-  only the live session has.
+Without a terminal (an agent, a script) `apply` only previews until it gets
+`--apply`, and asks nobody: add `--yes`.
+
+- **veloguard — which release**: the commit the signed manifest names
+  (`veloguard.commit`, see [`keys/SIGNING.md`](keys/SIGNING.md)); the commit's
+  hash pins every file. It never moves to a commit that doesn't descend from the
+  one installed (`--allow-downgrade` to go back on purpose). A development
+  machine may follow a branch, or a checkout of its own, unsigned — and has to
+  say so: `--allow-unsigned [--branch main]`, `--source DIR`, or once in
+  `/etc/veloguard/upgrade.conf` (`REPO_URL=`, `BRANCH=`, `ALLOW_UNSIGNED=yes`).
+  Agents can't use those, nor `rollback`: the command guard refuses them.
+- **The same layout as a fresh install**: the release is staged by its own
+  `iso/install-tree.sh` — the script the ISO is built with — minus what only
+  the live session has.
 - **Nobody's data or choices** (`provision/sysdeploy.py`, pacman's rules):
   `/home`, `/root`, the guard's state, the AI venv and voice models are never
   written; a config file you edited stays as it is and the new one lands beside
   it as `.vgnew`; VeloGuard's own code you edited is replaced, your copy kept in
   the backup; units are enabled only when they are new, and what you enabled or
   disabled stays so; a file a release drops is removed only if untouched.
-- **`pacman -Syu` in the same run**, with VeloGuard's own packages (the Hyprland
-  fork, Albert) as a repository for that transaction — when Arch moves a library
-  they link, a release's rebuild goes in alongside instead of blocking the
-  upgrade (maintainers rebuild with `sudo iso/pkgs-src/rebuild.sh
-  hyprland-multicursor`: a clean, current Arch root, a library check,
-  `repo-add`). If pacman refuses anyway, nothing of VeloGuard is touched.
-- **The first time** (a system installed before `veloguard-upgrade` existed):
-  `git clone https://github.com/NodeVortexGit/veloguard-os && sudo
-  veloguard-os/veloguard/bin/veloguard-upgrade --source veloguard-os`.
+- **system — `pacman -Syu` first** (a new VeloGuard may need new packages), with
+  VeloGuard's own packages (the Hyprland fork, Albert) as a repository for that
+  transaction: when Arch moves a library they link, a release's rebuild goes in
+  alongside instead of blocking the upgrade (maintainers rebuild with
+  `sudo iso/pkgs-src/rebuild.sh hyprland-multicursor`: a clean, current Arch
+  root, a library check, `repo-add`). If pacman refuses, VeloGuard's files are
+  left as they are. Looking (`check`, the preview) asks a copy of pacman's
+  databases, so it never half-syncs the system.
+- **kernel** — the signed prebuilt `linux-veloguard` is staged and installs at a
+  restart you confirm; in a kernel tree, `--build` re-merges our fragments onto
+  the new upstream tag instead.
+- **A system installed before this updater** (its `veloguard-update` can't fetch
+  from git yet) takes it once from a checkout: `git clone
+  https://github.com/NodeVortexGit/veloguard-os && sudo
+  veloguard-os/veloguard/bin/veloguard-update apply --source veloguard-os`.
 
-## Built-in updater (signed, fail-closed, agent-drivable)
-
-VeloGuardOS updates in two streams, and **every `veloguard` update is verified
-against a pinned key before anything touches disk — it fails closed** (no key,
-no openssl, or a bad/absent signature all mean "do not apply").
-
-```bash
-veloguard-update check --json     # read-only — what the update-agent polls
-veloguard-update apply --domain veloguard --apply --yes
-veloguard-update rollback         # restore the previous version
-```
-
-- **veloguard** — our signed release: a manifest (detached signature) carrying
-  the artifact's sha256, so the artifact is trusted transitively. Atomic swap
-  with automatic rollback on failure.
-- **kernel** — fetch a new upstream tag, re-merge our fragments, `olddefconfig`,
-  rebuild. Upstream integrity from git.
-
-Sign releases with the offline key (`keys/SIGNING.md`). `check` emits JSON so the
-"keep VeloGuardOS updated" agent can poll, decide, and call apply (which
-re-verifies + audits). A systemd timer (`provision/veloguard-update.timer`)
-polls `check` every 12 h — **check only; applying is always deliberate**.
-Verified live: valid signature passes; tampered manifest and missing key both
-refuse.
+`check` emits JSON so the "keep VeloGuardOS updated" agent can poll, decide, and
+call `apply` (which re-verifies + audits). A systemd timer
+(`provision/veloguard-update.timer`) runs `check` every 12 h and stages a signed
+kernel — **VeloGuard and the system are only ever updated deliberately**.
+Verified: a valid signature passes; a tampered manifest, a missing key and an
+older commit are all refused.
 
 ## 🇧🇬 Bulgarian Mode (easter egg — UI only, no kernel)
 

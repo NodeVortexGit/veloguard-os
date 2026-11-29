@@ -3,7 +3,7 @@
 # rebuild.sh PKG — rebuild one of VeloGuard's own packages (iso/pkgs-src/PKG:
 # hyprland-multicursor, albert) against TODAY's Arch, in a clean root, check
 # that its binaries find every library, and put it in iso/pkgs — the local
-# [veloguard] repository the ISO installs from and veloguard-upgrade hands to
+# [veloguard] repository the ISO installs from and veloguard-update hands to
 # pacman alongside -Syu.
 #
 #   sudo iso/pkgs-src/rebuild.sh hyprland-multicursor
@@ -12,7 +12,7 @@
 #   ":: installing hyprgraphics (0.7.0-1) breaks dependency
 #    'libhyprgraphics.so=5-64' required by hyprland-multicursor".
 # Bump pkgrel in its PKGBUILD first (same source, new build), run this, commit
-# iso/pkgs + the PKGBUILD. Installed systems then get it from veloguard-upgrade
+# iso/pkgs + the PKGBUILD. Installed systems then get it from veloguard-update
 # in the same transaction as the library — nothing breaks in between.
 #
 # Needs root on Arch (or an Arch container) with arch-install-scripts. The
