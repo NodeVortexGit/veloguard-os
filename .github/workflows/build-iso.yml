@@ -10,6 +10,12 @@ permissions:
 
 jobs:
   iso:
+    # two discs: the regular one (VeloGuard Hyprland, real hardware) and the
+    # one for virtual machines (GNOME, guest tools) — iso/flavours/
+    strategy:
+      fail-fast: false
+      matrix:
+        flavour: [regular, vm]
     runs-on: ubuntu-latest
     container:
       image: archlinux:latest
@@ -20,13 +26,13 @@ jobs:
       - name: Install archiso
         run: pacman -Sy --noconfirm --needed archiso
 
-      - name: Build the live ISO
-        run: OUT=/tmp/out WORK=/tmp/work bash iso/build.sh
+      - name: Build the ${{ matrix.flavour }} ISO
+        run: OUT=/tmp/out WORK=/tmp/work bash iso/build.sh ${{ matrix.flavour }}
 
       - name: Upload ISO as a build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: veloguardos-iso
+          name: veloguardos-${{ matrix.flavour }}-iso
           path: /tmp/out/*.iso
           if-no-files-found: error
 

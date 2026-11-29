@@ -1,0 +1,24 @@
+# Taken out of the VM ISO: hardware a virtual machine doesn't have. Applied to
+# archiso's own list and to iso/packages.extra; something that's still a
+# dependency of another package comes back in anyway (pacman decides).
+linux-firmware
+linux-firmware-marvell
+linux-firmware-atheros
+linux-firmware-broadcom
+linux-firmware-intel
+linux-firmware-mediatek
+linux-firmware-qcom
+linux-firmware-realtek
+linux-firmware-other
+sof-firmware
+b43-fwcutter
+iwd
+wireless_tools
+wireless-regdb
+usb_modeswitch
+modemmanager
+wvdial
+bluez
+bluez-utils
+# replaced by the desktop build (packages.add) — the two conflict
+virtualbox-guest-utils-nox

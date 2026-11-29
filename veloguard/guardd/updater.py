@@ -309,6 +309,28 @@ def installed_commit() -> str:
     return deployed_commit() or built_commit()
 
 
+def flavour() -> str:
+    """Which disc this system came from — regular or vm (iso/flavours/) — as
+    the layout recorded it in /usr/share/veloguard/flavour.conf. An update lays
+    the same flavour out again; a system from before flavours is regular."""
+    try:
+        for line in (PACKAGE_LISTS / "flavour.conf").read_text().splitlines():
+            k, _, v = line.partition("=")
+            v = v.strip().strip('"')
+            if k.strip() == "FLAVOUR" and re.fullmatch(r"[a-z0-9][a-z0-9-]*", v):
+                return v
+    except OSError:
+        pass
+    return "regular"
+
+
+def _layout_args() -> list[str]:
+    # (only when it isn't the regular one: a release from before flavours
+    # takes no --flavour, and its one layout is the regular one)
+    f = flavour()
+    return [] if f == "regular" else ["--flavour", f]
+
+
 def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
     r = subprocess.run(["git", "-C", str(repo), "-c", "transfer.fsckObjects=true",
                         "-c", "fetch.fsckObjects=true", *args],
@@ -482,7 +504,8 @@ def _layout_base(rel: Release, repo: Path, commit: str) -> Path | None:
         if not _export(repo, commit, src):
             return None
         r = subprocess.run(["bash", str(rel.tree / "iso/install-tree.sh"), "--src", str(src),
-                            "--root", str(base), "--mode", "installed", "--lenient"], capture_output=True)
+                            "--root", str(base), "--mode", "installed", "--lenient", *_layout_args()],
+                           capture_output=True)
         if r.returncode != 0:
             shutil.rmtree(base, ignore_errors=True)
             return None
@@ -497,7 +520,8 @@ def _stage(rel: Release) -> Path:
         stage = rel.tree.parent / "stage"
         shutil.rmtree(stage, ignore_errors=True)
         r = subprocess.run(["bash", str(rel.tree / "iso/install-tree.sh"), "--src", str(rel.tree),
-                            "--root", str(stage), "--mode", "installed"], capture_output=True, text=True)
+                            "--root", str(stage), "--mode", "installed", *_layout_args()],
+                           capture_output=True, text=True)
         if r.returncode != 0:
             raise UpdateError(f"couldn't lay out {rel.commit[:12]} — nothing on the system was "
                               f"changed. ({(r.stderr or r.stdout).strip()[-300:]})")
@@ -573,6 +597,8 @@ def _after_deploy() -> list[str]:
         notes.append("  (not a running system: services pick the changes up at the next boot)")
     if has("usr/share/gnome-shell/extensions/veloguard@"):
         notes.append("  GNOME: log out and back in to load the new VeloGuard extension")
+    if has("etc/dconf/") and shutil.which("dconf"):   # GNOME's defaults, compiled
+        run("dconf", "update", str(ROOT / "etc/dconf/db"))
     if has("etc/NetworkManager/conf.d/"):
         notes.append("  NetworkManager's settings changed: they apply after systemctl reload NetworkManager")
     if kept:
@@ -625,6 +651,8 @@ def update_status() -> str:
                      "undo: veloguard-update rollback")
     except (OSError, ValueError, KeyError, TypeError):
         pass
+    if flavour() != "regular":
+        lines.append(f"  the {flavour()} flavour (iso/flavours/{flavour()}): updates keep it")
     cfg = settings()
     if cfg["ALLOW_UNSIGNED"] == "yes":
         lines.append(f"  follows {cfg['BRANCH']} of {cfg['REPO_URL']} UNSIGNED ({UPGRADE_CONF})")
@@ -690,20 +718,27 @@ def _pacman_conf(rel: Release | None):
 def _new_packages(rel: Release | None) -> list[str]:
     """Packages the release newly lists — never one you removed: only names new
     since the lists of the release this system has (in /usr/share/veloguard),
-    and the desktop stack only where that desktop is."""
+    as this system's flavour has them (the release laid out: its own lists),
+    and a desktop's stack only where that desktop is."""
     if rel is None:
         return []
+    try:
+        staged = _stage(rel) / "usr/share/veloguard"
+    except UpdateError:
+        staged = None                              # (the source lists, then)
 
     def names(f: Path) -> set[str]:
         return {w for line in f.read_text().splitlines() for w in line.split("#")[0].split()}
 
     new: set[str] = set()
-    for name, path in (("packages.desktop", "desktop/packages.desktop"), ("packages.extra", "iso/packages.extra")):
-        old, cur = PACKAGE_LISTS / name, rel.tree / path
+    for name, path, where in (("packages.desktop", "desktop/packages.desktop", "hyprland"),
+                              ("packages.gnome", "desktop/packages.gnome", "gnome-shell"),
+                              ("packages.extra", "iso/packages.extra", None)):
+        old = PACKAGE_LISTS / name
+        cur = staged / name if staged and (staged / name).is_file() else rel.tree / path
         if not (old.is_file() and cur.is_file()):
             continue
-        if name == "packages.desktop" and subprocess.run(["pacman", "-T", "hyprland"],
-                                                         capture_output=True).returncode != 0:
+        if where and subprocess.run(["pacman", "-T", where], capture_output=True).returncode != 0:
             continue
         new |= names(cur) - names(old)
     return sorted(p for p in new if subprocess.run(["pacman", "-Qq", p], capture_output=True).returncode != 0)

@@ -1,0 +1,13 @@
+[Unit]
+Description=VeloGuardOS GNOME defaults (compile /etc/dconf/db)
+# so the login screen and the first session already see them — also after an
+# update brought new ones (dconf update rebuilds only what changed)
+Before=display-manager.service
+ConditionPathExists=/usr/bin/dconf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/dconf update
+
+[Install]
+WantedBy=multi-user.target

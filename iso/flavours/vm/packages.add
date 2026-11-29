@@ -1,0 +1,22 @@
+# On top of iso/packages.extra, for the VM ISO (one package per line).
+#
+# Guest integration for every common hypervisor. Each part starts only where it
+# belongs — a udev rule or ConditionVirtualization in its own unit — so one
+# image serves them all:
+#   QEMU/KVM, Proxmox, virt-manager, GNOME Boxes: qemu-guest-agent (shutdown,
+#     freeze for snapshots, IP reporting), spice-vdagent (clipboard, display size)
+#   VirtualBox: virtualbox-guest-utils (shared folders, clipboard, display)
+#   VMware: open-vm-tools (+ gtkmm3, its desktop helper's toolkit)
+#   Hyper-V: hyperv (key-value pairs, snapshots)
+qemu-guest-agent
+spice-vdagent
+virtualbox-guest-utils
+open-vm-tools
+gtkmm3
+hyperv
+# What the Hyprland disc carries for every desktop (desktop/packages.desktop)
+pciutils
+usbutils
+vim
+wl-clipboard
+ollama

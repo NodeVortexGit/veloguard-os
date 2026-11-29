@@ -1,0 +1,21 @@
+# VeloGuardOS in a virtual machine — GNOME defaults on top of VeloGuard's own
+# (00-veloguard). Anyone's own setting still wins; veloguard-dconf.service
+# compiles these at boot.
+
+# Animations off: most VMs draw with a software renderer (no 3D), where every
+# animation costs CPU and shows as lag.
+[org/gnome/desktop/interface]
+enable-animations=false
+
+# The screen blanks after 15 minutes instead of 5 (a VM window you're reading
+# in); the lock stays.
+[org/gnome/desktop/session]
+idle-delay=uint32 900
+
+# A VM never suspends itself: the host decides when it sleeps. Its "ACPI
+# shutdown" (the power button) gets GNOME's power-off dialog, which powers off
+# on its own after 60 s — not suspend.
+[org/gnome/settings-daemon/plugins/power]
+sleep-inactive-ac-type='nothing'
+sleep-inactive-battery-type='nothing'
+power-button-action='interactive'
