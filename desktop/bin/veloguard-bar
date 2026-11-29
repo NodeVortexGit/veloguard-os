@@ -231,6 +231,11 @@ def main() -> int:
         # until none is left: one pass turns "%%{{A1:…" back into a tag.
         while "%{" in text:
             text = text.replace("%{", "")
+        # The guard's shield as polybar's own font glyph (󰒃, Nerd Font), not
+        # the 🛡 emoji: polybar has it only in its colour-emoji font, which
+        # can't take the state colour (amber untrusted, green VPN, red alert)
+        # and on a real Xorg wasn't drawn at all — the guard button was missing.
+        text = text.replace("\U0001F6E1", "\U000F0483")
         print(f"%{{F{c[colour]}}}{text}%{{F-}}" if text and colour else text)
     elif fmt == "--genmon":
         t = html.escape(text)

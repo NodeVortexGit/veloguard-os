@@ -23,6 +23,19 @@ DE="${1:-$(veloguard-session de 2>/dev/null)}"
 start() { setsid -f veloguard-session-start "$@" >/dev/null 2>&1 < /dev/null; }
 have() { command -v "$1" >/dev/null 2>&1; }
 running() { pgrep -u "$(id -u)" -x "$1" >/dev/null 2>&1; }
+
+# Software OpenGL: a VM without 3D, a GPU without its driver. picom's OpenGL
+# backend (Frost's blur) painted its first frame there and then nothing — the
+# i3 bar froze: the clock stopped, the guard and AI usage never appeared.
+# glxinfo says for sure; without it, a VM or no GPU render node counts.
+software_gl() {
+  if have glxinfo; then
+    glxinfo -B 2>/dev/null | grep -qiE 'llvmpipe|softpipe|software rasterizer'
+    return
+  fi
+  compgen -G '/dev/dri/renderD*' >/dev/null || return 0
+  systemd-detect-virt -q --vm 2>/dev/null
+}
 POLKIT=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
 
 # The theme (and its colour files for rofi/polybar/dunst/i3/niri) first:
@@ -59,7 +72,9 @@ case "$DE" in
   i3)
     veloguard-polybar
     running dunst || start dunst
-    running picom || start picom --config /usr/share/veloguard/desktop/picom/picom.conf
+    # xrender on software OpenGL: the same translucency, no blur, never frozen
+    pb=glx; software_gl && pb=xrender
+    running picom || start picom --config /usr/share/veloguard/desktop/picom/picom.conf --backend "$pb"
     running xss-lock || start xss-lock --transfer-sleep-lock -- i3lock --nofork --color=0a0a12
     veloguard-session wallpaper
     [ -x "$POLKIT" ] && ! running polkit-gnome-au && start "$POLKIT"

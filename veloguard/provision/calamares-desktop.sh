@@ -124,7 +124,8 @@ case "$DE" in
   i3)
     PKGS=(i3-wm i3lock rofi picom xss-lock dex feh alacritty network-manager-applet
           xorg-server xorg-xinit
-          polybar dunst maim xclip xdotool xorg-xset gammastep)
+          polybar dunst maim xclip xdotool xorg-xset gammastep
+          mesa-utils)      # glxinfo: picom's backend for this GPU
     SESSION=/usr/share/xsessions/i3.desktop ;;
   cosmic)
     PKGS=(cosmic-session cosmic-comp cosmic-panel cosmic-launcher cosmic-files
