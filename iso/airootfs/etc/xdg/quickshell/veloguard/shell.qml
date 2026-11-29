@@ -160,6 +160,11 @@ ShellRoot {
             visible: root.open
             implicitWidth: 430
             implicitHeight: floatBody.implicitHeight
+            // The window is made at login, before the AI plan cards have
+            // loaded, and X11 kept that first size — the panel was cut off
+            // below the first card. Size hints i3 honours make it follow.
+            minimumSize: Qt.size(430, floatBody.implicitHeight)
+            maximumSize: Qt.size(430, floatBody.implicitHeight)
             color: "transparent"
             PanelBody { id: floatBody; anchors.fill: parent }
         }
