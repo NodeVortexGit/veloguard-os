@@ -67,6 +67,7 @@ PACMAN_LOCAL_DB = Path("/var/lib/pacman/local")
 ROOT = Path("/")
 LOCK = Path("/run/veloguard-update.lock")
 SELF_BUILT = ("hyprland-multicursor", "albert")         # iso/pkgs-src: built by us, not by Arch
+COMPILED_HELPERS = ("veloguard-check", "veloguard-integrity", "veloguard-mcp-rs", "veloguard-ask")
 _SHA_RE = re.compile(r"[0-9a-f]{40}")
 _URL_RE = re.compile(r"(https://|file:///|/)[A-Za-z0-9._~:/@%+-]+")
 _BRANCH_RE = re.compile(r"[A-Za-z0-9._/-]+")
@@ -574,6 +575,12 @@ def _after_deploy() -> list[str]:
     if kept:
         notes.append("  your edits are kept; the new versions are beside them — compare when you like:")
         notes += [f"    diff -u /{p} /{p}.vgnew" for p in kept]
+    # helpers compiled from rust/ by hand aren't in the release: they keep
+    # answering with the rules they were built with
+    built = [b for b in COMPILED_HELPERS if (ROOT / "opt/veloguard/bin" / b).is_file()]
+    notes += [f"  ! /opt/veloguard/bin/{b} was compiled from an earlier release and still uses its "
+              "rules — rebuild it from this one (rust/PORTING.md), or remove it and Python answers"
+              for b in built]
     return notes
 
 
@@ -620,9 +627,9 @@ def update_status() -> str:
         lines.append(f"  follows {cfg['BRANCH']} of {cfg['REPO_URL']} UNSIGNED ({UPGRADE_CONF})")
     elif cfg["REPO_URL"] != REPO_URL:
         lines.append(f"  fetches from {cfg['REPO_URL']} ({UPGRADE_CONF})")
-    p = kernel_update_pending()
-    lines.append(f"kernel: {local_kernel_version()}" + (
-        f", v{p['version']} staged — installs at a restart you confirm" if p else ""))
+    p, k = kernel_update_pending(), local_kernel_version()
+    lines.append(f"kernel: {k if k != 'none' else 'the distribution’s, ' + os.uname().release}" + (
+        f"; v{p['version']} staged — installs at a restart you confirm" if p else ""))
     return "\n".join(lines)
 
 

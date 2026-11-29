@@ -662,6 +662,9 @@ if [ -f "$S/conf/extra.txt" ]; then cp "$S/conf/extra.txt" "$R/opt/veloguard/ext
         self.assertEqual((self.root / "opt/veloguard/extra.txt").read_text(), "new in B\n")
         self.assertEqual(updater.deployed_commit(), self.B)
         self.assertEqual(os.stat(self.root / "etc/veloguard/app.conf").st_mode & 0o777, 0o644)
+        (self.root / "opt/veloguard/bin").mkdir()
+        (self.root / "opt/veloguard/bin/veloguard-check").write_bytes(b"\x7fELF")   # built by hand
+        self.assertIn("bin/veloguard-check was compiled from an earlier", "\n".join(updater._after_deploy()))
         self.assertFalse(updater.check(self.manifest(self.B))["domains"]["veloguard"]["update_available"])
         self.assertTrue(updater.fetch_release(self.manifest(self.B)).current)
 
