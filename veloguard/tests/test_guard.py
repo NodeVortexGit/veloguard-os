@@ -1233,6 +1233,46 @@ class LocalPkgCheck(unittest.TestCase):
     def test_with_sync_databases_it_checks(self):
         self.assertIn("-Qmq", self.run_hook(with_sync_db=True))
 
+    def scan(self, missing_lib: str) -> tuple[str, Path]:
+        """Albert installed, its calculator plugin's libqalculate optional and
+        absent; `ldd` says MISSING_LIB isn't found."""
+        d = Path(tempfile.mkdtemp(prefix="vg-localpkg-"))
+        (d / "bin").mkdir()
+        (d / "db" / "sync").mkdir(parents=True)
+        (d / "db" / "sync" / "core.db").write_bytes(b"")
+        fakes = {
+            "pacman-conf": f"#!/bin/sh\necho {d}/db/\n",
+            "pacman": ("#!/bin/sh\ncase \"$1\" in\n"
+                       "  -Qmq) echo albert ;;\n"
+                       "  -Qlq) echo /usr/bin/true ;;\n"            # a real ELF file
+                       "  -Qi) printf 'Name            : albert\\n"
+                       "Optional Deps   : libarchive: documentation plugin [installed]\\n"
+                       "                  libqalculate: calculator plugin\\n"
+                       "Required By     : None\\n' ;;\n"
+                       "  *) exit 1 ;;\nesac\n"),
+            "ldd": f"#!/bin/sh\necho '\t{missing_lib} => not found'\n",
+            "loginctl": "#!/bin/sh\nexit 0\n",
+        }
+        for name, body in fakes.items():
+            (d / "bin" / name).write_text(body)
+            (d / "bin" / name).chmod(0o755)
+        state = d / "broken"
+        r = subprocess.run(["bash", str(self.SCRIPT)], capture_output=True, text=True, timeout=30,
+                           env={"PATH": f"{d}/bin:/usr/bin:/bin", "VELOGUARD_LOCALPKG_STATE": str(state)})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stderr, state
+
+    def test_an_absent_optional_dependency_is_not_breakage(self):
+        err, state = self.scan("libqalculate.so.23")
+        self.assertEqual(err, "")
+        self.assertFalse(state.exists())
+
+    def test_a_missing_required_library_is_reported(self):
+        err, state = self.scan("libhyprgraphics.so.5")
+        self.assertIn("albert:", err)
+        self.assertIn("libhyprgraphics.so.5", state.read_text())
+        self.assertIn("rebuild.sh", err)
+
 
 class IncidentHandOff(unittest.TestCase):
     def test_the_watch_announces_when_it_runs(self):

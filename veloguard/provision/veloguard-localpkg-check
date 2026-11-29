@@ -13,27 +13,49 @@ set -u
 # and the installation failed. Nothing to compare against, nothing to check.
 dbpath="$(pacman-conf DBPath 2>/dev/null)"; dbpath="${dbpath:-/var/lib/pacman}"
 compgen -G "${dbpath%/}/sync/*.db" >/dev/null || exit 0
+
+# A package's OPTIONAL dependencies that aren't installed: a plugin linking one
+# is meant not to load (Albert's calculator without libqalculate) — not breakage.
+optional_absent() {
+  pacman -Qi "$1" 2>/dev/null | awk '
+    /^Optional Deps/ { on = 1; sub(/^Optional Deps *: */, "") }
+    on && /^[A-Z][A-Za-z ]*[a-z] *: / { on = 0 }
+    on { sub(/^ +/, ""); if ($0 ~ /\[installed\]$/ || $0 == "None") next
+         n = $0; sub(/:.*/, "", n); gsub(/[ \t]/, "", n); if (n != "") print n }'
+}
+expected() {   # LIB OPTIONALS… — does LIB come from an optional dependency that's absent?
+  local lib="${1%%.so*}"; shift
+  local o; for o in "$@"; do [ "$o" = "$lib" ] || [ "$o" = "${lib#lib}" ] && return 0; done
+  return 1
+}
+
 broken=()
 while read -r pkg; do
   [ -n "$pkg" ] || continue
+  mapfile -t absent < <(optional_absent "$pkg")
   missing=""
   while read -r f; do
     [ -f "$f" ] && [ -x "$f" ] || continue
     case "$(head -c 4 "$f" 2>/dev/null | od -An -c | tr -d ' ')" in *ELF*) ;; *) continue ;; esac
-    m="$(ldd "$f" 2>/dev/null | awk '/not found/ {print $1}' | sort -u | tr '\n' ' ')"
-    [ -n "$m" ] && missing+="$m"
+    for l in $(ldd "$f" 2>/dev/null | awk '/not found/ {print $1}' | sort -u); do
+      expected "$l" "${absent[@]}" || missing+="$l "
+    done
   done < <(pacman -Qlq "$pkg" 2>/dev/null | grep -E '^/usr/(bin|lib)/' | grep -vE '\.debug$')
   [ -n "$missing" ] && broken+=("$pkg: $(echo "$missing" | tr ' ' '\n' | sort -u | tr '\n' ' ')")
 done < <(pacman -Qmq 2>/dev/null)
-STATE=/var/lib/veloguard/localpkg-broken
+STATE="${VELOGUARD_LOCALPKG_STATE:-/var/lib/veloguard/localpkg-broken}"
 if [ ${#broken[@]} -eq 0 ]; then rm -f "$STATE"; exit 0; fi
 printf '%s\n' "${broken[@]}" > "$STATE"
 msg="After this update these can't load their libraries — don't log out yet:"
 echo ":: VeloGuard: $msg" >&2
 printf '::   %s\n' "${broken[@]}" >&2
+case " ${broken[*]} " in *hyprland-multicursor*|*albert*)
+  echo ":: Fix: sudo veloguard-upgrade once a VeloGuard release carries the rebuild" >&2
+  echo "::      (maintainers: iso/pkgs-src/rebuild.sh <package>)" >&2 ;;
+esac
 case " ${broken[*]} " in *hyprland-multicursor*)
-  echo ":: Fix: rebuild the fork (iso/pkgs-src/hyprland-multicursor, makepkg) — or switch to stock" >&2
-  echo "::      Hyprland right now (loses only the multi-cursor feature): sudo pacman -S hyprland" >&2 ;;
+  echo ":: Or switch to stock Hyprland right now (loses only the multi-cursor feature):" >&2
+  echo "::      sudo pacman -S hyprland" >&2 ;;
 esac
 # tell the desktop too
 u="$(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $3}' | head -1)"
