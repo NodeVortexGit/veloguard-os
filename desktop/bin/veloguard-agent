@@ -26,6 +26,9 @@
 #                                         #   you pick — Super+Shift+E, or "Ask an AI
 #                                         #   agent" on a VeloGuard notification
 #   veloguard-agent connect [agent]...    # (re)install VeloGuard's plugin into agents
+#   veloguard-agent prompt [edit|set TEXT|clear|show]
+#                                         # your standing instructions: the same prompt
+#                                         #   for every brain — switch agents, keep it
 #   veloguard-agent mcp                   # the MCP config for any other agent
 #   veloguard-agent setup                 # the guard's AI-plane wizard
 set -euo pipefail
@@ -202,6 +205,7 @@ case "${1:-}" in
   set)
     valid_brain "${2:-}" || { echo "usage: veloguard-agent set <$(printf '%s|' "${BUILTIN[@]}" $(plugin_names) | sed 's/|$//')>" >&2; exit 2; }
     set_default "$2"; echo "default agent brain → $2"
+    vg prompt sync >/dev/null 2>&1 || true      # same prompt, different brain
     if is_plugin "$2" && [ "$(field "$2" 3)" != 1 ]; then echo "  not installed yet: veloguard-agent install $2"; fi
     exit 0 ;;
   pick)   pick >/dev/null; exit 0 ;;
@@ -212,9 +216,10 @@ case "${1:-}" in
   install) shift; install_agents "$@" ;;
   ask)    shift; ask_agent "$@"; exit $? ;;
   connect) shift; exec veloguard-agent-connect "$@" ;;
+  prompt) shift; exec veloguard prompt "${@:-show}" ;;
   mcp)    print_mcp; exit 0 ;;
   setup)  exec vg setup ;;
-  -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 
 # Resolve the brain: the stored default, else pick one (a menu on a desktop).

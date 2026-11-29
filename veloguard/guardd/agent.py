@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 
-from . import dispatch
+from . import dispatch, owner_prompt
 from .ai_adapter import _IP_RE, get_adapter, sanitize_text
 
 SYSTEM = (
@@ -78,7 +78,8 @@ def run(goal: str, provider: str, *, model=None, autonomy="guarded",
     tool_lines = "\n".join(
         f"- {t['name']}({', '.join(t['schema']['properties']) or ''}): {t['description']}"
         for t in toolmod.snn_tools())
-    system = f"{SYSTEM}\n\nAvailable tools:\n{tool_lines}\n\n{_PROTOCOL}"
+    # your standing instructions ride along, after the protocol (it wins)
+    system = owner_prompt.with_owner(f"{SYSTEM}\n\nAvailable tools:\n{tool_lines}\n\n{_PROTOCOL}")
     convo = f"GOAL: {goal}\n\nReply with the first tool call as JSON."
 
     # Anti-hallucination for the agentic path too: block_ip/unblock_ip may only

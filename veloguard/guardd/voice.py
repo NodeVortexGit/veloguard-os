@@ -13,8 +13,8 @@ whichever brain you use.
             ignored, silently. Not enrolled: any voice wakes it.
   listen    silero VAD ends the question; faster-whisper writes it down.
   answer    the active brain — any of them, with your standing instructions
-            (owner_prompt) — shown in the pop-up and spoken with Piper when the
-            context allows (should_speak).
+            (owner_prompt.py: the same prompt whichever brain) — shown in the
+            pop-up and spoken with Piper when the context allows (should_speak).
   pop-up    every desktop's pop-up (Quickshell; GNOME: the VeloGuard extension)
             subscribes to $XDG_RUNTIME_DIR/veloguard/voice.sock: JSON lines out
             (state, level, heard, answer, enroll), commands in (listen, enroll,
@@ -42,12 +42,14 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import memory, state
+from . import memory, owner_prompt, state
 from .ai_adapter import get_adapter
 
 SR = 16000
 CHUNK = SR // 10                         # 100 ms of audio per step
-WAKE_WORD = lambda: memory.get_pref("wake_word", "hey guard")
+DEFAULT_WAKE = "hey guard"
+_wake_fallback: str | None = None        # set when the chosen phrase can't be spotted
+WAKE_WORD = lambda: _wake_fallback or memory.get_pref("wake_word", DEFAULT_WAKE)
 CONTEXT = lambda: memory.get_pref("voice_context", "")  # e.g. "someone is sleeping"
 
 VOICE_SYSTEM = ("You are VeloGuard, the guard of this computer, answering out loud in a "
@@ -698,7 +700,7 @@ class Assistant:
             question = f"Right now: {facts}.\n\n{text}" if facts else text
             try:
                 adapter = get_adapter(provider, **state.adapter_config(provider))
-                reply = adapter.complete(VOICE_SYSTEM, question, 300).strip()
+                reply = adapter.complete(owner_prompt.with_owner(VOICE_SYSTEM), question, 300).strip()
             except Exception as e:  # noqa: BLE001 — offline, signed out, …
                 emit("state", state="error", note=f"{brain_label(provider)} couldn't answer: {e}")
                 return
@@ -742,9 +744,16 @@ def run(once: bool = False, inputs: list[str] | None = None, fast: bool = False,
         terminal: bool | None = None, answer: bool = True) -> int:
     """The daemon (veloguard-voice.service runs this) — or, with inputs, a
     test run over WAV files that prints its events."""
+    global _wake_fallback
     models = models_dir()
     try:
-        engines = Engines(models, WAKE_WORD())
+        try:
+            engines = Engines(models, WAKE_WORD())
+        except ValueError as e:              # a phrase the spotter can't spell: keep listening
+            print(f"voice: {e} — listening for '{DEFAULT_WAKE}' instead "
+                  "(pick another phrase: veloguard setup)", file=sys.stderr)
+            _wake_fallback = DEFAULT_WAKE
+            engines = Engines(models, DEFAULT_WAKE)
     except (ImportError, StopIteration, OSError, ValueError) as e:
         print(f"voice: engines not ready ({e}) — run: sudo /opt/veloguard/provision/install-voice.sh",
               file=sys.stderr)

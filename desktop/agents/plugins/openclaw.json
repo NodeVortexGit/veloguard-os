@@ -53,5 +53,9 @@
   "sandbox": {
     "share_pid": true,
     "_why": "OpenClaw refuses to touch its shared state unless it can see the Gateway that owns it (same PID namespace). The brain call is tool-free (infer model run), so seeing the process list is all this shares."
+  },
+  "instructions": {
+    "file": "~/.openclaw/workspace/AGENTS.md",
+    "_why": "the default agent workspace's AGENTS.md, read at every session start"
   }
 }

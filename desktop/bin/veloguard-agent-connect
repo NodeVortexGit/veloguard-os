@@ -19,6 +19,9 @@
 #                /etc/codex/requirements.toml, when it's there)
 #   kimi         Kimi Code installs plugins from its own UI only, so the same
 #                parts go into its config: mcp.json, the skill, a PreToolUse hook.
+#
+# Then your standing instructions (veloguard-agent prompt) go into each agent's
+# own instructions file, so every agent you open follows the same prompt.
 set -uo pipefail
 SHARE="${VELOGUARD_AGENTS_SHARE:-/usr/share/veloguard/agents}"
 STAGE="${XDG_DATA_HOME:-$HOME/.local/share}/veloguard/agent-plugin"   # symlinks resolved
@@ -139,4 +142,7 @@ for a in "${want[@]}"; do
     *) warn "$a: couldn't connect the VeloGuard plugin (try: veloguard-agent connect $a)"; rc=1 ;;
   esac
 done
+if have veloguard; then
+  veloguard prompt sync "${want[@]}" 2>/dev/null | grep -v "already has it" || true
+fi
 exit "$rc"

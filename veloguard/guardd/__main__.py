@@ -15,6 +15,9 @@ Two kinds of command:
     python3 -m guardd host ollama http://127.0.0.1:11434
     python3 -m guardd model ollama llama3.1         # pick the model (or SNN weights path)
     python3 -m guardd status                        # what's active
+    python3 -m guardd prompt [show|set TEXT|set -|edit|clear|sync]
+                                  # your standing instructions for the agent:
+                                  #   one prompt, whichever brain (owner_prompt.py)
 
   PROTECT:
     python3 -m guardd net --ssid Cafe --security open   # classify wifi, auto-VPN
@@ -55,7 +58,7 @@ CONTROL_VERBS = {"setup", "use", "model", "key", "host", "status",
                  "providers", "net", "honeypot", "analyze", "run-safe",
                  "update", "agent", "agents", "check-command", "incidents", "integrity",
                  "audit", "mcp", "voice", "approve", "watch", "detonate",
-                 "help"}
+                 "prompt", "help"}
 
 
 def _configured_adapter() -> str:
@@ -190,6 +193,68 @@ def _setup_agent(name: str) -> None:
     print(f"\n  → {pl.label} is the brain. Change it any time: veloguard-agent pick (or guard menu ▸ Switch AI agent…)")
 
 
+def _setup_prompt() -> None:
+    """Your standing instructions: one prompt, whichever brain."""
+    from . import owner_prompt as op
+    cur = op.get()
+    print("\nYour instructions for the agent (optional): how you'd like it to work —"
+          "\n  language, tone, what to always or never do. Every brain gets the same prompt,"
+          "\n  so it stays when you switch agents. Longer ones: veloguard-agent prompt edit.")
+    if cur:
+        print(f"  now: \033[2m{cur[:240]}{'…' if len(cur) > 240 else ''}\033[0m")
+    text = _ask("  instructions" + (" (blank keeps them, '-' clears them)" if cur else " (blank to skip)"))
+    if text == "-":
+        op.put("")
+        print("  → cleared")
+    elif text:
+        op.put(text)
+        print("  → saved; every brain gets it")
+    else:
+        return
+    for line in op.sync():
+        print(f"  {line}")
+
+
+def _setup_voice() -> None:
+    """"Hey Guard": the wake phrase, turning it on, Voice ID."""
+    import shutil
+    import subprocess
+    import time
+    old = memory.get_pref("wake_word", voice.DEFAULT_WAKE)
+    ww = _ask("\nVoice: your wake phrase (blank to skip voice)", old).strip().lower()
+    if not ww:
+        return
+    models = voice.models_dir()
+    try:                              # one the spotter can actually listen for
+        if (models / "kws").is_dir():
+            voice.wake_tokens(ww, next((models / "kws").glob("sherpa-onnx-kws-*")))
+        elif not voice._PHRASE_RE.match(ww):
+            raise ValueError(f"wake phrase {ww!r}: letters and spaces only")
+    except (ValueError, StopIteration, OSError, ImportError) as e:
+        print(f"  ✗ {e} — keeping '{old}'")
+        ww = old
+    memory.set_pref("wake_word", ww)
+    if not (models / "kws").is_dir() or not shutil.which("veloguard-voice"):
+        print(f"  wake phrase: '{ww}'. The voice engines aren't installed yet:"
+              "\n    sudo /opt/veloguard/provision/install-voice.sh   then: veloguard-voice on")
+        return
+    if _ask(f"  Turn on “{ww.title()}” now (it listens on this computer only)? [Y/n]", "Y").lower() not in ("y", "yes"):
+        print("  later: veloguard-voice on  (or the quick panel's Hey Guard)")
+        return
+    subprocess.run(["veloguard-voice", "on"], check=False)
+    if _ask("  Set up Voice ID now, so only your voice wakes it? [Y/n]", "Y").lower() not in ("y", "yes"):
+        print("  later: veloguard-voice setup")
+        return
+    for _ in range(40):               # the listener loads its models first
+        if voice.SOCKET.exists():
+            break
+        time.sleep(0.5)
+    else:
+        print("  the listener didn't start — later: veloguard-voice setup")
+        return
+    subprocess.run(["veloguard-voice", "enroll"], check=False)
+
+
 def _setup_wizard() -> int:
     print(_BANNER)
     if not sys.stdin.isatty():
@@ -227,11 +292,8 @@ def _setup_wizard() -> int:
             and _ask("\nTest the brain now? [Y/n]", "Y").lower() in ("y", "yes"):
         _test_connection(active)
 
-    # Voice assistant wake word (optional; engines via provision/install-voice.sh)
-    ww = _ask("\nVoice assistant wake word (blank to skip)", "hey guard")
-    if ww:
-        memory.set_pref("wake_word", ww)
-        print(f"  wake word: '{ww}'  (install voice engines: sudo provision/install-voice.sh)")
+    _setup_prompt()
+    _setup_voice()
 
     if _ask("\nInitialize the VeloGuard firewall table now? [y/N]", "N").lower() in ("y", "yes"):
         as_root = os.geteuid() == 0
@@ -880,6 +942,58 @@ def _agents(rest: list[str]) -> int:
     return 2
 
 
+def _prompt(rest: list[str]) -> int:
+    """Your standing instructions for VeloGuard's agent — one prompt, any brain."""
+    from . import owner_prompt as op
+    sub = rest[0] if rest else "show"
+
+    def synced() -> None:
+        for line in op.sync():
+            print(f"  {line}")
+
+    if sub == "show":
+        text = op.get()
+        if not text:
+            print("no standing instructions yet — veloguard-agent prompt edit")
+            return 0
+        print(text)
+        print(f"\n\033[2m({op.path()} — every brain gets it, and the agents' own files:"
+              f" {', '.join(label for _, label, _ in op.instruction_files()) or 'no agent installed yet'})\033[0m",
+              file=sys.stderr)
+        return 0
+    if sub == "set":
+        text = sys.stdin.read() if rest[1:] == ["-"] else " ".join(rest[1:])
+        saved = op.put(text)
+        print(f"standing instructions {'saved' if saved else 'cleared'} ({len(saved)} characters)")
+        synced()
+        return 0
+    if sub == "clear":
+        op.put("")
+        print("standing instructions cleared")
+        synced()
+        return 0
+    if sub == "edit":
+        import subprocess
+        f = op.path()
+        if not f.exists():                     # an empty one to write in (yours only)
+            os.close(os.open(f, os.O_WRONLY | os.O_CREAT, 0o600))
+        editor = shlex.split(os.environ.get("VISUAL") or os.environ.get("EDITOR") or "nano")
+        subprocess.call([*editor, str(f)])
+        saved = op.put(f.read_text(encoding="utf-8") if f.exists() else "")
+        print(f"standing instructions {'saved' if saved else 'cleared'} ({len(saved)} characters)")
+        synced()
+        return 0
+    if sub == "sync":
+        lines = op.sync(rest[1:] or None)
+        for line in lines:
+            print(f"  {line}")
+        if not lines:
+            print("  every agent already has it")
+        return 0
+    print("usage: veloguard prompt [show | set TEXT | set - | edit | clear | sync [AGENT…]]", file=sys.stderr)
+    return 2
+
+
 def _control(argv: list[str]) -> int:
     verb, rest = argv[0], argv[1:]
 
@@ -926,6 +1040,9 @@ def _control(argv: list[str]) -> int:
             print("voice ID: your voiceprint is deleted — any voice wakes VeloGuard again")
             return 0
         return voice.run()
+
+    if verb == "prompt":
+        return _prompt(rest)
 
     if verb == "providers":
         tags = {

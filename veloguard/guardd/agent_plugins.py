@@ -69,11 +69,23 @@ class Plugin:
     env: list[str] = field(default_factory=list)
     ask: dict = field(default_factory=dict)
     sandbox: dict = field(default_factory=dict)
+    # where the agent reads your global instructions: {"file": "~/…",
+    # "dir_env": VAR that moves its folder} — owner_prompt.py writes there
+    instructions: dict = field(default_factory=dict)
 
     # --- where things are, for a given home ---------------------------------
     @staticmethod
     def _expand(p: str, home: str) -> str:
         return home + p[1:] if p.startswith("~/") else p
+
+    def instructions_file(self, home: str) -> Path | None:
+        f = self.instructions.get("file", "")
+        if not f:
+            return None
+        env = self.instructions.get("dir_env", "")
+        if env and os.environ.get(env):
+            return Path(os.environ[env]) / Path(f).name
+        return Path(self._expand(f, home))
 
     def find_bin(self, home: str) -> str | None:
         for p in self.bin_paths:
@@ -111,12 +123,19 @@ def _load(path: Path) -> Plugin:
         for p in _str_list(home.get(k, []), f"home.{k}"):
             if not p.startswith("~/") or ".." in p.split("/"):
                 raise ValueError(f"home.{k}: {p!r} must be a path under ~/")
+    instructions = d.get("instructions") if isinstance(d.get("instructions"), dict) else {}
+    f = instructions.get("file", "")
+    if f and (not isinstance(f, str) or not f.startswith("~/") or ".." in f.split("/")):
+        raise ValueError(f"instructions.file: {f!r} must be a path under ~/")
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,40}|", str(instructions.get("dir_env", ""))):
+        raise ValueError("instructions.dir_env must be an environment variable name")
     return Plugin(name=name, label=d.get("label", name), bin=d.get("bin", name),
                   bin_paths=_str_list(d.get("bin_paths", []), "bin_paths"),
                   brain=brain, launch=launch, signin=d.get("signin", ""),
                   vendor=d.get("vendor", ""), home=home,
                   env=_str_list(d.get("env", []), "env"), ask=ask,
-                  sandbox=d.get("sandbox") if isinstance(d.get("sandbox"), dict) else {})
+                  sandbox=d.get("sandbox") if isinstance(d.get("sandbox"), dict) else {},
+                  instructions=instructions)
 
 
 def load_all() -> dict[str, Plugin]:

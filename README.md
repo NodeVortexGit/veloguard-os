@@ -68,7 +68,16 @@ do anything outside policy.
   Bluetooth/touchpad…) so hardware "just works"; re-run with `veloguard-hardware`.
 - **🤖 Agentic brains** — the guard reasons with **Claude** (API) or **Ollama**
   (local) and drives the machine only through the guard; launch Omarchy-style
-  with `veloguard-agent`, or attach any MCP coding agent. See [`desktop/agents/`](desktop/agents/).
+  with `veloguard-agent`, or attach any MCP coding agent. **Your instructions
+  for the agent** (set in the installer or `veloguard-agent prompt edit`) go to
+  every brain: switch agents and keep them — same prompt, different brain.
+  See [`desktop/agents/`](desktop/agents/).
+- **🎙️ "Hey Guard"** — a local, CPU-light voice assistant on every desktop: say
+  the wake phrase and a Cortana-style VeloGuard card rises from the corner
+  (GNOME: top right), listens, and answers with your chosen brain. **Voice ID**,
+  Voice Match-style: say a few phrases once and only *your* voice wakes it — a
+  friend's "hey guard" is ignored. Nothing but the question leaves the machine.
+  See [`veloguard/README.md`](veloguard/README.md#hey-guard--voice-voice-id-and-the-pop-up).
 - **🇧🇬 Bulgarian Mode** — an easter egg. You'll find it.
 
 ## Quick start (the guard)
