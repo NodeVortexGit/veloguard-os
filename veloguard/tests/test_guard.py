@@ -1157,6 +1157,31 @@ class HoneypotLan(unittest.TestCase):
         self.assertTrue(all("rate limit" in o for o in out[3:]))
 
 
+class WatchScope(unittest.TestCase):
+    """The watch is a person's: never root's (the installer runs as root from
+    its chroot under /tmp — exactly what the watch freezes)."""
+
+    def test_the_installers_chroot_looks_like_a_tmp_program(self):
+        from guardd import watch
+        why = watch.assess("/tmp/calamares-root-q1pi8566/usr/bin/localedef",
+                           "localedef -i en_US -c -f UTF-8 en_US.UTF-8", "localedef", "/root")
+        self.assertTrue(why)            # so root must never run the watch at all
+
+    def test_the_watch_never_runs_as_root(self):
+        from guardd import watch
+        run_dir = mock.MagicMock()
+        with mock.patch.object(watch, "UID", 0), mock.patch.object(watch, "RUN", run_dir), \
+             mock.patch.object(watch.Watch, "__init__", return_value=None), \
+             mock.patch.object(watch, "log"):
+            self.assertEqual(watch.Watch().run(), 0)
+        run_dir.mkdir.assert_not_called()    # returned before watching anything
+
+    def test_the_unit_skips_root_and_system_accounts(self):
+        unit = (HERE.parent.parent / "iso" / "airootfs" / "etc" / "systemd" / "user"
+                / "veloguard-watch.service").read_text()
+        self.assertIn("ConditionUser=!@system", unit)
+
+
 class IncidentHandOff(unittest.TestCase):
     def test_the_watch_announces_when_it_runs(self):
         from guardd import incident

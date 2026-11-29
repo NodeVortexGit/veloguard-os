@@ -794,6 +794,14 @@ class Watch:
             time.sleep(every)
 
     def run(self) -> int:
+        if UID == 0:
+            # The watch is a person's. Root's processes are the system's: the
+            # installer's chroot (/tmp/calamares-root-…/usr/bin/locale-gen) is
+            # exactly "a program started from /tmp", and freezing it hung the
+            # installation whenever root was logged in (a live-ISO tty, the
+            # serial console, SSH). The unit has ConditionUser=!@system too.
+            log("not watching as root — the watch runs in a person's session")
+            return 0
         RUN.mkdir(parents=True, exist_ok=True)
         lock = open(RUN / "watch.lock", "w")
         try:
