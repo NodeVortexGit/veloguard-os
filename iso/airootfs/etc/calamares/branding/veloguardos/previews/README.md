@@ -16,7 +16,7 @@ screenshot of the real rice belongs here).
 | file | how it was captured |
 |------|---------------------|
 | `hyprland.jpg` | installed VeloGuardOS VM (QEMU, KMS), Hyprland 0.57.2: a headless install with VeloGuard Hyprland added later (`calamares-desktop.sh hyprland`), SDDM login, two terminals |
-| `i3.jpg` | same VM, `calamares-desktop.sh i3`, SDDM login (real Xorg); i3's first-run config wizard answered with its defaults (Enter, Enter); three terminals opened through i3 |
+| `i3.jpg` | installed VeloGuardOS VM (QEMU, real Xorg, software OpenGL — so picom's xrender backend, no blur), i3 with its VeloGuard rice (`veloguard-desktop-setup i3`), SDDM login, two terminals; account `tester`, host `veloguard` |
 | `gnome.jpg` | Arch build chroot, GNOME Shell 51 `--headless` (software rendering) with the VeloGuard Shell extension and dconf defaults, first-login overview |
 | `xfce.jpg` | Arch build chroot, Xvfb + `startxfce4` with the VeloGuard panel, a Thunar window opened |
 | `niri.jpg` | Arch build chroot, niri nested on Xvfb with VeloGuard's Waybar, two terminals |
