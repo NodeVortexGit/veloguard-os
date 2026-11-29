@@ -7,11 +7,11 @@
 # satisfied, and `pacman -Syu` never swaps it for the stock compositor.
 # With cursor.multi_cursor off (the default) it behaves like upstream 0.57.0.
 #
-# Built once (Arch container) and pinned in ../../pkgs — the ISO build and the
-# installer take it from that local [veloguard] repo, like Calamares:
-#   cd iso/pkgs-src/hyprland-multicursor && makepkg -s
-#   cp hyprland-multicursor-*.pkg.tar.zst ../../pkgs/ && (cd ../../pkgs && \
-#     repo-add veloguard.db.tar.gz hyprland-multicursor-*.pkg.tar.zst)
+# Built once (Arch container) and pinned in ../../pkgs — the ISO build, the
+# installer and veloguard-upgrade take it from that local [veloguard] repo:
+#   sudo iso/pkgs-src/rebuild.sh hyprland-multicursor
+# (a clean, current Arch root; a check that every binary finds its libraries;
+# repo-add into ../../pkgs, dropping the old build)
 #
 # REBUILD whenever Arch bumps a library it links (aquamarine, hyprutils,
 # hyprlang, hyprcursor, hyprgraphics, re2, …): unlike Arch's own package,
@@ -20,7 +20,7 @@
 # refuses such an upgrade instead of breaking the session.
 pkgname=hyprland-multicursor
 pkgver=0.57.0
-pkgrel=1
+pkgrel=2
 _commit=bb91f23bf3cdb32b9164fde9eaed8afa460aa714   # branch ccr-abe01888-c6hvwc
 pkgdesc="Hyprland 0.57 with a cursor per pointer device (NodeVortex's fork) — drop-in for hyprland"
 arch=(x86_64)
