@@ -101,7 +101,7 @@ stage2() {
           warn "Arch moved a library that VeloGuard's own build of ${held% } links, and this"
           warn "release has no rebuild of it yet — pacman refused rather than break your desktop."
           warn "Nothing was changed. Get VeloGuard alone with --no-syu, and -Syu once a release"
-          warn "carries the rebuild (recipe: iso/pkgs-src in the repository)."
+          warn "carries the rebuild (maintainers: iso/pkgs-src/rebuild.sh ${held%% *})."
         else
           warn "pacman -Syu didn't finish (above) — VeloGuard's files weren't touched."
           warn "Fix what pacman says and run me again, or update VeloGuard alone: --no-syu"
@@ -314,7 +314,8 @@ main() {
     repo="$source"
   else
     command -v git >/dev/null || die "git is missing: pacman -S git"
-    local G=(git -C "$repo" -c transfer.fsckObjects=true -c fetch.fsckObjects=true)
+    # (tar.umask: an exported release gets a checkout's modes — 644/755, not 664/775)
+    local G=(git -C "$repo" -c transfer.fsckObjects=true -c fetch.fsckObjects=true -c tar.umask=022)
     if [ ! -d "$repo/objects" ]; then
       git init -q --bare "$repo" && git -C "$repo" remote add origin "$REPO_URL" || die "couldn't set up $repo"
     fi
@@ -364,7 +365,7 @@ main() {
   if [ -z "$deployed" ] && [[ "$built" =~ ^[0-9a-f]{7,40}$ ]] \
      && git -C "$repo" cat-file -e "$built^{commit}" 2>/dev/null; then
     mkdir -p "$work/base-src"
-    if git -C "$repo" archive "$built" | tar -xf - -C "$work/base-src" 2>/dev/null; then
+    if git -C "$repo" -c tar.umask=022 archive "$built" | tar -xf - -C "$work/base-src" 2>/dev/null; then
       bash "$work/tree/iso/install-tree.sh" --src "$work/base-src" --root "$work/base" \
         --mode installed --lenient >/dev/null 2>&1 || rm -rf -- "${work:?}/base"
     fi
@@ -377,7 +378,9 @@ main() {
     [ "$(wc -l <<<"$log")" -gt 25 ] && echo "    … $(( $(wc -l <<<"$log") - 25 )) more"
   fi
   local up=1
-  [ "$deployed" = "$commit" ] && { up=0; say "VeloGuard is up to date."; }
+  # (a checkout's files can differ at the same commit: it's always laid down —
+  # the deploy only changes what differs)
+  [ "$deployed" = "$commit" ] && [ -z "$source" ] && { up=0; say "VeloGuard is up to date."; }
 
   if [ "$check" -eq 1 ]; then
     if command -v checkupdates >/dev/null; then

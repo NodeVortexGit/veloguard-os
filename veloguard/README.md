@@ -305,7 +305,9 @@ veloguard-upgrade --status
 - **`pacman -Syu` in the same run**, with VeloGuard's own packages (the Hyprland
   fork, Albert) as a repository for that transaction — when Arch moves a library
   they link, a release's rebuild goes in alongside instead of blocking the
-  upgrade. If pacman refuses anyway, nothing of VeloGuard is touched.
+  upgrade (maintainers rebuild with `sudo iso/pkgs-src/rebuild.sh
+  hyprland-multicursor`: a clean, current Arch root, a library check,
+  `repo-add`). If pacman refuses anyway, nothing of VeloGuard is touched.
 - **The first time** (a system installed before `veloguard-upgrade` existed):
   `git clone https://github.com/NodeVortexGit/veloguard-os && sudo
   veloguard-os/veloguard/bin/veloguard-upgrade --source veloguard-os`.
