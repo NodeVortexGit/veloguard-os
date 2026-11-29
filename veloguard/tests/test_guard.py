@@ -1176,6 +1176,30 @@ class WatchScope(unittest.TestCase):
             self.assertEqual(watch.Watch().run(), 0)
         run_dir.mkdir.assert_not_called()    # returned before watching anything
 
+    def test_the_installers_target_is_left_alone_only_while_it_installs(self):
+        from guardd import watch
+        with mock.patch.object(watch.os, "readlink", return_value="/tmp/calamares-root-m14b26ah"):
+            with mock.patch.object(watch, "installer_running", return_value=True):
+                self.assertTrue(watch.in_installer_target(4242))
+            with mock.patch.object(watch, "installer_running", return_value=False):
+                self.assertFalse(watch.in_installer_target(4242))
+        with mock.patch.object(watch.os, "readlink", return_value="/"), \
+             mock.patch.object(watch, "installer_running", return_value=True):
+            self.assertFalse(watch.in_installer_target(4242))
+
+    def test_a_program_in_the_installers_target_is_not_frozen(self):
+        from guardd import watch
+        w = watch.Watch.__new__(watch.Watch)
+        w.seen_pids, w.me = set(), set()
+        info = {"pid": 4242, "exe": "/tmp/calamares-root-x/usr/bin/bash", "cmdline": "bash",
+                "comm": "bash", "cwd": "/"}
+        with mock.patch.object(watch.os, "listdir", return_value=["4242"]), \
+             mock.patch.object(watch, "proc_info", return_value=info), \
+             mock.patch.object(watch, "in_installer_target", return_value=True), \
+             mock.patch.object(watch.Watch, "freeze") as freeze:
+            w.poll_processes()
+        freeze.assert_not_called()
+
     def test_the_unit_skips_root_and_system_accounts(self):
         unit = (HERE.parent.parent / "iso" / "airootfs" / "etc" / "systemd" / "user"
                 / "veloguard-watch.service").read_text()
