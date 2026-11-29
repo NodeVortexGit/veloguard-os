@@ -308,6 +308,13 @@ class Layout(unittest.TestCase):
         self.assertIn('var desktop = "hyprland";', (cal / "branding/veloguardos/flavour.js").read_text())
         self.assertIn("- name: sddm.service", (cal / "modules/services-systemd.conf").read_text())
 
+    def test_swaync_is_never_restarted_in_a_loop(self):
+        # the session starts swaync; a D-Bus-activated second copy must not
+        # restart forever (it starved Hyprland's bar on slow machines)
+        for name in ("installed", "live", "vm-installed"):
+            conf = self.tmp / name / "etc/systemd/user/swaync.service.d/10-veloguard.conf"
+            self.assertIn("Restart=no", conf.read_text(), name)
+
     def test_an_unknown_flavour_is_refused(self):
         r = subprocess.run(["bash", str(self.repo / "iso" / "install-tree.sh"), "--src", str(self.repo),
                             "--root", str(self.tmp / "nope"), "--mode", "live", "--flavour", "nope"],
