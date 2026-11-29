@@ -266,19 +266,32 @@ Scope {
             // Quickshell's i3 connection starts on first use: start it now,
             // so the outputs are known by the time the card first shows
             readonly property var output: I3.focusedMonitor
+            // The i3 config's rules float it and keep focus off it — but a
+            // config from before the pop-up existed (it's the person's own
+            // file; upgrades never touch it) has none. So: remember who has
+            // the keyboard, then float, place, and hand the keyboard back.
             onVisibleChanged: if (visible) { place.tries = 0; place.restart() }
             Timer {
                 // twice: the second lands if i3 was still taking the window on
                 id: place; interval: 40
                 property int tries: 0
                 onTriggered: {
+                    const w = '[title="^VeloGuard voice$"] '
                     const m = I3.focusedMonitor
-                    if (m) I3.dispatch('[title="^VeloGuard voice$"] move absolute position '
-                                       + (m.x + m.width - v.winW - 2) + ' px ' + (m.y + m.height - v.winH) + ' px')
+                    I3.dispatch(w + 'floating enable, border none, sticky enable'
+                                + (m ? ', move absolute position ' + (m.x + m.width - v.winW - 2) + ' px '
+                                       + (m.y + m.height - v.winH) + ' px' : ''))
+                    I3.dispatch('[con_mark="^_vg_typing$"] focus')
                     if (++tries < 2) restart()
+                    else I3.dispatch('[con_mark="^_vg_typing$"] unmark _vg_typing')
                 }
             }
-            Card { id: i3Card; anchors.fill: parent; enterDelay: 120 }
+
+            // before i3 sees the window: mark whoever is typing (then it maps)
+            Card {
+                id: i3Card; anchors.fill: parent; enterDelay: 120; mapDelay: 50
+                onAboutToMap: I3.dispatch('mark --add _vg_typing')
+            }
         }
     }
 
@@ -286,6 +299,8 @@ Scope {
     component Card: Item {
         id: c
         property int enterDelay: 0
+        property int mapDelay: 0                 // between aboutToMap() and the window showing
+        signal aboutToMap()
         readonly property Item hit: hitBox
         readonly property Item glass: body
         property bool present: false         // the window is up: shown, or still leaving
@@ -355,6 +370,8 @@ Scope {
         }
         SequentialAnimation {
             id: enter
+            ScriptAction { script: if (!c.present) c.aboutToMap() }
+            PauseAnimation { duration: c.present ? 0 : c.mapDelay }
             ScriptAction { script: c.present = true }
             PauseAnimation { duration: c.enterDelay }
             ParallelAnimation {

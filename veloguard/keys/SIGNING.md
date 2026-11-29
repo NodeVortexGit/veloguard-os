@@ -28,6 +28,7 @@ openssl dgst -sha256 -sign veloguard-release.key \
 {
   "veloguard": {
     "version": "0.2.0",
+    "commit": "<the full 40-hex git commit of the release>",
     "artifact": "https://updates.veloguardos.org/veloguard-0.2.0.tar.gz",
     "sha256": "<sha256 of the tarball>"
   },
@@ -53,6 +54,19 @@ The updater refuses a manifest whose kernel `version` is older than the one
 installed (anti-rollback), so a stale or replayed signed manifest can't
 downgrade users.
 
+`commit` is what `veloguard-upgrade` deploys: installed systems fetch that
+exact commit from the repository and refuse one that doesn't descend from what
+they run. Publishing a release is: push, put the commit in the manifest, sign:
+
+```bash
+git rev-parse HEAD                       # → "veloguard": {"commit": "…"}
+openssl dgst -sha256 -sign veloguard-release.key -out manifest.json.sig manifest.json
+git add manifest.json manifest.json.sig && git commit -m "release 0.2.0" && git push
+```
+
+(The manifest commit is a later commit than the release it names — that's
+fine: the manifest names the release, it isn't part of it.)
+
 The manifest is the root of trust: it's signed, and it carries the artifact's
-sha256, so the artifact is trusted transitively. Rotate the key by shipping a new
+sha256 and the release's commit hash, so both are trusted transitively. Rotate the key by shipping a new
 public key in a signed `veloguard` update (key continuity).

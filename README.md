@@ -52,7 +52,11 @@ do anything outside policy.
   read-only/RAM-overlay sandbox (bubblewrap → gVisor → microVM by risk). On disk
   one second, in a disposable digital layer the next.
 - **🔄 Signed updater** — kernel + VeloGuard updates, **verified against a pinned
-  key and fail-closed**. Agent-drivable (`update check --json`).
+  key and fail-closed**. Agent-drivable (`update check --json`). One command for
+  the whole system: `sudo veloguard-upgrade` — the signed VeloGuard release from
+  git plus `pacman -Syu`, keeping your data, your config edits (`.vgnew` beside
+  them) and your enabled/disabled services; `--rollback` undoes the files.
+  See [`veloguard/README.md`](veloguard/README.md#upgrading-an-installed-system--veloguard-upgrade).
 - **🧩 Universal apps** — Flatpak, Snap, AppImage, `.deb`/`.rpm` — one
   `veloguard-install <anything>`.
 - **🐧 Custom kernel** — fetched from Linus's tree, re-merged with our config

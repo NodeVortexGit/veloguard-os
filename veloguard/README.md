@@ -272,6 +272,44 @@ no-model falls back to a heuristic (downloaded/`.AppImage` → high). **Verified
 live**: a write to `~/vproof.txt` inside the layer was readable *inside* and
 **absent on the real host** — it stayed in RAM and vanished.
 
+## Upgrading an installed system — `veloguard-upgrade`
+
+One command brings an installed VeloGuardOS up to date: VeloGuard itself,
+straight from its git repository, and Arch underneath (`pacman -Syu`), without
+touching anyone's data.
+
+```bash
+sudo veloguard-upgrade              # what's new, then both (asks first)
+sudo veloguard-upgrade --check      # what's new; changes nothing
+sudo veloguard-upgrade --no-syu     # VeloGuard only
+sudo veloguard-upgrade --rollback   # put back the files the last run changed
+veloguard-upgrade --status
+```
+
+- **Which VeloGuard**: the commit the signed manifest names (`veloguard.commit`,
+  verified against the pinned release key, fail closed — see
+  [`keys/SIGNING.md`](keys/SIGNING.md)); the commit's hash pins every file. It
+  never moves to a commit that doesn't descend from the installed one. A
+  development machine may follow a branch or a checkout instead, unsigned, and
+  has to say so: `--allow-unsigned [--branch main]`, `--source DIR`. (Agents
+  can't use those: the command guard refuses them.)
+- **The same layout as a fresh install**: the release is staged by
+  `iso/install-tree.sh`, the script the ISO itself is built with, minus what
+  only the live session has.
+- **Nobody's data or choices** (`provision/sysdeploy.py`, pacman's rules):
+  `/home`, `/root`, the guard's state, the AI venv and voice models are never
+  written; a config file you edited stays as it is and the new one lands beside
+  it as `.vgnew`; VeloGuard's own code you edited is replaced, your copy kept in
+  the backup; units are enabled only when they are new, and what you enabled or
+  disabled stays so; a file a release drops is removed only if untouched.
+- **`pacman -Syu` in the same run**, with VeloGuard's own packages (the Hyprland
+  fork, Albert) as a repository for that transaction — when Arch moves a library
+  they link, a release's rebuild goes in alongside instead of blocking the
+  upgrade. If pacman refuses anyway, nothing of VeloGuard is touched.
+- **The first time** (a system installed before `veloguard-upgrade` existed):
+  `git clone https://github.com/NodeVortexGit/veloguard-os && sudo
+  veloguard-os/veloguard/bin/veloguard-upgrade --source veloguard-os`.
+
 ## Built-in updater (signed, fail-closed, agent-drivable)
 
 VeloGuardOS updates in two streams, and **every `veloguard` update is verified

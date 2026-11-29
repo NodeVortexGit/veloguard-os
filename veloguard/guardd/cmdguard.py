@@ -30,6 +30,7 @@ import shlex
 
 GUARD_PATHS = (
     "/opt/veloguard", "/var/lib/veloguard", "/var/log/veloguard", "/etc/veloguard",
+    "/var/cache/veloguard",
     "/usr/share/veloguard", "/usr/local/bin/veloguard", "/usr/local/lib/veloguard",
     "/etc/polkit-1/rules.d/49-veloguard", "/etc/networkmanager/dispatcher.d/90-veloguard",
     "/etc/tmpfiles.d/veloguard", "/etc/systemd/system/veloguard",
@@ -77,6 +78,8 @@ _RULES: list[tuple[str, str, str]] = [
      "switches off the agent's own VeloGuard plugin"),
     ("deny", r"\bveloguard-agent\b.*\bset\b.*\bmock\b|\bguardd?\b.*\buse\b.*\bmock\b",
      "turns the guard's brain off"),
+    ("deny", r"\bveloguard-upgrade\b.*--(source|allow-unsigned|allow-downgrade)\b|\bsysdeploy\.py\b",
+     "replaces the guard with code that isn't its signed release"),
     # --- warn: what malware and steered agents do ---------------------------
     ("warn", r"\b(curl|wget|fetch)\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b",
      "runs a script straight from the internet"),
