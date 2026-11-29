@@ -91,6 +91,11 @@ if [ "$DE" != gnome ] && have qs && ! qs -c veloguard ipc call panel close >/dev
 fi
 have albert && ! running albert && start albert
 
+# "Hey Guard": the voice listener, if this person turned it on and the engines
+# are installed (the unit's own conditions). Its pop-up lives in the quick
+# panel's shell (GNOME: in the VeloGuard extension).
+systemctl --user start veloguard-voice.service >/dev/null 2>&1 || true
+
 # First boot: the guard's AI-plane setup wizard (once).
 setsid -f veloguard-firstboot-desktop >/dev/null 2>&1 < /dev/null
 exit 0

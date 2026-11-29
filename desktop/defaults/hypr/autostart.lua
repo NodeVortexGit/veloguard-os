@@ -16,6 +16,8 @@ hl.on("hyprland.start", function()
   hl.exec_cmd("veloguard-session-start albert")
   -- The quick panel (Quickshell) and the volume / brightness pop-up (swayosd)
   hl.exec_cmd("veloguard-session-start qs -c veloguard -n")
+  -- "Hey Guard" (if turned on: veloguard-voice on); its pop-up is in the qs shell
+  hl.exec_cmd("systemctl --user start veloguard-voice.service")
   hl.exec_cmd("veloguard-session-start swayosd-server")
   hl.exec_cmd("fcitx5 -d --replace")
   -- Clipboard history (Super+Ctrl+V): nothing recorded it before, so the

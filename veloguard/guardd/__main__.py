@@ -914,6 +914,17 @@ def _control(argv: list[str]) -> int:
         return 0
 
     if verb == "voice":
+        sub = rest[0] if rest else "daemon"
+        if sub == "status":
+            return voice.status()
+        if sub == "test":                  # WAV files in, the pop-up's events out
+            return voice.run(inputs=rest[1:])
+        if sub == "enroll-files":
+            return voice.enroll_from_files(rest[1:])
+        if sub == "forget":
+            voice.VoiceID().forget()
+            print("voice ID: your voiceprint is deleted — any voice wakes VeloGuard again")
+            return 0
         return voice.run()
 
     if verb == "providers":
