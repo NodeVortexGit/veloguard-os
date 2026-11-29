@@ -177,7 +177,10 @@ def load_manifest(source: str | None = None) -> dict:
     except Exception as e:
         raise UpdateError(f"no signature alongside manifest: {e}") from e
     if not verify(data, sig):
-        raise UpdateError("manifest signature INVALID — refusing (fail closed)")
+        raise UpdateError(
+            f"manifest signature INVALID: {source} isn't signed by the release key this system "
+            f"trusts ({PUBKEY}) — it was tampered with, or signed with another key (after a key "
+            "change, the manifest signed with the new key has to be published first)")
     return json.loads(data)
 
 
