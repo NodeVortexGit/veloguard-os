@@ -6,6 +6,13 @@
 # program built against the old one stops starting. The running session keeps
 # working (it has the old library mapped), so this says so BEFORE you log out.
 set -u
+# "Foreign" (pacman -Qm) means "not in the sync databases". Without them — the
+# live ISO, the installer's target before it has mirrors — every package is
+# foreign, and this ran ldd over the whole system after each transaction: in a
+# VM the installer's clean-up step (four transactions) hit its 30-minute limit
+# and the installation failed. Nothing to compare against, nothing to check.
+dbpath="$(pacman-conf DBPath 2>/dev/null)"; dbpath="${dbpath:-/var/lib/pacman}"
+compgen -G "${dbpath%/}/sync/*.db" >/dev/null || exit 0
 broken=()
 while read -r pkg; do
   [ -n "$pkg" ] || continue

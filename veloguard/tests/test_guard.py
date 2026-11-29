@@ -1182,6 +1182,34 @@ class WatchScope(unittest.TestCase):
         self.assertIn("ConditionUser=!@system", unit)
 
 
+class LocalPkgCheck(unittest.TestCase):
+    """The pacman hook: no sync databases (the live ISO, the installer before it
+    has mirrors) means every package looks foreign — it must not scan them all."""
+    SCRIPT = HERE.parent / "provision" / "veloguard-localpkg-check"
+
+    def run_hook(self, with_sync_db: bool) -> str:
+        d = Path(tempfile.mkdtemp(prefix="vg-localpkg-"))
+        (d / "bin").mkdir()
+        (d / "db" / "sync").mkdir(parents=True)
+        if with_sync_db:
+            (d / "db" / "sync" / "core.db").write_bytes(b"")
+        log = d / "calls"
+        (d / "bin" / "pacman-conf").write_text(f"#!/bin/sh\necho {d}/db/\n")
+        (d / "bin" / "pacman").write_text(f'#!/bin/sh\necho "$*" >> {log}\n')
+        for f in ("pacman-conf", "pacman"):
+            (d / "bin" / f).chmod(0o755)
+        r = subprocess.run(["bash", str(self.SCRIPT)], capture_output=True, text=True, timeout=30,
+                           env={"PATH": f"{d}/bin:/usr/bin:/bin"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return log.read_text() if log.exists() else ""
+
+    def test_no_sync_databases_no_scan(self):
+        self.assertNotIn("-Qmq", self.run_hook(with_sync_db=False))
+
+    def test_with_sync_databases_it_checks(self):
+        self.assertIn("-Qmq", self.run_hook(with_sync_db=True))
+
+
 class IncidentHandOff(unittest.TestCase):
     def test_the_watch_announces_when_it_runs(self):
         from guardd import incident
