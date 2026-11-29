@@ -299,8 +299,10 @@ fi
 } > "$PROFILE/airootfs/etc/veloguard-build"
 
 # 8. build the ISO (-r: the work directory goes once it's written — it's the
-#    size of the whole system, and a stale one would be reused next time)
-mkdir -p "$WORK" "$OUT"
+#    size of the whole system, and a stale one would be reused next time).
+#    mkarchiso removes only a work directory it created itself: let it.
+mkdir -p "$OUT"
+if [ -d "$WORK" ]; then rmdir -- "$WORK"; fi          # (empty: checked above)
 mkarchiso -v -r -w "$WORK" -o "$OUT" "$PROFILE"
 echo "✅ $FLAVOUR ISO written to: $OUT"
 ls -lh "$OUT"/"$(fconf ISO_NAME veloguardos)"-*.iso
