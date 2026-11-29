@@ -672,7 +672,9 @@ if [ -f "$S/conf/extra.txt" ]; then cp "$S/conf/extra.txt" "$R/opt/veloguard/ext
         self.deploy(self.B)
         with self.assertRaisesRegex(updater.UpdateError, "older than the installed"):
             updater.fetch_release(self.manifest(self.A))          # a replayed, older signed manifest
-        self.assertFalse(updater.check(self.manifest(self.A))["domains"]["veloguard"]["update_available"])
+        v = updater.check(self.manifest(self.A))["domains"]["veloguard"]
+        self.assertFalse(v["update_available"])
+        self.assertIn("older release", v["note"])
         with self.assertRaisesRegex(updater.UpdateError, "another line of history"):
             updater.fetch_release(self.manifest(self.C))
         rel = updater.fetch_release(self.manifest(self.C), allow_downgrade=True)

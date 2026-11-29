@@ -219,11 +219,14 @@ def check(source: str | None = None, *, system: bool = False) -> dict:
     commit, lat_v = str(v.get("commit") or ""), v.get("version")
     if _SHA_RE.fullmatch(commit):
         have = installed_commit()
+        older = _known_older(commit, have)
         out["domains"]["veloguard"] = {
             "current": have[:12] if have else f"{local_veloguard_version()} (as installed)",
             "latest": f"{lat_v} ({commit[:12]})" if lat_v else commit[:12],
             "commit": commit,
-            "update_available": not (have and commit.startswith(have)) and not _known_older(commit, have)}
+            "update_available": not (have and commit.startswith(have)) and not older}
+        if older and not commit.startswith(have):
+            out["domains"]["veloguard"]["note"] = "an older release than this system runs — not offered"
     else:
         out["domains"]["veloguard"] = {
             "current": local_veloguard_version(), "latest": lat_v, "update_available": False,
@@ -745,6 +748,8 @@ def upgrade_system(rel: Release | None, *, yes: bool = False, dry_run: bool = Tr
             what = f"can't tell what's new ({e})"
         return f"system: {what}{adds} (pacman -Syu)"
     started = time.time()
+    sys.stdout.flush()                                 # pacman writes straight to the terminal
+    sys.stderr.flush()
     with _pacman_conf(rel) as conf:
         args = ["pacman", "--config", conf, "-Syu", *(["--noconfirm"] if yes else []),
                 *(["--needed", *new] if new else [])]
