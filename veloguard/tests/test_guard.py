@@ -574,10 +574,16 @@ class VeloGuardRelease(unittest.TestCase):
 
     STUB_LAYOUT = """#!/usr/bin/env bash
 set -eu
+ARGS="$*" F=regular
 while [ $# -gt 0 ]; do
-  case "$1" in --src) S="$2"; shift ;; --root) R="$2"; shift ;; --mode) shift ;; esac; shift
+  case "$1" in --src) S="$2"; shift ;; --root) R="$2"; shift ;; --mode) shift ;; --flavour) F="$2"; shift ;; esac; shift
 done
-mkdir -p "$R/opt/veloguard" "$R/etc/veloguard"
+mkdir -p "$R/opt/veloguard" "$R/etc/veloguard" "$R/usr/share/veloguard"
+echo "$ARGS" > "$R/opt/veloguard/layout-args"
+if [ -f "$S/iso/packages.extra" ]; then
+  cp "$S/iso/packages.extra" "$R/usr/share/veloguard/packages.extra"
+  if [ "$F" = vm ]; then echo vmtool >> "$R/usr/share/veloguard/packages.extra"; fi
+fi
 cp "$S/veloguard/VERSION" "$R/opt/veloguard/VERSION"
 cp "$S/conf/app.conf" "$R/etc/veloguard/app.conf"
 if [ -f "$S/conf/extra.txt" ]; then cp "$S/conf/extra.txt" "$R/opt/veloguard/extra.txt"; fi
@@ -799,6 +805,20 @@ esac
         seen = (self.d / "seen.conf").read_text()
         self.assertIn(f"[veloguard]\nSigLevel = Optional TrustAll\nServer = file://{rel.tree}/iso/pkgs", seen)
         self.assertIn("[core]", seen)
+
+    def test_a_vm_install_is_laid_out_as_a_vm_install_again(self):
+        self.fake_pacman()
+        rel = self.release_with_packages()
+        self.assertNotIn("vmtool", updater._new_packages(rel))               # a regular system
+        (self.d / "lists/flavour.conf").write_text('# the VM disc\nFLAVOUR=vm\nDESKTOP=gnome\n')
+        self.assertEqual(updater.flavour(), "vm")
+        rel = updater.fetch_release(self.manifest(rel.commit))
+        self.assertIn("vmtool", updater._new_packages(rel))                  # its flavour's list
+        updater.apply_veloguard(rel, dry_run=False)
+        self.assertIn("--flavour vm", (self.root / "opt/veloguard/layout-args").read_text())
+        self.assertIn("the vm flavour", updater.update_status())
+        (self.d / "lists/flavour.conf").write_text("FLAVOUR=../../etc\n")    # nonsense: the regular one
+        self.assertEqual(updater.flavour(), "regular")
 
     def test_a_held_back_upgrade_says_why_and_changes_nothing(self):
         self.fake_pacman(fail=True)

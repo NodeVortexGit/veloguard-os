@@ -1,0 +1,37 @@
+# VeloGuardOS on GNOME — the GNOME desktop as VeloGuard sets it up. The disc's
+# desktop on the VM ISO (iso/flavours/vm), and what the installer adds when
+# GNOME is picked on the regular one (calamares-desktop.sh). One package per
+# line; '#' comments and blank lines are ignored.
+#
+# GNOME and its login screen: GNOME Shell builds its lock screen only when GDM
+# answers on the system bus, so GNOME always comes with GDM.
+gdm
+gnome-shell
+gnome-session
+gnome-settings-daemon
+gnome-control-center
+gnome-keyring
+nautilus
+gnome-console
+gnome-text-editor
+gnome-system-monitor
+gnome-calculator
+gnome-disk-utility
+gnome-tweaks
+loupe
+papers
+gvfs
+xdg-desktop-portal-gnome
+xdg-desktop-portal-gtk
+gnome-backgrounds
+# the tray (the VPN apps' icons); VeloGuard's own Shell extension is on the disc
+gnome-shell-extension-appindicator
+# VeloGuard's Super+R search (from the local [veloguard] repo)
+albert
+# VeloGuard's look, Qt on Wayland (the installer, Albert), the user folders
+ttf-jetbrains-mono-nerd
+noto-fonts
+noto-fonts-emoji
+noto-fonts-cjk
+qt6-wayland
+xdg-user-dirs

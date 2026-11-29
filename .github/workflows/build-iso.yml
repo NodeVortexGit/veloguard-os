@@ -10,6 +10,12 @@ permissions:
 
 jobs:
   iso:
+    # two discs: the regular one (VeloGuard Hyprland, real hardware) and the
+    # one for virtual machines (GNOME, guest tools) — iso/flavours/
+    strategy:
+      fail-fast: false
+      matrix:
+        flavour: [regular, vm]
     runs-on: ubuntu-latest
     container:
       image: archlinux:latest
@@ -20,18 +26,36 @@ jobs:
       - name: Install archiso
         run: pacman -Sy --noconfirm --needed archiso
 
-      - name: Build the live ISO
-        run: OUT=/tmp/out WORK=/tmp/work bash iso/build.sh
+      - name: Build the ${{ matrix.flavour }} ISO
+        run: OUT=/tmp/out WORK=/tmp/work bash iso/build.sh ${{ matrix.flavour }}
 
       - name: Upload ISO as a build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: veloguardos-iso
+          name: veloguardos-${{ matrix.flavour }}-iso
           path: /tmp/out/*.iso
           if-no-files-found: error
+
+      # A Release takes files under 2 GiB only: a bigger ISO goes up in parts
+      # (cat them back together; SHA256SUMS covers the whole ISO and the parts).
+      - name: Split for the Release (on tags)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          mkdir -p /tmp/rel && cd /tmp/out
+          for f in *.iso; do
+            sha256sum "$f" >> /tmp/rel/SHA256SUMS-${{ matrix.flavour }}
+            if [ "$(stat -c %s "$f")" -ge 2000000000 ]; then
+              split -b 1900M -d -a 2 "$f" "/tmp/rel/$f.part"
+              (cd /tmp/rel && sha256sum "$f".part* >> SHA256SUMS-${{ matrix.flavour }})
+              echo "cat $f.part* > $f && sha256sum -c --ignore-missing SHA256SUMS-${{ matrix.flavour }}" > "/tmp/rel/$f.REASSEMBLE.txt"
+            else
+              cp "$f" /tmp/rel/
+            fi
+          done
+          ls -lh /tmp/rel
 
       - name: Attach ISO to the Release (on tags)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: /tmp/out/*.iso
+          files: /tmp/rel/*

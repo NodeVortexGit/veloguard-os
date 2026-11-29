@@ -8,6 +8,8 @@
  *                         Next (notesqml pages can't block Next themselves)
  * hw.js is written at live boot by veloguard-hwprobe (a default ships here), so
  * the page can pre-select Clean Config on laptops and show what was detected.
+ * flavour.js (iso/install-tree.sh, from the disc's flavour.conf) names the
+ * desktop that's on the disc: preselected, works offline, the fallback.
  * Colours: theme.js (the default VeloGuard theme). Previews: real screenshots in
  * previews/<key>.jpg (see previews/README.md); DesktopPreview.qml draws a
  * schematic for any choice that has none.
@@ -18,13 +20,15 @@ import QtQuick.Layouts
 import io.calamares.core 1.0
 import "hw.js" as Hw
 import "theme.js" as Theme
+import "flavour.js" as Flavour
 
 // A Pane (a Control) so its palette reaches every Label/RadioButton below —
 // QML pages don't see the widget stylesheet.
 Pane {
     id: page
     padding: 20
-    property string chosen: Hw.laptop ? "cleanconfig" : "hyprland"
+    // the disc's desktop; on the Hyprland disc, Clean Config on laptops
+    property string chosen: Flavour.desktop === "hyprland" ? (Hw.laptop ? "cleanconfig" : "hyprland") : Flavour.desktop
     property var info: desktops.get(indexOf(chosen))
 
     background: Rectangle { color: Theme.bg }
@@ -76,8 +80,8 @@ Pane {
         id: desktops
         ListElement { key: "cleanconfig"; name: "Clean Config — Hyprland"; tag: "NodeVortex's rice · Dynamic Island"
             note: "NodeVortex's rice: the Dynamic Island shell, black + dark-blue glass, installed exactly as published — every keybind included. VeloGuard's own buttons (VPN, network trust, the guard, AI agent, AI usage) sit in its quick panel. Built from source during install (needs internet, ~15 min). Recommended on laptops." }
-        ListElement { key: "hyprland"; name: "VeloGuard Hyprland"; tag: "tiling · guard bar · works offline"
-            note: "The default tiling desktop: Waybar with the guard shield, VPN and Wi-Fi trust built in, the quick panel and AI usage; Frost — black and dark blue under frosted glass. Already on the disc — works offline." }
+        ListElement { key: "hyprland"; name: "VeloGuard Hyprland"; tag: "tiling · guard bar"
+            note: "The default tiling desktop: Waybar with the guard shield, VPN and Wi-Fi trust built in, the quick panel and AI usage; Frost — black and dark blue under frosted glass." }
         ListElement { key: "gnome"; name: "GNOME"; tag: "polished · overview · gestures"
             note: "Full, polished desktop: Activities overview, its own settings and software centre, touchpad gestures. VeloGuard's buttons join its top bar and quick settings: the guard, VPN, network trust, AI usage." }
         ListElement { key: "xfce"; name: "Xfce"; tag: "classic panel + menu · light"
@@ -136,7 +140,8 @@ Pane {
                                     font.bold: true; font.pixelSize: 13
                                     color: sel ? Theme.accent : Theme.fg
                                 }
-                                Label { Layout.fillWidth: true; elide: Text.ElideRight; text: model.tag; color: Theme.muted; font.pixelSize: 11 }
+                                Label { Layout.fillWidth: true; elide: Text.ElideRight; color: Theme.muted; font.pixelSize: 11
+                                        text: model.tag + (model.key === Flavour.desktop ? " · works offline" : "") }
                             }
                         }
                         MouseArea { anchors.fill: parent; onClicked: page.pick(model.key) }
@@ -175,11 +180,12 @@ Pane {
                     text: page.info.name + ((page.chosen === "cleanconfig" && Hw.laptop) ? "   (recommended for this laptop)" : "")
                     font.bold: true; font.pixelSize: 15; color: Theme.accent
                 }
-                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: page.info.note; color: Theme.fg }
+                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.fg
+                        text: page.info.note + (page.chosen === Flavour.desktop ? " Already on the disc — works offline." : "") }
                 Label {
                     Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; font.pixelSize: 11
-                    visible: page.chosen !== "hyprland" && page.chosen !== "headless"
-                    text: "Downloaded during installation. Offline? You get VeloGuard Hyprland now and this desktop on the first boot with internet."
+                    visible: page.chosen !== Flavour.desktop && page.chosen !== "headless"
+                    text: "Downloaded during installation. Offline? You get " + Flavour.desktopName + " now and this desktop on the first boot with internet."
                 }
 
                 // ── headless only: link this machine to a computer over SSH ──

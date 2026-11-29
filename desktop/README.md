@@ -21,6 +21,7 @@ Derived from Omarchy (MIT, © David Heinemeier Hansson / 37signals). See
 | `agents/` | `/usr/share/veloguard/agents/` | Agent plugin: MCP config + skill for driving the guard (see below). |
 | `bin/` | `/usr/local/bin/` | Guard↔desktop helpers (see below). |
 | `packages.desktop` | — | The desktop package set (official repos only). |
+| `packages.gnome` | — | GNOME as VeloGuard sets it up: the VM disc's desktop, and what the installer adds when GNOME is picked. |
 
 ## Keybindings — stock Hyprland defaults
 

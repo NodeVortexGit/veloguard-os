@@ -12,12 +12,26 @@
 # Also the way to change your mind later: `sudo calamares-desktop.sh gnome you`
 # adds a desktop to a headless install (and makes it boot graphically again).
 #
-# Never fails the installation: VeloGuard Hyprland is already on the disc, so
-# if a download fails (offline) the user gets that, and the choice is kept in
-# /var/lib/veloguard/desktop-pending for the first online boot to finish
-# (veloguard-hardware.service picks it up). All packages: official Arch repos.
+# Never fails the installation: the disc's own desktop (VeloGuard Hyprland;
+# GNOME on the VM disc — /usr/share/veloguard/flavour.conf) is already
+# installed, so if a download fails (offline) the user gets that, and the
+# choice is kept in /var/lib/veloguard/desktop-pending for the first online boot
+# to finish (veloguard-hardware.service picks it up). A desktop that's already
+# on the disc needs no download at all. All packages: official Arch repos.
 set -uo pipefail
-DE="${1:-hyprland}"; U="${2:-}"; SSH_LINK="${3:-}"
+FLAVOUR_CONF=/usr/share/veloguard/flavour.conf
+fconf() {   # fconf KEY DEFAULT — KEY=value lines, read, never sourced
+  local v=""
+  [ -r "$FLAVOUR_CONF" ] && v="$(sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*\$/\1/p" "$FLAVOUR_CONF" | head -n1)"
+  printf '%s' "${v:-$2}"
+}
+DISC_DE="$(fconf DESKTOP hyprland)"; DISC_LIST="$(fconf DESKTOP_LIST packages.desktop)"
+DISC_NAME="$(fconf DESKTOP_NAME "VeloGuard Hyprland")"
+case "$DISC_DE" in
+  gnome) DISC_SESSION=/usr/share/wayland-sessions/gnome.desktop ;;
+  *)     DISC_SESSION=/usr/share/wayland-sessions/hyprland.desktop ;;
+esac
+DE="${1:-$DISC_DE}"; U="${2:-}"; SSH_LINK="${3:-}"
 LOG=/var/log/veloguard-install-desktop.log
 PENDING=/var/lib/veloguard/desktop-pending
 HERE="$(dirname "$(readlink -f "$0")")"
@@ -36,7 +50,7 @@ headless() {
   local keep='vim|gnome-keyring|xdg-user-dirs|pciutils|usbutils|ollama' list p
   local gui=(zenity proton-vpn-gtk-app) installed=()
   systemctl set-default multi-user.target
-  list=/usr/share/veloguard/packages.desktop
+  list=/usr/share/veloguard/$DISC_LIST       # the disc's desktop stack
   [ -r "$list" ] && mapfile -t -O "${#gui[@]}" gui < <(grep -vE '^\s*(#|$)' "$list" | grep -vxE "$keep")
   for p in "${gui[@]}"; do pacman -Q "$p" >/dev/null 2>&1 && installed+=("$p"); done
   if [ ${#installed[@]} -gt 0 ]; then
@@ -104,11 +118,16 @@ case "$DE" in
   # Every desktop gets VeloGuard's buttons (veloguard-desktop-setup below):
   # the packages after the desktop's own are what its VeloGuard rice uses.
   gnome)
-    PKGS=(gnome-shell gnome-session gnome-settings-daemon gnome-control-center gnome-keyring
-          nautilus gnome-console gnome-text-editor gnome-system-monitor gnome-calculator
-          gnome-disk-utility gnome-tweaks loupe papers gvfs xdg-desktop-portal-gnome
-          gnome-backgrounds
-          gnome-shell-extension-appindicator)
+    # desktop/packages.gnome — the same list the VM disc is built with
+    if [ -r /usr/share/veloguard/packages.gnome ]; then
+      mapfile -t PKGS < <(sed 's/#.*//; s/[[:space:]]//g; /^$/d' /usr/share/veloguard/packages.gnome)
+    else
+      PKGS=(gnome-shell gnome-session gnome-settings-daemon gnome-control-center gnome-keyring
+            nautilus gnome-console gnome-text-editor gnome-system-monitor gnome-calculator
+            gnome-disk-utility gnome-tweaks loupe papers gvfs xdg-desktop-portal-gnome
+            gnome-backgrounds
+            gnome-shell-extension-appindicator)
+    fi
     SESSION=/usr/share/wayland-sessions/gnome.desktop ;;
   xfce)
     PKGS=(xfce4 xfce4-whiskermenu-plugin xfce4-pulseaudio-plugin xfce4-screenshooter
@@ -141,8 +160,8 @@ case "$DE" in
   headless)
     headless ;;
   *)
-    echo "unknown desktop '$DE' — keeping VeloGuard Hyprland"
-    DE=hyprland; PKGS=(); SESSION=/usr/share/wayland-sessions/hyprland.desktop ;;
+    echo "unknown desktop '$DE' — keeping the disc's, $DISC_NAME"
+    DE="$DISC_DE"; PKGS=(); SESSION="$DISC_SESSION" ;;
 esac
 
 # The display manager. SDDM launches every session here, Wayland and X11 —
@@ -160,8 +179,17 @@ fi
 # the whole desktop stack — was removed: bring back what this desktop needs to
 # start graphically. (A no-op on a normal install: all of it is on the disc.)
 pacman -Q "$DM" >/dev/null 2>&1 || PKGS+=("$DM")
-if [ "$DE" = hyprland ] && ! pacman -T hyprland >/dev/null 2>&1 && [ -r /usr/share/veloguard/packages.desktop ]; then
+# Hyprland (and Clean Config, built on it) where the disc didn't bring it: a
+# headless install, or the VM disc
+if { [ "$DE" = hyprland ] || [ "$DE" = cleanconfig ]; } && ! pacman -T hyprland >/dev/null 2>&1 \
+   && [ -r /usr/share/veloguard/packages.desktop ]; then
   mapfile -t -O "${#PKGS[@]}" PKGS < <(grep -vE '^\s*(#|$)' /usr/share/veloguard/packages.desktop)
+fi
+# Only what isn't installed yet: a desktop that's on the disc (GNOME on the VM
+# disc) installs with no download — offline too.
+if [ ${#PKGS[@]} -gt 0 ]; then
+  mapfile -t PKGS < <(pacman -T "${PKGS[@]}")
+  [ ${#PKGS[@]} -gt 0 ] && echo "to install: ${PKGS[*]}" || echo "all of $DE is on the disc already"
 fi
 
 # Our own packages (the hyprland-multicursor compositor) are not in Arch's
@@ -179,7 +207,7 @@ ok=1
 if [ ${#LOCAL[@]} -gt 0 ]; then
   if ! { timeout -s INT -k 120 5000 pacman -Syu --noconfirm \
          && pacman -U --noconfirm --needed "${LOCAL[@]}"; }; then
-    ok=0; echo "local package install failed (offline?) — VeloGuard Hyprland stays the session for now"
+    ok=0; echo "local package install failed (offline?) — $DISC_NAME stays the session for now"
   fi
 fi
 if [ "$ok" = 1 ] && [ ${#PKGS[@]} -gt 0 ]; then
@@ -187,12 +215,12 @@ if [ "$ok" = 1 ] && [ ${#PKGS[@]} -gt 0 ]; then
   # bare -Sy + -S is a partial upgrade (new packages against old libraries).
   # Inside Calamares' 5400 s deadline, stopped cleanly (see calamares-hardware.sh).
   if ! timeout -s INT -k 120 5000 pacman -Syu --noconfirm --needed "${PKGS[@]}"; then
-    ok=0; echo "package install failed (offline?) — VeloGuard Hyprland stays the session for now"
+    ok=0; echo "package install failed (offline?) — $DISC_NAME stays the session for now"
   fi
 fi
 if [ "$DE" = cleanconfig ] && [ -n "$U" ]; then
   timeout -s INT -k 120 5000 "$HERE/install-clean-config.sh" "$U" \
-    || { ok=0; echo "Clean Config build failed — VeloGuard Hyprland stays until it succeeds"; }
+    || { ok=0; echo "Clean Config build failed — $DISC_NAME stays until it succeeds"; }
 fi
 
 # Done only when the desktop can actually start.
@@ -225,9 +253,9 @@ if [ "$ok" = 1 ]; then
   # alias — logged, not fatal (not mandatory) — and GDM stays.
   systemctl enable --force "$DM.service"
 else
-  # Offline: the fallback session needs no change of display manager.
+  # Offline: the disc's own session, under the display manager the disc has.
   DM="unchanged"
-  printf '%s %s\n' "$DE" "$U" > "$PENDING"; SESSION=/usr/share/wayland-sessions/hyprland.desktop
+  printf '%s %s\n' "$DE" "$U" > "$PENDING"; SESSION="$DISC_SESSION"
 fi
 
 # A desktop means a graphical boot — also after `headless` was picked before.

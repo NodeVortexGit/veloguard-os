@@ -25,6 +25,9 @@ EOF
 #    not exist here — the installed system tried to autologin a ghost user.
 rm -rf /etc/systemd/system/getty@tty1.service.d
 rm -f  /etc/sddm.conf.d/10-veloguard-autologin.conf /etc/gdm/custom.conf
+# (the VM disc's GNOME live session: no lock, no blanking, the installer in the
+# dash — dconf recompiles without it at the install's GNOME step and at boot)
+rm -f  /etc/dconf/db/local.d/90-veloguard-live
 
 # 3. live-only units + their activation links (releng's live helpers, its
 #    cloud-init wiring, and our live-boot hardware probe for the installer)

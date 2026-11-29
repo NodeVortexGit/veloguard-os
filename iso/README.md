@@ -5,6 +5,24 @@ USB stick and it runs live, with an "Install to Disk" option. Built by
 [`build.sh`](build.sh), which layers our overlay on top of archiso's official
 `releng` profile (so the BIOS+UEFI boot configs are always correct).
 
+## Two discs
+
+| | `veloguardos-*.iso` (regular) | `veloguardos-vm-*.iso` (for virtual machines) |
+|---|---|---|
+| On the disc, live and as the installer's default | VeloGuard Hyprland (SDDM) | **GNOME** (GDM) |
+| Offline install gets | VeloGuard Hyprland | GNOME |
+| Hardware | firmware, Wi-Fi, Bluetooth, the Broadcom driver depot | none of it: a VM has no such hardware |
+| Guest tools | console-only (from archiso) | QEMU/KVM (`qemu-guest-agent`, `spice-vdagent`), VirtualBox, VMware, Hyper-V — each starts only on its own hypervisor |
+| Tuning | — | animations off (software rendering), no auto-suspend, the power button powers off, blank after 15 min, journal ≤ 256 MB |
+
+Both come from the same tree; a **flavour** is `iso/flavours/<name>/`:
+`flavour.conf` (which desktop is on the disc, its display manager, the ISO's
+name), `packages.add` / `packages.drop`, and an `airootfs/` overlay. Every
+other desktop is still on the Desktop page of both installers (downloaded
+during installation). An installed system remembers its flavour
+(`/usr/share/veloguard/flavour.conf`), so `veloguard-update` keeps a VM
+install a VM install.
+
 ## What's in it
 
 - Arch base + an **Omarchy-derived Hyprland desktop on Wayland + PipeWire**
@@ -34,16 +52,20 @@ USB stick and it runs live, with an "Install to Disk" option. Built by
 
 ## Build it
 
-In CI: push a `v*` tag → `.github/workflows/build-iso.yml` builds it and attaches
-the `.iso` to a Release. Locally, on Arch or in an Arch container (as root):
+In CI: push a `v*` tag → `.github/workflows/build-iso.yml` builds both and
+attaches them to a Release. Locally, on Arch or in an Arch container (as root):
 
 ```bash
 pacman -Sy --needed archiso
-OUT=./out WORK=./work bash iso/build.sh        # → ./out/veloguardos-*.iso
+bash iso/build.sh            # → ./out/veloguardos-*.iso      (regular)
+bash iso/build.sh vm         # → ./out/veloguardos-vm-*.iso   (virtual machines)
+bash iso/build.sh all        # both, one after the other
+# OUT=…, WORK=… and PROFILE=… move the output, work and profile directories;
+# WORK must be empty (mkarchiso would reuse what's there) and goes once written
 
 # from any distro with podman/docker:
 podman run --rm --privileged -v "$PWD":/repo -w /repo archlinux:latest \
-  bash -c 'pacman -Sy --noconfirm archiso && OUT=/repo/out WORK=/repo/work bash iso/build.sh'
+  bash -c 'pacman -Sy --noconfirm archiso && bash iso/build.sh all'
 ```
 
 Write it to a USB stick (this erases the stick):

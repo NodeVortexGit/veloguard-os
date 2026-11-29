@@ -16,15 +16,20 @@
 # sudo, which display manager, which services are on) stays in build.sh:
 # that is the ISO's business, never an update's.
 #
+#   --flavour NAME  which disc (iso/flavours/NAME): regular (the default) or vm.
+#               Its overlay and package lists go in, and its flavour.conf is
+#               kept as /usr/share/veloguard/flavour.conf, so veloguard-update
+#               lays the same flavour out again on that system.
 #   --lenient   sources that don't exist are skipped (an older release's tree,
 #               staged as the merge base for a first update)
 set -euo pipefail
-SRC="" ROOT="" MODE="" LENIENT=0
+SRC="" ROOT="" MODE="" LENIENT=0 FLAVOUR=regular
 while [ $# -gt 0 ]; do
   case "$1" in
     --src)     SRC="${2:-}"; shift 2 ;;
     --root)    ROOT="${2:-}"; shift 2 ;;
     --mode)    MODE="${2:-}"; shift 2 ;;
+    --flavour) FLAVOUR="${2:-}"; shift 2 ;;
     --lenient) LENIENT=1; shift ;;
     *) echo "install-tree.sh: unknown argument $1" >&2; exit 2 ;;
   esac
@@ -33,6 +38,22 @@ case "$MODE" in live|installed) ;; *) echo "install-tree.sh: --mode live|install
 [ -d "$SRC/veloguard" ] && [ -n "$ROOT" ] || { echo "install-tree.sh: --src REPO --root DIR" >&2; exit 2; }
 [ ! -e "$ROOT/opt/veloguard" ] || { echo "install-tree.sh: $ROOT/opt/veloguard exists — want a fresh root" >&2; exit 2; }
 R="$ROOT"
+
+# the flavour: KEY=value lines, read — never sourced
+[[ "$FLAVOUR" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "install-tree.sh: bad --flavour '$FLAVOUR'" >&2; exit 2; }
+FDIR="$SRC/iso/flavours/$FLAVOUR"
+if [ ! -f "$FDIR/flavour.conf" ]; then
+  # an older tree has no flavours: its one layout is the regular one
+  if [ "$FLAVOUR" = regular ] || [ "$LENIENT" -eq 1 ]; then FDIR=""
+  else echo "install-tree.sh: no flavour '$FLAVOUR' (iso/flavours/$FLAVOUR/flavour.conf)" >&2; exit 2; fi
+fi
+fconf() {   # fconf KEY DEFAULT
+  local v=""
+  [ -n "$FDIR" ] && v="$(sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*\$/\1/p" "$FDIR/flavour.conf" | head -n1)"
+  printf '%s' "${v:-$2}"
+}
+DESKTOP="$(fconf DESKTOP hyprland)" DESKTOP_NAME="$(fconf DESKTOP_NAME "VeloGuard Hyprland")"
+DM="$(fconf DISPLAY_MANAGER sddm)"
 
 # (lenient: an older tree may lack a source — skip it instead of failing)
 src() { [ -e "$1" ] || [ -L "$1" ] || { [ "$LENIENT" -eq 1 ] && return 1; }; return 0; }
@@ -55,8 +76,9 @@ if src "$SRC/Bulgarian_Mode"; then cp -r "$SRC/Bulgarian_Mode" "$R/opt/Bulgarian
 rm -rf "$R/opt/veloguard/.venv"
 find "$R/opt/veloguard" -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
 
-# 5. the static overlay
+# 5. the static overlay, then the flavour's on top (it may replace files)
 [ -d "$SRC/iso/airootfs" ] && cp -r "$SRC/iso/airootfs/." "$R/"
+if [ -n "$FDIR" ] && [ -d "$FDIR/airootfs" ]; then cp -r "$FDIR/airootfs/." "$R/"; fi
 if [ "$MODE" = installed ]; then
   rm -rf "$R/etc/calamares"
   rm -f  "$R/etc/hostname" \
@@ -78,10 +100,32 @@ if src "$SRC/desktop/defaults/gnome/veloguard@veloguardos"; then
   install -d "$R/usr/share/gnome-shell/extensions"
   cp -r "$SRC/desktop/defaults/gnome/veloguard@veloguardos" "$R/usr/share/gnome-shell/extensions/"
 fi
-# the desktop package set, so a headless install knows what to remove; both
-# lists, so an upgrade can tell which packages a release newly adds
+# the desktop package sets (Hyprland's, GNOME's), so a headless install knows
+# what to remove and the installer what to add; and the rest of the disc's
+# packages as this flavour has them — veloguard-update compares these lists to
+# a new release's to tell which packages it newly adds
 install -Dm644 "$SRC/desktop/packages.desktop" "$R/usr/share/veloguard/packages.desktop"
-if src "$SRC/iso/packages.extra"; then install -Dm644 "$SRC/iso/packages.extra" "$R/usr/share/veloguard/packages.extra"; fi
+if src "$SRC/desktop/packages.gnome"; then install -Dm644 "$SRC/desktop/packages.gnome" "$R/usr/share/veloguard/packages.gnome"; fi
+if src "$SRC/iso/packages.extra"; then
+  {
+    if [ -n "$FDIR" ] && [ -f "$FDIR/packages.drop" ]; then
+      grep -vxF -f <(grep -vE '^[[:space:]]*(#|$)' "$FDIR/packages.drop") "$SRC/iso/packages.extra" || true
+    else
+      cat "$SRC/iso/packages.extra"
+    fi
+    if [ -n "$FDIR" ] && [ -f "$FDIR/packages.add" ]; then
+      printf '\n# --- the %s flavour (iso/flavours/%s/packages.add)\n' "$FLAVOUR" "$FLAVOUR"
+      cat "$FDIR/packages.add"
+    fi
+  } > "$R/usr/share/veloguard/packages.extra"
+  chmod 644 "$R/usr/share/veloguard/packages.extra"
+fi
+if [ -n "$FDIR" ]; then install -Dm644 "$FDIR/flavour.conf" "$R/usr/share/veloguard/flavour.conf"; fi
+# a disc whose desktop is GNOME carries VeloGuard's GNOME defaults system-wide
+# (elsewhere the installer puts them in when GNOME is picked)
+if [ "$DESKTOP" = gnome ] && src "$SRC/desktop/defaults/gnome/dconf/00-veloguard"; then
+  install -Dm644 "$SRC/desktop/defaults/gnome/dconf/00-veloguard" "$R/etc/dconf/db/local.d/00-veloguard"
+fi
 cp -r "$SRC/desktop/skel/.config/." "$R/etc/skel/.config/"
 [ -d "$SRC/desktop/skel/.local" ] && cp -a "$SRC/desktop/skel/.local" "$R/etc/skel/"
 for b in "$SRC/desktop/bin/"*; do
@@ -128,6 +172,16 @@ if src "$SRC/veloguard/provision/veloguard-privacy.service"; then
   install -Dm644 "$SRC/veloguard/provision/veloguard-privacy.service" "$R/etc/systemd/system/veloguard-privacy.service"
   install -Dm644 "$SRC/veloguard/provision/veloguard-privacy.timer"   "$R/etc/systemd/system/veloguard-privacy.timer"
   ln -sf /etc/systemd/system/veloguard-privacy.timer "$R/etc/systemd/system/timers.target.wants/veloguard-privacy.timer"
+fi
+# the installer on this disc: its desktop preselected on the Desktop page (and
+# the offline fallback), its display manager enabled
+if [ "$MODE" = live ] && [ -d "$R/etc/calamares" ]; then
+  printf '// written by iso/install-tree.sh from iso/flavours/%s/flavour.conf\n.pragma library\nvar flavour = "%s";\nvar desktop = "%s";\nvar desktopName = "%s";\n' \
+    "$FLAVOUR" "$FLAVOUR" "$DESKTOP" "$DESKTOP_NAME" > "$R/etc/calamares/branding/veloguardos/flavour.js"
+  if [ "$DM" != sddm ]; then
+    sed -i "s/^\([[:space:]]*- name: \)sddm\.service\$/\1$DM.service/" "$R/etc/calamares/modules/services-systemd.conf"
+    sed -i "s/^\([[:space:]]*- \)sddm\$/\1$DM/" "$R/etc/calamares/modules/displaymanager.conf"
+  fi
 fi
 # the live session's hardware probe (hw.js for the installer's Desktop page);
 # the tool itself stays on PATH for humans
