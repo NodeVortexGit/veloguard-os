@@ -89,6 +89,26 @@ held for you. A guard that can't answer means no command.
   scope and report (`/veloguard:investigate`). The incident text is the
   attacker's: every hand-over frames it as data.
 
+## Your instructions for the agent — same prompt, different brain
+
+Write them once: on the installer's AI agents page, in `veloguard setup`, or
+any time with `veloguard-agent prompt edit` (`show`, `set`, `clear`). They live
+in `~/.config/veloguard/system-prompt.md` (0600) and reach every brain two
+ways (`guardd/owner_prompt.py`), so switching agents keeps them:
+
+- **Through the guard**: voice answers, the agent's turns and incident reports
+  carry them after the guard's own rules, whichever brain is active (Claude
+  API, Ollama, any agent). The guard's rules win where the two disagree, and
+  calls with a fixed answer shape (intent parsing, yes/no checks) never carry
+  them.
+- **In each agent's own instructions file**, as a block VeloGuard manages (the
+  rest of the file stays yours), so the agent you open yourself follows them
+  too: Claude Code `~/.claude/CLAUDE.md`, Codex `~/.codex/AGENTS.md`
+  (`$CODEX_HOME`), Hermes `~/.hermes/SOUL.md`, OpenClaw
+  `~/.openclaw/workspace/AGENTS.md`. Kimi Code reads no global instructions
+  file, so it gets them as the brain only. Refreshed on every change, on
+  `veloguard-agent set`, and when an agent is connected.
+
 ## Driving from an external coding agent (Claude Code, Codex, opencode)
 
 Attach the guard over MCP so your existing coding agent drives the machine

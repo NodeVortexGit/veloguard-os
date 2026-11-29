@@ -5,8 +5,13 @@
  * guard's tools, its rules, and a check before every shell command and edit.
  * Claude Code, Codex and Kimi Code are ticked by default.
  *
+ * And your standing instructions for the agent (optional): one prompt that
+ * every brain gets, so it stays when you switch agents.
+ *
  * Global Storage it writes (read by shellprocess@veloguardagents):
  *   veloguard_agents   space-separated agent ids, or "none"
+ *   veloguard_prompt   the instructions as base64 (UTF-8), or "none" — base64
+ *                      so no text of yours ever reaches the installer's shell
  * Colours: theme.js.
  */
 import QtQuick
@@ -50,6 +55,31 @@ Pane {
         for (var i = 0; i < agents.count; ++i) if (agents.get(i).on) picked.push(agents.get(i).key)
         Global.insert("veloguard_agents", picked.length ? picked.join(" ") : "none")
         count = picked.length
+        var prompt = promptBox ? promptBox.text.trim() : ""
+        Global.insert("veloguard_prompt", prompt.length ? base64(prompt) : "none")
+    }
+
+    // UTF-8, then base64 (Qt.btoa is Latin-1 only)
+    function base64(s) {
+        var b = []
+        for (var i = 0; i < s.length; ++i) {
+            var c = s.charCodeAt(i)
+            if (c >= 0xD800 && c < 0xDC00 && i + 1 < s.length) {
+                var d = s.charCodeAt(i + 1)
+                if (d >= 0xDC00 && d < 0xE000) { c = 0x10000 + ((c - 0xD800) << 10) + (d - 0xDC00); ++i }
+            }
+            if (c < 0x80) b.push(c)
+            else if (c < 0x800) b.push(0xC0 | c >> 6, 0x80 | c & 63)
+            else if (c < 0x10000) b.push(0xE0 | c >> 12, 0x80 | c >> 6 & 63, 0x80 | c & 63)
+            else b.push(0xF0 | c >> 18, 0x80 | c >> 12 & 63, 0x80 | c >> 6 & 63, 0x80 | c & 63)
+        }
+        var t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", out = ""
+        for (var j = 0; j < b.length; j += 3) {
+            var n = b[j] << 16 | (j + 1 < b.length ? b[j + 1] << 8 : 0) | (j + 2 < b.length ? b[j + 2] : 0)
+            out += t[n >> 18 & 63] + t[n >> 12 & 63]
+                 + (j + 1 < b.length ? t[n >> 6 & 63] : "=") + (j + 2 < b.length ? t[n & 63] : "=")
+        }
+        return out
     }
     property int count: 0
     Component.onCompleted: save()
@@ -85,7 +115,21 @@ Pane {
                     HoverHandler { id: hover }
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 10; spacing: 6
-                        CheckBox { checkable: false; checked: model.on }      // display only
+                        // display only; drawn here because the style's own box
+                        // was navy on navy — an unticked agent showed no box at all
+                        CheckBox {
+                            checkable: false; checked: model.on
+                            indicator: Rectangle {
+                                implicitWidth: 18; implicitHeight: 18; radius: 3
+                                x: parent.leftPadding; y: parent.height / 2 - height / 2
+                                color: model.on ? Theme.accent : "transparent"
+                                border.width: 1; border.color: model.on ? Theme.accent : Theme.muted
+                                Label {
+                                    anchors.centerIn: parent; visible: model.on
+                                    text: "✓"; color: Theme.deep; font.bold: true; font.pixelSize: 13
+                                }
+                            }
+                        }
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 1
                             Label {
@@ -112,6 +156,50 @@ Pane {
                   ? page.count + (page.count === 1 ? " agent" : " agents") + " will be installed (needs internet; whatever "
                     + "can't finish is installed on the first online boot)."
                   : "No agents — VeloGuard will use Ollama (local) or the Claude API as its brain."
+        }
+
+        // ── your standing instructions: one prompt, whichever brain ──────
+        Label {
+            Layout.topMargin: 6
+            text: "Your instructions for the agent  (optional)"
+            font.bold: true; font.pixelSize: 13; color: Theme.fg
+        }
+        Label {
+            Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 11; color: Theme.muted
+            text: "How you'd like VeloGuard's agent to work: language, tone, what to always or never do. Every brain "
+                  + "gets the same prompt, so it stays when you switch agents. Change it any time: "
+                  + "veloguard-agent prompt edit."
+        }
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 84
+            clip: true
+            TextArea {
+                id: promptBox
+                wrapMode: TextEdit.Wrap
+                placeholderText: "e.g. Answer in Bulgarian. Keep it short. Ask me before deleting anything."
+                placeholderTextColor: Theme.muted
+                color: Theme.fg
+                selectByMouse: true
+                background: Rectangle {
+                    radius: 4; color: Theme.deep
+                    border.width: 1
+                    border.color: promptBox.activeFocus ? Theme.accent : Theme.line
+                }
+                onTextChanged: {
+                    if (length > 4000) {           // the same cap the guard keeps
+                        remove(4000, length)
+                        return
+                    }
+                    page.save()
+                }
+            }
+        }
+        Label {
+            Layout.alignment: Qt.AlignRight
+            visible: promptBox.length > 0
+            text: promptBox.length + " / 4000"
+            font.pixelSize: 10; color: promptBox.length > 3800 ? "#ffcc33" : Theme.muted
         }
     }
 }

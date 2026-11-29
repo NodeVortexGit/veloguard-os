@@ -45,5 +45,10 @@
     "prompt": "flag",
     "prompt_flag": "-q",
     "_why": "on a terminal -q seeds an interactive session with the first message"
+  },
+  "instructions": {
+    "file": "~/.hermes/SOUL.md",
+    "dir_env": "HERMES_HOME",
+    "_why": "Hermes Agent's persona file: its standing instructions"
   }
 }

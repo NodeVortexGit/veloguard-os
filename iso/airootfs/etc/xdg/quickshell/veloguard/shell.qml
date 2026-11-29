@@ -1,9 +1,16 @@
 // VeloGuardOS quick panel (Quickshell, `qs -c veloguard`) — the top bar's
 // quick settings, separate from notifications (those stay in swaync):
-// Wi-Fi, Bluetooth, VPN, airplane mode, night light, do-not-disturb, volume
-// and brightness, what's playing, every AI subscription's plan usage, and
-// screenshot / lock / agent / power. Frosted glass (Hyprland layer rule
-// "veloguard-quickpanel"), Frost colours.
+// Wi-Fi, Bluetooth, VPN, airplane mode, night light, do-not-disturb, Hey
+// Guard, Voice ID and the microphone, volume and brightness, what's playing,
+// every AI subscription's plan usage, and screenshot / lock / agent / power.
+// Frosted glass (Hyprland layer rule "veloguard-quickpanel"), Frost colours.
+// The same shell draws the "Hey Guard" voice pop-up (VoicePopup.qml).
+//
+// The same panel on every desktop that can host it: a layer over the screen
+// on Hyprland, niri and COSMIC, an X11 panel window on i3 and Xfce (GNOME
+// puts the same toggles in its own quick settings — the VeloGuard GNOME Shell
+// extension). What differs per desktop (night light, do not disturb,
+// screenshots, lock) goes through veloguard-session.
 //
 //   qs -c veloguard ipc call panel toggle     # Super alone, Super+U, the bar's 󰒓
 //   qs -c veloguard ipc call panel usage      # the bar's AI-usage button
@@ -20,6 +27,13 @@ ShellRoot {
     id: root
     property bool open: false
     property bool usageOnly: false
+    // Hyprland closes the panel on a click elsewhere (focus grab); elsewhere
+    // it closes when it loses the keyboard after having had it.
+    readonly property bool hypr: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
+    readonly property bool onI3: !!Quickshell.env("I3SOCK")
+    readonly property bool wayland: !!Quickshell.env("WAYLAND_DISPLAY")
+    property bool hadFocus: false
+    onOpenChanged: hadFocus = false
 
     // Frost palette
     readonly property color glass: Qt.rgba(10 / 255, 10 / 255, 18 / 255, 0.64)
@@ -41,7 +55,11 @@ ShellRoot {
     property real volume: 0
     property bool sinkMuted: false
     property real brightness: -1
+    property bool micMuted: false
     property var plans: []
+
+    // "Hey Guard": the voice pop-up, bottom right (VoicePopup.qml)
+    VoicePopup { id: voice; shell: root }
 
     IpcHandler {
         target: "panel"
@@ -62,9 +80,10 @@ ShellRoot {
             "bluetoothctl show 2>/dev/null | grep -q 'Powered: yes' && echo bt=1 || echo bt=0;" +
             "veloguard-vpn active >/dev/null 2>&1 && echo vpn=1 || echo vpn=0;" +
             "rfkill list 2>/dev/null | grep -q 'Soft blocked: no' && echo air=0 || echo air=1;" +
-            "pgrep -x hyprsunset >/dev/null && echo night=1 || echo night=0;" +
-            "echo dnd=$(swaync-client -D 2>/dev/null);" +
+            "[ \"$(veloguard-session nightlight status)\" = true ] && echo night=1 || echo night=0;" +
+            "echo dnd=$(veloguard-session dnd status);" +
             "echo vol=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null);" +
+            "echo mic=$(wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null);" +
             "echo bri=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')"]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -79,6 +98,7 @@ ShellRoot {
                     else if (k === "night") root.night = v === "1"
                     else if (k === "dnd") root.dnd = v === "true"
                     else if (k === "vol") { const m = v.match(/([0-9.]+)/); root.volume = m ? parseFloat(m[1]) : 0; root.sinkMuted = v.indexOf("MUTED") >= 0 }
+                    else if (k === "mic") root.micMuted = v.indexOf("MUTED") >= 0
                     else if (k === "bri") root.brightness = v === "" ? -1 : parseInt(v) / 100
                 }
             }
@@ -93,32 +113,82 @@ ShellRoot {
     }
     Timer { interval: 2500; running: root.open; repeat: true; onTriggered: stateProc.running = true }
 
-    PanelWindow {
-        id: win
-        visible: root.open
-        anchors { top: true; right: true }
-        exclusionMode: ExclusionMode.Normal
-        exclusiveZone: 0
-        implicitWidth: 430
-        implicitHeight: body.implicitHeight + 28
-        color: "transparent"
-        WlrLayershell.namespace: "veloguard-quickpanel"
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+    // The panel's window, in the form each desktop takes it:
+    //  - Wayland (Hyprland, niri, COSMIC): a layer over the screen
+    //  - X11 (Xfce): a plain panel window, top right — no layer-shell
+    //    settings there: on X11 they turn the panel into an ordinary window
+    //    that never showed
+    //  - i3: a floating window — i3 turns every X11 panel ("dock") window into
+    //    a full-width bar, which pushed the whole workspace down; i3's own rule
+    //    floats this one at the pointer (the bar's 󰒓, or the mouse for Super+U)
+    LazyLoader {
+        active: root.wayland
+        PanelWindow {
+            id: win
+            visible: root.open
+            anchors { top: true; right: true }
+            exclusionMode: ExclusionMode.Normal
+            exclusiveZone: 0
+            implicitWidth: 430
+            implicitHeight: layerBody.implicitHeight
+            color: "transparent"
+            WlrLayershell.namespace: "veloguard-quickpanel"
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
-        HyprlandFocusGrab {
-            windows: [win]
-            active: root.open
-            onCleared: root.open = false
+            HyprlandFocusGrab {
+                windows: [win]
+                active: root.open && root.hypr
+                onCleared: root.open = false
+            }
+
+            PanelBody { id: layerBody; anchors.fill: parent }
         }
+    }
+    LazyLoader {
+        active: !root.wayland && !root.onI3
+        PanelWindow {
+            visible: root.open
+            anchors { top: true; right: true }
+            margins.top: 32             // under the desktop's own panel (X11 has no layer order)
+            exclusionMode: ExclusionMode.Normal
+            exclusiveZone: 0
+            focusable: true
+            implicitWidth: 430
+            implicitHeight: x11Body.implicitHeight
+            color: "transparent"
+            PanelBody { id: x11Body; anchors.fill: parent }
+        }
+    }
+    LazyLoader {
+        active: !root.wayland && root.onI3
+        FloatingWindow {
+            title: "VeloGuard quick panel"
+            visible: root.open
+            implicitWidth: 430
+            implicitHeight: floatBody.implicitHeight
+            // The window is made at login, before the AI plan cards have
+            // loaded, and X11 kept that first size — the panel was cut off
+            // below the first card. Size hints i3 honours make it follow.
+            minimumSize: Qt.size(430, floatBody.implicitHeight)
+            maximumSize: Qt.size(430, floatBody.implicitHeight)
+            color: "transparent"
+            PanelBody { id: floatBody; anchors.fill: parent }
+        }
+    }
 
-        Rectangle {
-            anchors.fill: parent
+    // ── the panel itself ────────────────────────────────────────────────
+    component PanelBody: Rectangle {
+            implicitHeight: body.implicitHeight + 28
             color: root.glass
             border.color: root.edge
             border.width: 1
             focus: true
             Keys.onEscapePressed: root.open = false
+            onActiveFocusChanged: {
+                if (activeFocus) root.hadFocus = true
+                else if (root.open && root.hadFocus && !root.hypr) root.open = false
+            }
 
             ColumnLayout {
                 id: body
@@ -156,9 +226,19 @@ ShellRoot {
                     Toggle { icon: "󰀝"; label: "Airplane"; on: root.airplane
                              onClicked: root.sh(root.airplane ? "rfkill unblock all" : "rfkill block all") }
                     Toggle { icon: "󰖔"; label: "Night light"; on: root.night
-                             onClicked: root.sh(root.night ? "pkill hyprsunset" : "setsid -f hyprsunset -t 4000 >/dev/null 2>&1") }
+                             onClicked: root.sh("veloguard-session nightlight toggle") }
                     Toggle { icon: "󰂛"; label: "Do not disturb"; on: root.dnd
-                             onClicked: root.sh("swaync-client -d") }
+                             onClicked: root.sh("veloguard-session dnd toggle") }
+                    // voice: the wake phrase (right-click: ask now), Voice ID,
+                    // and the microphone itself — off is off for everything
+                    Toggle { icon: "󰗋"; label: voice.starting && !voice.online ? "Starting…" : "Hey Guard"
+                             on: voice.online || voice.starting
+                             onClicked: voice.online ? voice.turnOff() : voice.turnOn()
+                             onSecondary: { root.open = false; voice.ask() } }
+                    Toggle { icon: "󰈷"; label: voice.voiceid ? "Voice ID" : "Set up Voice ID"; on: voice.voiceid
+                             onClicked: { root.open = false; voice.setup() } }
+                    Toggle { icon: root.micMuted ? "󰍭" : "󰍬"; label: root.micMuted ? "Mic off" : "Mic on"; on: !root.micMuted
+                             onClicked: root.sh("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle") }
                 }
 
                 // ── sliders ─────────────────────────────────────────────
@@ -255,14 +335,13 @@ ShellRoot {
                 RowLayout {
                     visible: !root.usageOnly
                     Layout.fillWidth: true; spacing: 6
-                    Action { icon: "󰄀"; label: "Screenshot"; onClicked: { root.open = false; root.sh("sleep 0.3; grim -g \"$(slurp)\" - | wl-copy && notify-send -u low 'Screenshot copied'") } }
-                    Action { icon: "󰌾"; label: "Lock"; onClicked: { root.open = false; root.sh("loginctl lock-session") } }
+                    Action { icon: "󰄀"; label: "Screenshot"; onClicked: { root.open = false; root.sh("sleep 0.3; veloguard-session screenshot area") } }
+                    Action { icon: "󰌾"; label: "Lock"; onClicked: { root.open = false; root.sh("veloguard-session lock") } }
                     Action { icon: "󰚩"; label: "Agent"; onClicked: { root.open = false; root.sh("veloguard-agent") } }
                     Action { icon: "󰐥"; label: "Power"; onClicked: { root.open = false; root.sh("veloguard-powermenu") } }
                 }
             }
         }
-    }
 
     // ── small building blocks ───────────────────────────────────────────
     component Toggle: Rectangle {

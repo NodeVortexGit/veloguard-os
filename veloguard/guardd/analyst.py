@@ -55,7 +55,8 @@ def analyze_capture(cap: dict, adapter, provider: str, model: str | None) -> dic
         report = adapter.complete("", user)   # mock → heuristic
     else:
         try:
-            report = adapter.complete(_SYSTEMS[tier], user, _MAXTOK[tier])
+            from . import owner_prompt         # your standing instructions (language, tone)
+            report = adapter.complete(owner_prompt.with_owner(_SYSTEMS[tier]), user, _MAXTOK[tier])
         except Exception as e:
             from .ai_adapter import _heuristic_report
             report = (f"[AI analysis failed: {e}]\n" + _heuristic_report(user))

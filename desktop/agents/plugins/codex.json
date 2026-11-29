@@ -46,5 +46,10 @@
       "codex"
     ],
     "prompt": "arg"
+  },
+  "instructions": {
+    "file": "~/.codex/AGENTS.md",
+    "dir_env": "CODEX_HOME",
+    "_why": "Codex's global AGENTS.md ($CODEX_HOME, default ~/.codex)"
   }
 }

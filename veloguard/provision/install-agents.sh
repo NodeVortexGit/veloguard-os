@@ -7,6 +7,9 @@
 #
 #   sudo install-agents.sh [--user NAME] [AGENT...]      # default: claude-code codex kimi
 #   sudo install-agents.sh --user NAME all | none          # all five / nothing
+#   sudo install-agents.sh --user NAME --prompt-b64 B64 …  # + your standing
+#                    instructions for the agent (base64 UTF-8; the installer's
+#                    AI agents page) → ~/.config/veloguard/system-prompt.md
 #   veloguard-agent install codex                         # same, with an Approve click
 #   install-agents.sh --pending                           # first boot: finish the rest
 #
@@ -39,10 +42,11 @@ PENDING=/var/lib/veloguard/agents-pending
 UNIT=/etc/systemd/system/veloguard-agents-pending.service
 STEP_TIMEOUT=900
 
-U=""; pending=0; want=()
+U=""; pending=0; want=(); prompt_b64=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --user)    U="${2:-}"; shift 2 ;;
+    --prompt-b64) prompt_b64="${2:-}"; shift 2 ;;
     --pending) pending=1; shift ;;
     -h|--help) sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)        warn "unknown option $1"; exit 2 ;;
@@ -50,8 +54,9 @@ while [ $# -gt 0 ]; do
     *)         want+=("$1"); shift ;;
   esac
 done
+none=0
 case " ${want[*]:-} " in
-  *" none "*) echo "no AI agents picked — nothing to install"; exit 0 ;;
+  *" none "*) none=1; want=() ;;
   *" all "*)  want=("${ALL[@]}") ;;
 esac
 if [ "$pending" -eq 1 ]; then
@@ -63,12 +68,28 @@ fi
 [ -n "$U" ] || U="$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 {print $1; exit}')"
 getent passwd "$U" >/dev/null 2>&1 || { warn "no such user '$U' — pass --user NAME"; exit 1; }
 [ "$U" != root ] || { warn "agents are per-user — pass --user NAME (not root)"; exit 1; }
-[ ${#want[@]} -gt 0 ] || want=("${DEFAULT[@]}")
+[ ${#want[@]} -gt 0 ] || [ "$none" -eq 1 ] || want=("${DEFAULT[@]}")
 for a in "${want[@]}"; do
   case " ${ALL[*]} " in *" $a "*) ;; *) warn "unknown agent '$a' (have: ${ALL[*]})"; exit 2 ;; esac
 done
 H="$(getent passwd "$U" | cut -d: -f6)"
 G="$(id -gn "$U")"
+
+# Your standing instructions (the installer's AI agents page): the same prompt
+# for whichever brain — the guard's own (Claude API, Ollama) or any agent. Base64
+# on the command line (only [A-Za-z0-9+/=]), so no text of yours ever reaches a
+# shell; "none" (or a value Calamares didn't fill in) means there isn't one.
+if [[ "$prompt_b64" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] && [ "$prompt_b64" != none ]; then
+  ptmp="$(mktemp)"
+  if printf '%s' "$prompt_b64" | base64 -d 2>/dev/null | head -c 16000 > "$ptmp" && [ -s "$ptmp" ]; then
+    [ -d "$H/.config" ] || install -d -o "$U" -g "$G" -m 755 "$H/.config"
+    install -d -o "$U" -g "$G" -m 700 "$H/.config/veloguard"
+    install -o "$U" -g "$G" -m 600 "$ptmp" "$H/.config/veloguard/system-prompt.md"
+    say "your standing instructions for the agent are saved ($(wc -c < "$ptmp") bytes)"
+  fi
+  rm -f "$ptmp"
+fi
+if [ "$none" -eq 1 ]; then echo "no AI agents picked — nothing to install"; exit 0; fi
 
 # As the user, with a clean, predictable environment (the chroot has no session).
 as_user() {

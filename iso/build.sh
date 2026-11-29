@@ -66,47 +66,14 @@ if ! ls "$REPO/iso/pkgs/"hyprland-multicursor-[0-9]*.pkg.tar.zst >/dev/null 2>&1
   echo "ERROR: iso/pkgs has no hyprland-multicursor package — build it from iso/pkgs-src/hyprland-multicursor (see its PKGBUILD)" >&2
   exit 1
 fi
-install -d "$PROFILE/airootfs/usr/share/veloguard/repo"
-cp "$REPO/iso/pkgs/"hyprland-multicursor-[0-9]*.pkg.tar.zst "$PROFILE/airootfs/usr/share/veloguard/repo/"
-# Albert (the launcher; AUR-only, built from iso/pkgs-src/albert) — kept on the
-# image for the same reason.
-cp "$REPO/iso/pkgs/"albert-[0-9]*.pkg.tar.zst "$PROFILE/airootfs/usr/share/veloguard/repo/" 2>/dev/null || true
 
-# 4. our tree into the live root
-mkdir -p "$PROFILE/airootfs/opt"
-cp -r "$REPO/veloguard"      "$PROFILE/airootfs/opt/veloguard"
-cp -r "$REPO/Bulgarian_Mode" "$PROFILE/airootfs/opt/Bulgarian_Mode"
-rm -rf "$PROFILE/airootfs/opt/veloguard/.venv"
-find "$PROFILE/airootfs/opt/veloguard" -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
-
-# 5. our static overlay (desktop launchers, etc.)
-[ -d "$REPO/iso/airootfs" ] && cp -r "$REPO/iso/airootfs/." "$PROFILE/airootfs/"
-
-# 5a. the Omarchy-derived Hyprland desktop layer (see desktop/README.md):
-#     - shipped defaults  -> /usr/share/veloguard/desktop
-#     - themes            -> /usr/share/veloguard/themes
-#     - per-user skel     -> /etc/skel/.config  (seeded into every account)
-#     - helper scripts    -> /usr/local/bin     (guard <-> desktop integration)
-mkdir -p "$PROFILE/airootfs/usr/share/veloguard" \
-         "$PROFILE/airootfs/etc/skel/.config" \
-         "$PROFILE/airootfs/usr/local/bin"
-cp -r "$REPO/desktop/defaults" "$PROFILE/airootfs/usr/share/veloguard/desktop"
-cp -r "$REPO/desktop/themes"   "$PROFILE/airootfs/usr/share/veloguard/themes"
-cp -r "$REPO/desktop/hardware" "$PROFILE/airootfs/usr/share/veloguard/hardware"
-cp -r "$REPO/desktop/agents"   "$PROFILE/airootfs/usr/share/veloguard/agents"
-# The desktop package set, so a headless install knows what to remove.
-install -Dm644 "$REPO/desktop/packages.desktop" "$PROFILE/airootfs/usr/share/veloguard/packages.desktop"
-cp -r "$REPO/desktop/skel/.config/." "$PROFILE/airootfs/etc/skel/.config/"
-# ~/.local too (Albert's theme link into the active VeloGuard theme)
-[ -d "$REPO/desktop/skel/.local" ] && cp -a "$REPO/desktop/skel/.local" "$PROFILE/airootfs/etc/skel/"
-for b in "$REPO/desktop/bin/"*; do
-  install -Dm755 "$b" "$PROFILE/airootfs/usr/local/bin/$(basename "$b")"
-done
-# Seed the active-theme symlink so Waybar/mako/hyprland resolve a theme on the
-# very first login (useradd copies /etc/skel, symlinks included).
-mkdir -p "$PROFILE/airootfs/etc/skel/.config/veloguard"
-ln -sfn /usr/share/veloguard/themes/frost \
-  "$PROFILE/airootfs/etc/skel/.config/veloguard/current"
+# 4–7. VeloGuard's own files — the guard (/opt/veloguard), the overlay, the
+#      desktop layer, its tools on PATH, its units — laid out by the SAME script
+#      veloguard-update uses on installed systems, so an updated system is a
+#      fresh install's twin. (The self-built packages go to
+#      /usr/share/veloguard/repo there too.) What follows here is the live
+#      ISO's own business: which services are on, the live user, the art.
+bash "$REPO/iso/install-tree.sh" --src "$REPO" --root "$PROFILE/airootfs" --mode live
 
 # 4b/5b. KEEP SCRIPTS EXECUTABLE: mkarchiso copies airootfs with
 # --no-preserve=mode and restores ONLY the paths listed in profiledef.sh's
@@ -120,39 +87,12 @@ ln -sfn /usr/share/veloguard/themes/frost \
            "$PROFILE/airootfs/opt/veloguard/"*.sh \
            "$PROFILE/airootfs/usr/share/veloguard/agents/bin/"* \
            "$PROFILE/airootfs/usr/local/bin/"veloguard-*; do
-    [ -f "$p" ] || continue
+    [ -f "$p" ] && [ ! -L "$p" ] || continue
     case "$p" in *.service|*.timer|*.md) continue ;; esac
     printf '  ["%s"]="0:0:755"\n' "${p#"$PROFILE/airootfs"}"
   done
   printf ')\n'
 } >> "$PROFILE/profiledef.sh"
-
-# 6. guard tools on PATH (the launcher cd's into /opt/veloguard).
-#    veloguard-install-gui is what the "Install VeloGuardOS" menu entry runs —
-#    it was missing here, so that entry pointed at a file that didn't exist
-#    and the installer could not be started from the desktop at all.
-mkdir -p "$PROFILE/airootfs/usr/local/bin"
-for b in veloguard veloguard-install veloguard-install-gui veloguard-vpn veloguard-vpn-ui \
-         veloguard-wifi-doctor veloguard-wifi-autodetect veloguard-wifi-trust \
-         veloguard-update veloguard-netwatch veloguard-netid veloguard-bulgarian-mode veloguard-mcp; do
-  ln -sf "/opt/veloguard/bin/$b" "$PROFILE/airootfs/usr/local/bin/$b"
-done
-install -Dm644 "$REPO/veloguard/ui/bulgarian-mode.desktop" \
-  "$PROFILE/airootfs/usr/share/applications/bulgarian-mode.desktop"
-
-# 6b. offline kernel updater (Fedora-style apply-on-reboot): the apply script
-# runs during system-update.target; the restart prompt offers the opt-in.
-ln -sf "/opt/veloguard/provision/veloguard-apply-staged-kernel" \
-  "$PROFILE/airootfs/usr/local/bin/veloguard-apply-staged-kernel"
-ln -sf "/opt/veloguard/provision/veloguard-restart-check" \
-  "$PROFILE/airootfs/usr/local/bin/veloguard-restart-check"
-ln -sf "/opt/veloguard/provision/veloguard-arm-offline-update" \
-  "$PROFILE/airootfs/usr/local/bin/veloguard-arm-offline-update"
-install -Dm644 "$REPO/veloguard/provision/veloguard-offline-update.service" \
-  "$PROFILE/airootfs/etc/systemd/system/veloguard-offline-update.service"
-mkdir -p "$PROFILE/airootfs/etc/systemd/system/system-update.target.wants"
-ln -sf /etc/systemd/system/veloguard-offline-update.service \
-  "$PROFILE/airootfs/etc/systemd/system/system-update.target.wants/veloguard-offline-update.service"
 
 # 7. enable services: NetworkManager + SDDM, and BAKE IN the updater timer
 mkdir -p "$PROFILE/airootfs/etc/systemd/system/multi-user.target.wants" \
@@ -185,8 +125,6 @@ ln -sf /usr/lib/systemd/system/NetworkManager-wait-online.service \
 # never ran. NM only runs root-owned, non-world-writable hooks (mode set in
 # file_permissions below), and its dispatcher is D-Bus-activated through the
 # dbus-org alias that exists only once the unit is enabled.
-install -Dm755 "$REPO/veloguard/provision/veloguard-nm-dispatcher" \
-  "$PROFILE/airootfs/etc/NetworkManager/dispatcher.d/90-veloguard"
 ln -sf /usr/lib/systemd/system/NetworkManager-dispatcher.service \
   "$PROFILE/airootfs/etc/systemd/system/dbus-org.freedesktop.nm-dispatcher.service"
 printf 'file_permissions+=(["/etc/NetworkManager/dispatcher.d/90-veloguard"]="0:0:755")\n' \
@@ -196,57 +134,6 @@ ln -sf /usr/lib/systemd/system/bluetooth.service \
   "$PROFILE/airootfs/etc/systemd/system/bluetooth.target.wants/bluetooth.service"
 ln -sf /usr/lib/systemd/system/bluetooth.service \
   "$PROFILE/airootfs/etc/systemd/system/dbus-org.bluez.service"
-install -Dm644 "$REPO/veloguard/provision/veloguard-update.service" \
-  "$PROFILE/airootfs/etc/systemd/system/veloguard-update.service"
-install -Dm644 "$REPO/veloguard/provision/veloguard-update.timer" \
-  "$PROFILE/airootfs/etc/systemd/system/veloguard-update.timer"
-ln -sf /etc/systemd/system/veloguard-update.timer \
-  "$PROFILE/airootfs/etc/systemd/system/timers.target.wants/veloguard-update.timer"
-# Privacy: data-broker opt-out timer (no-ops until the user configures identity).
-chmod +x "$PROFILE/airootfs/opt/veloguard/provision/veloguard-privacy-optout.sh" 2>/dev/null || true
-install -Dm644 "$REPO/veloguard/provision/veloguard-privacy.service" \
-  "$PROFILE/airootfs/etc/systemd/system/veloguard-privacy.service"
-install -Dm644 "$REPO/veloguard/provision/veloguard-privacy.timer" \
-  "$PROFILE/airootfs/etc/systemd/system/veloguard-privacy.timer"
-ln -sf /etc/systemd/system/veloguard-privacy.timer \
-  "$PROFILE/airootfs/etc/systemd/system/timers.target.wants/veloguard-privacy.timer"
-# Live-boot hardware probe → hw.js for the installer's Desktop page (detected
-# hardware, Clean Config pre-selected on laptops). Also on PATH for humans.
-install -Dm644 "$REPO/veloguard/provision/veloguard-hwprobe.service" \
-  "$PROFILE/airootfs/etc/systemd/system/veloguard-hwprobe.service"
-ln -sf /etc/systemd/system/veloguard-hwprobe.service \
-  "$PROFILE/airootfs/etc/systemd/system/multi-user.target.wants/veloguard-hwprobe.service"
-ln -sf /opt/veloguard/provision/veloguard-hwprobe "$PROFILE/airootfs/usr/local/bin/veloguard-hwprobe"
-# Headless SSH link (enabled by the installer only for Headless + "Link this
-# machine to a computer over SSH"; inert without /etc/veloguard/ssh-link.conf).
-for u in veloguard-ssh-link.service veloguard-ssh-link-issue.path veloguard-ssh-link-issue.service; do
-  install -Dm644 "$REPO/veloguard/provision/$u" "$PROFILE/airootfs/etc/systemd/system/$u"
-done
-ln -sf /opt/veloguard/provision/veloguard-ssh-link "$PROFILE/airootfs/usr/local/bin/veloguard-ssh-link"
-# Hardware/driver setup (Omarchy-derived) — the installer runs it into the
-# target; this unit is the first-boot retry when the install was offline.
-install -Dm644 "$REPO/veloguard/provision/veloguard-hardware.service" \
-  "$PROFILE/airootfs/etc/systemd/system/veloguard-hardware.service"
-ln -sf /etc/systemd/system/veloguard-hardware.service \
-  "$PROFILE/airootfs/etc/systemd/system/multi-user.target.wants/veloguard-hardware.service"
-
-# 7.4 identity: override Arch's os-release at boot (filesystem pkg ships its own,
-#     so an overlay file would be clobbered — do it as a boot-time service).
-cat > "$PROFILE/airootfs/etc/systemd/system/veloguard-branding.service" <<'UNIT'
-[Unit]
-Description=VeloGuardOS identity branding
-Before=sddm.service display-manager.service
-ConditionPathExists=!/var/lib/veloguard/.branded
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-ExecStart=/usr/bin/bash -c 'cp -f /opt/veloguard/branding/os-release /usr/lib/os-release; mkdir -p /var/lib/veloguard; touch /var/lib/veloguard/.branded'
-[Install]
-WantedBy=multi-user.target
-UNIT
-ln -sf /etc/systemd/system/veloguard-branding.service \
-  "$PROFILE/airootfs/etc/systemd/system/multi-user.target.wants/veloguard-branding.service"
-
 # 7.5 desktop wallpaper is now handled by the Hyprland session (swaybg, launched
 #     from /usr/share/veloguard/desktop/hypr/autostart.conf) pointing at the
 #     active theme's background, which falls back to the PNG already in airootfs:
@@ -316,14 +203,10 @@ install -d "$PROFILE/airootfs/etc/calamares/branding/veloguardos"
 "$IM" "$WALLSRC" -gravity north -crop 38%x68%+0+2% +repage -resize 256x256^ -gravity center -extent 256x256 \
   "$PROFILE/airootfs/etc/calamares/branding/veloguardos/veloguard-icon.png" || true
 
-# wifi-on-any-hardware: enable the boot-time autodetect service, and stock the
-# offline driver depot (broadcom-wl can't be preinstalled — its blacklists
-# would break b43/brcmfmac users — so autodetect installs it only when a
-# wl-only Broadcom chip is actually present).
-install -Dm644 "$REPO/veloguard/provision/veloguard-wifi-autodetect.service" \
-  "$PROFILE/airootfs/etc/systemd/system/veloguard-wifi-autodetect.service"
-ln -sf /etc/systemd/system/veloguard-wifi-autodetect.service \
-  "$PROFILE/airootfs/etc/systemd/system/multi-user.target.wants/veloguard-wifi-autodetect.service"
+# wifi-on-any-hardware: stock the offline driver depot (the autodetect service
+# itself is in install-tree.sh) — broadcom-wl can't be preinstalled (its
+# blacklists would break b43/brcmfmac users), so autodetect installs it only
+# when a wl-only Broadcom chip is actually present.
 mkdir -p "$PROFILE/airootfs/opt/veloguard/drivers"
 if pacman -Sw --noconfirm --cachedir "$PROFILE/airootfs/opt/veloguard/drivers" broadcom-wl >/dev/null 2>&1; then
   # -Sw downloads DEPENDENCIES too (incl. the 154MB 'linux' pkg) — keep only

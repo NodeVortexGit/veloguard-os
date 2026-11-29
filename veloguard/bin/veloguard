@@ -30,5 +30,7 @@ fi
 PY="python3"
 [ -x "$VENV/bin/python" ] && PY="$VENV/bin/python"
 
+# (where it was started: `update apply --source ./checkout` is relative to that)
+export VELOGUARD_CWD="${VELOGUARD_CWD:-$PWD}"
 cd "$HOME_DIR"
 exec "$PY" -m guardd "$@"

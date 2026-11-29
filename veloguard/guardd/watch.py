@@ -204,6 +204,34 @@ def _read(path: str, n: int = 4096) -> bytes:
         return b""
 
 
+INSTALLER_ROOT = "/tmp/calamares-root-"
+
+
+def installer_running() -> bool:
+    """The installer (Calamares, run as root) is at work."""
+    for d in os.listdir("/proc"):
+        if d.isdigit() and _read(f"/proc/{d}/comm", 32).strip() == b"calamares":
+            try:
+                if os.stat(f"/proc/{d}").st_uid == 0:
+                    return True
+            except OSError:
+                pass
+    return False
+
+
+def in_installer_target(pid: int) -> bool:
+    """A program of the system being installed. The installer runs the new
+    account's programs (uid 1000 — the live session's own uid) chrooted into
+    its target under /tmp: exactly "a program started from /tmp", and freezing
+    them stalled the install (the account's desktop and agent setup). Only
+    while a root-owned installer is running."""
+    try:
+        root = os.readlink(f"/proc/{pid}/root")
+    except OSError:
+        return False
+    return root.startswith(INSTALLER_ROOT) and installer_running()
+
+
 def proc_info(pid: int) -> dict | None:
     try:
         st = os.stat(f"/proc/{pid}")
@@ -740,7 +768,7 @@ class Watch:
             if pid in self.me:
                 continue
             info = proc_info(pid)
-            if not info:
+            if not info or in_installer_target(pid):
                 continue
             path = info["exe"].removesuffix(" (deleted)")
             sha = None
@@ -794,6 +822,14 @@ class Watch:
             time.sleep(every)
 
     def run(self) -> int:
+        if UID == 0:
+            # The watch is a person's. Root's processes are the system's: the
+            # installer's chroot (/tmp/calamares-root-…/usr/bin/locale-gen) is
+            # exactly "a program started from /tmp", and freezing it hung the
+            # installation whenever root was logged in (a live-ISO tty, the
+            # serial console, SSH). The unit has ConditionUser=!@system too.
+            log("not watching as root — the watch runs in a person's session")
+            return 0
         RUN.mkdir(parents=True, exist_ok=True)
         lock = open(RUN / "watch.lock", "w")
         try:

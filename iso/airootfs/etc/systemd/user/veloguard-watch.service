@@ -2,6 +2,10 @@
 Description=VeloGuard watch — scans downloads, freezes suspicious programs, and has your agent report on everything the guard catches
 Documentation=file:///opt/veloguard/README.md
 After=graphical-session.target
+# A person's session only — not root's, not a system account's (the login
+# screen's greeter). Root's processes include the installer's, run from its
+# chroot under /tmp: the watch froze them and the installation hung.
+ConditionUser=!@system
 
 [Service]
 Environment=PYTHONDONTWRITEBYTECODE=1

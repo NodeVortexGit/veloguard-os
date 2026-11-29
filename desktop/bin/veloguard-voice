@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""veloguard-voice — "Hey Guard", its pop-up and Voice ID.
+
+  veloguard-voice                 # how it stands: wake phrase, Voice ID, models
+  veloguard-voice on | off        # start listening for the wake phrase (and at
+                                  #   every login) | stop
+  veloguard-voice setup           # Voice ID in the pop-up: what it is, then the
+                                  #   phrases to say (Voice Match-style)
+  veloguard-voice enroll          # the same from a terminal — then only your
+                                  #   voice wakes it
+  veloguard-voice forget          # delete your voiceprint
+  veloguard-voice listen          # ask without the wake phrase (the pop-up's mic)
+  veloguard-voice cancel | close  # stop listening | hide the pop-up
+  veloguard-voice send CMD        # one command to the listener, quietly (the
+                                  #   pop-ups' buttons): listen enroll cancel
+                                  #   close forget status
+  veloguard-voice stream          # what every pop-up subscribes to: the
+                                  #   daemon's events as JSON lines (reconnects)
+  veloguard-voice daemon          # the listener itself (veloguard-voice.service)
+  veloguard-voice demo            # a stand-in daemon that acts out a question
+                                  #   and an enrollment — to see the pop-up
+                                  #   (it also relays {"emit": {…}} lines)
+
+The daemon is `veloguard voice` (guardd/voice.py); this helper is small on
+purpose (standard library only) because the pop-ups run it.
+"""
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "veloguard"
+SOCK = RUNTIME / "voice.sock"
+OPT_IN = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "veloguard" / "voice"
+UNIT = "veloguard-voice.service"
+MODELS = Path(os.environ.get("VELOGUARD_VOICE_MODELS", "/opt/veloguard/voice-models"))
+
+
+def note(msg: str) -> None:
+    """A desktop notification when there's a desktop (the pop-ups' buttons run
+    this), and the terminal either way."""
+    print(msg, file=sys.stderr)
+    if shutil.which("notify-send") and (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        subprocess.call(["notify-send", "-a", "VeloGuard", "Hey Guard", msg])
+
+
+def connect(timeout: float = 2.0):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(timeout)
+    s.connect(str(SOCK))
+    return s
+
+
+def send(cmd: str) -> int:
+    try:
+        with connect() as s:
+            s.sendall((cmd + "\n").encode())
+        return 0
+    except OSError:
+        print("the voice listener isn't running — veloguard-voice on", file=sys.stderr)
+        return 1
+
+
+def stream() -> int:
+    """Forever: the daemon's events, one JSON object per line; while it isn't
+    there, a single {"type":"state","state":"offline"} and quiet retries. Ends
+    with the pop-up that runs it (it may sit in a read for hours)."""
+    try:
+        import ctypes
+        import signal
+        ctypes.CDLL(None).prctl(1, signal.SIGTERM)       # PR_SET_PDEATHSIG
+        if os.getppid() == 1:
+            return 0
+    except (OSError, AttributeError):
+        pass
+    offline_said = False
+    while True:
+        try:
+            s = connect()
+        except OSError:
+            if not offline_said:
+                print(json.dumps({"type": "state", "state": "offline"}), flush=True)
+                offline_said = True
+            time.sleep(3)
+            continue
+        offline_said = False
+        s.settimeout(None)
+        f = s.makefile("rb")
+        try:
+            for line in f:
+                sys.stdout.write(line.decode("utf-8", "replace"))
+                sys.stdout.flush()
+        except (OSError, BrokenPipeError):
+            pass
+        finally:
+            s.close()
+        try:
+            print(json.dumps({"type": "state", "state": "offline"}), flush=True)
+            offline_said = True
+        except BrokenPipeError:
+            return 0
+        time.sleep(1)
+
+
+def enroll_terminal() -> int:
+    """Enrollment from a terminal: the daemon listens, we print its prompts."""
+    try:
+        s = connect()
+    except OSError:
+        print("start the listener first: veloguard-voice on", file=sys.stderr)
+        return 1
+    s.sendall(b"enroll\n")
+    s.settimeout(None)
+    print("Voice ID — say each phrase when asked, at a normal distance from the mic.\n")
+    for line in s.makefile("rb"):
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "enroll":
+            st = ev.get("status")
+            if st == "listening":
+                print(f"  [{ev['step']}/{ev['of']}] {ev['prompt']} …", flush=True)
+            elif st == "ok":
+                print("        ✓", flush=True)
+            elif st == "retry":
+                print(f"        {ev.get('msg', 'once more')}", flush=True)
+            elif st == "timeout":
+                print(f"\n{ev.get('msg')}", flush=True)
+                return 1
+        elif ev.get("type") == "enrolled":
+            print("\nVoice ID is set up: only your voice wakes VeloGuard now.")
+            return 0
+    return 1
+
+
+def setup() -> int:
+    """Voice ID, in the pop-up (GNOME: the VeloGuard extension's; elsewhere the
+    Quickshell one) — a terminal enrollment when there's no pop-up."""
+    de = subprocess.run(["veloguard-session", "de"], capture_output=True, text=True).stdout.strip() \
+        if shutil.which("veloguard-session") else ""
+    if de == "gnome":
+        argv = ["gdbus", "call", "--session", "--dest", "org.gnome.Shell", "--object-path",
+                "/io/veloguard/Shell", "--method", "io.veloguard.Shell.ShowVoiceSetup"]
+    else:
+        argv = ["qs", "-c", "veloguard", "ipc", "call", "voice", "setup"]
+    try:
+        if subprocess.run(argv, capture_output=True, timeout=5).returncode == 0:
+            return 0
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return enroll_terminal()
+
+
+def guard(*args) -> int:
+    return subprocess.call(["veloguard", "voice", *args])
+
+
+def systemctl(*args) -> int:
+    return subprocess.call(["systemctl", "--user", *args])
+
+
+def demo() -> int:
+    """A stand-in daemon on the pop-ups' socket: 'listen' acts out a question,
+    'enroll' an enrollment. No microphone, no models — for looking at the UI."""
+    import threading
+    RUNTIME.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        SOCK.unlink()
+    except FileNotFoundError:
+        pass
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(str(SOCK))
+    srv.listen(4)
+    clients, lock = [], threading.Lock()
+
+    def emit(**ev):
+        data = (json.dumps(ev, ensure_ascii=False) + "\n").encode()
+        with lock:
+            for c in list(clients):
+                try:
+                    c.sendall(data)
+                except OSError:
+                    clients.remove(c)
+
+    def levels(seconds):
+        import math
+        t0 = time.time()
+        while time.time() - t0 < seconds:
+            t = time.time() - t0
+            emit(type="level", v=round(0.25 + 0.55 * abs(math.sin(t * 5.3) * math.sin(t * 1.7)), 3))
+            time.sleep(0.1)
+
+    def question():
+        emit(type="state", state="listening", voiceid=True)
+        levels(2.6)
+        emit(type="state", state="thinking")
+        emit(type="heard", text="is this network safe?")
+        time.sleep(2.2)
+        emit(type="answer", brain="Claude Code",
+             text="Mostly. You're on “Cafe Guest”, an open Wi-Fi I haven't seen before, so "
+                  "I've switched the VPN on and blocked file sharing until you trust it.")
+        emit(type="state", state="answer")
+
+    def enroll():
+        retried = []
+        for step in range(1, 6):
+            prompt = "Say “Hey Guard”" if step <= 3 else (
+                "Say “Hey Guard, what's my VPN status?”" if step == 4 else "Say “Hey Guard, is this network safe?”")
+            emit(type="enroll", step=step, of=5, prompt=prompt, status="listening")
+            levels(1.8)
+            if step == 2 and not retried:
+                retried.append(1)
+                emit(type="enroll", step=step, of=5, status="retry",
+                     msg="I didn't hear “Hey Guard” — once more, please.")
+                emit(type="enroll", step=step, of=5, prompt=prompt, status="listening")
+                levels(1.8)
+            emit(type="enroll", step=step, of=5, status="ok")
+            time.sleep(0.5)
+        emit(type="enrolled", threshold=0.56)
+        emit(type="state", state="idle")
+
+    def client(c):
+        with lock:
+            clients.append(c)
+        try:
+            # (a `send` client has already hung up: its command is still there to read)
+            c.sendall((json.dumps({"type": "config", "wake": "hey guard", "voiceid": True,
+                                   "brain": "Claude Code", "steps": 5}) + "\n").encode())
+        except OSError:
+            pass
+        try:
+            for line in c.makefile("rb"):
+                cmd = line.decode().strip()
+                if cmd.startswith("{"):        # a test poses the pop-up: {"emit": {…}}
+                    try:
+                        ev = json.loads(cmd).get("emit")
+                    except ValueError:
+                        ev = None
+                    if isinstance(ev, dict):
+                        emit(**ev)
+                elif cmd == "listen":
+                    threading.Thread(target=question, daemon=True).start()
+                elif cmd == "enroll":
+                    threading.Thread(target=enroll, daemon=True).start()
+                elif cmd in ("close", "cancel"):
+                    emit(type="state", state="idle", dismissed=True)
+        except OSError:
+            pass
+
+    print(f"demo voice daemon on {SOCK} — try: veloguard-voice listen | enroll", flush=True)
+    try:
+        while True:
+            c, _ = srv.accept()
+            threading.Thread(target=client, args=(c,), daemon=True).start()
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        SOCK.unlink(missing_ok=True)
+
+
+def main(argv) -> int:
+    cmd = argv[0] if argv else "status"
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__.split("\n\n")[1])
+        return 0
+    if cmd == "stream":
+        return stream()
+    if cmd in ("listen", "cancel", "close"):
+        return send(cmd)
+    if cmd == "send":
+        if len(argv) != 2 or argv[1] not in ("listen", "enroll", "cancel", "close", "forget", "status"):
+            print("usage: veloguard-voice send listen|enroll|cancel|close|forget|status", file=sys.stderr)
+            return 2
+        return send(argv[1])
+    if cmd == "enroll":
+        return enroll_terminal()
+    if cmd == "setup":
+        return setup()
+    if cmd == "daemon":
+        os.execvp("veloguard", ["veloguard", "voice"])
+    if cmd == "status":
+        return guard(cmd)
+    if cmd == "forget":
+        # the running listener drops it from memory too; else just the file
+        if SOCK.exists() and send("forget") == 0:
+            print("voice ID: your voiceprint is deleted — any voice wakes VeloGuard again")
+            return 0
+        return guard(cmd)
+    if cmd == "on":
+        if not (MODELS / "kws").is_dir():
+            note("Voice isn't installed yet — run: sudo /opt/veloguard/provision/install-voice.sh")
+            return 1
+        OPT_IN.parent.mkdir(parents=True, exist_ok=True)
+        OPT_IN.write_text("on\n")
+        return systemctl("start", UNIT)
+    if cmd == "off":
+        OPT_IN.unlink(missing_ok=True)
+        return systemctl("stop", UNIT)
+    if cmd == "demo":
+        return demo()
+    print(f"veloguard-voice: unknown command {cmd!r} (veloguard-voice --help)", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

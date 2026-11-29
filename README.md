@@ -51,8 +51,12 @@ do anything outside policy.
 - **📦 Virtualization layer** — unsure about an app? `run-safe` launches it in a
   read-only/RAM-overlay sandbox (bubblewrap → gVisor → microVM by risk). On disk
   one second, in a disposable digital layer the next.
-- **🔄 Signed updater** — kernel + VeloGuard updates, **verified against a pinned
-  key and fail-closed**. Agent-drivable (`update check --json`).
+- **🔄 Signed updater** — one command for the whole system: `sudo veloguard-update
+  apply` — VeloGuard's signed release from git (**verified against a pinned key,
+  fail-closed**), `pacman -Syu`, and the kernel, keeping your data, your config
+  edits (`.vgnew` beside them) and your enabled/disabled services; `rollback`
+  undoes the files. Agent-drivable (`veloguard-update check --json`).
+  See [`veloguard/README.md`](veloguard/README.md#updating--veloguard-update).
 - **🧩 Universal apps** — Flatpak, Snap, AppImage, `.deb`/`.rpm` — one
   `veloguard-install <anything>`.
 - **🐧 Custom kernel** — fetched from Linus's tree, re-merged with our config
@@ -68,7 +72,16 @@ do anything outside policy.
   Bluetooth/touchpad…) so hardware "just works"; re-run with `veloguard-hardware`.
 - **🤖 Agentic brains** — the guard reasons with **Claude** (API) or **Ollama**
   (local) and drives the machine only through the guard; launch Omarchy-style
-  with `veloguard-agent`, or attach any MCP coding agent. See [`desktop/agents/`](desktop/agents/).
+  with `veloguard-agent`, or attach any MCP coding agent. **Your instructions
+  for the agent** (set in the installer or `veloguard-agent prompt edit`) go to
+  every brain: switch agents and keep them — same prompt, different brain.
+  See [`desktop/agents/`](desktop/agents/).
+- **🎙️ "Hey Guard"** — a local, CPU-light voice assistant on every desktop: say
+  the wake phrase and a Cortana-style VeloGuard card rises from the corner
+  (GNOME: top right), listens, and answers with your chosen brain. **Voice ID**,
+  Voice Match-style: say a few phrases once and only *your* voice wakes it — a
+  friend's "hey guard" is ignored. Nothing but the question leaves the machine.
+  See [`veloguard/README.md`](veloguard/README.md#hey-guard--voice-voice-id-and-the-pop-up).
 - **🇧🇬 Bulgarian Mode** — an easter egg. You'll find it.
 
 ## Quick start (the guard)

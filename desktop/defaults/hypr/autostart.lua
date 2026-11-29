@@ -16,8 +16,14 @@ hl.on("hyprland.start", function()
   hl.exec_cmd("veloguard-session-start albert")
   -- The quick panel (Quickshell) and the volume / brightness pop-up (swayosd)
   hl.exec_cmd("veloguard-session-start qs -c veloguard -n")
+  -- "Hey Guard" (if turned on: veloguard-voice on); its pop-up is in the qs shell
+  hl.exec_cmd("systemctl --user start veloguard-voice.service")
   hl.exec_cmd("veloguard-session-start swayosd-server")
   hl.exec_cmd("fcitx5 -d --replace")
+  -- Clipboard history (Super+Ctrl+V): nothing recorded it before, so the
+  -- history was always empty. Text and images, as they're copied.
+  hl.exec_cmd("wl-paste --type text --watch cliphist store")
+  hl.exec_cmd("wl-paste --type image --watch cliphist store")
   hl.exec_cmd('swaybg -i "$(veloguard-theme background)" -m fill')
   -- Polkit authentication agent (VPN/import/update flows raise polkit prompts)
   hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")

@@ -52,5 +52,9 @@
       "claude"
     ],
     "prompt": "arg"
+  },
+  "instructions": {
+    "file": "~/.claude/CLAUDE.md",
+    "_why": "Claude Code's user memory: read in every session"
   }
 }

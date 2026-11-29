@@ -1,0 +1,66 @@
+/* VeloGuardOS on GNOME — the "Hey Guard" pop-up: the same card as the
+   Quickshell one on the other desktops (VoicePopup.qml), Frost colours. */
+
+.vg-voice {
+  width: 384px;
+  background-gradient-direction: vertical;
+  background-gradient-start: rgba(17, 20, 38, 0.95);
+  background-gradient-end: rgba(10, 10, 18, 0.95);
+  border: 1px solid rgba(107, 155, 255, 0.30);
+  box-shadow: 0 6px 22px 0 rgba(0, 0, 0, 0.45);
+  color: #d8dcea;
+}
+.vg-voice-strip {
+  height: 2px;
+  margin: 1px 1px 0 1px;
+  background-gradient-direction: horizontal;
+  background-gradient-start: #3b5bd9;
+  background-gradient-end: #6b9bff;
+}
+.vg-voice-body { padding: 14px 18px 20px 18px; spacing: 10px; }
+.vg-voice-header { spacing: 8px; }
+.vg-voice-brand { font-size: 10px; font-weight: 600; color: #8a93b3; }
+.vg-voice-brand-accent { color: #6b9bff; }
+.vg-voice-verified { font-size: 11px; color: #7ee0a8; }
+.vg-voice-icon { font-family: "JetBrainsMono Nerd Font", "Symbols Nerd Font", sans-serif; }
+.vg-voice-dots { spacing: 5px; }
+.vg-voice-dot { width: 8px; height: 8px; border: 1px solid rgba(255, 255, 255, 0.25); }
+.vg-voice-dot-done { background-color: #6b9bff; border-color: #6b9bff; }
+.vg-voice-dot-now { border-color: #6b9bff; }
+.vg-voice-close {
+  width: 24px; height: 24px; padding: 0; color: #8a93b3; font-size: 14px;
+}
+.vg-voice-close:hover { background-color: rgba(255, 255, 255, 0.10); color: #d8dcea; }
+
+.vg-voice-hero { spacing: 6px; }
+.vg-voice-halo-big { margin: 4px 0 8px 0; }
+.vg-voice-title { font-size: 22px; font-weight: 300; text-align: center; color: #d8dcea; }
+.vg-voice-title-quote { font-size: 19px; }
+.vg-voice-sub { font-size: 13px; text-align: center; color: #8a93b3; }
+.vg-voice-retry { font-size: 13px; text-align: center; color: #f2c66d; }
+.vg-voice-buttons { spacing: 8px; padding-top: 10px; }
+
+.vg-voice-btn {
+  min-width: 72px; height: 32px; padding: 0 13px;
+  font-size: 12px; color: #d8dcea;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.vg-voice-btn:hover { background-color: rgba(59, 91, 217, 0.35); }
+.vg-voice-btn-icon { min-width: 36px; padding: 0 10px; }
+.vg-voice-btn-primary { color: #ffffff; background-color: #3b5bd9; border-color: #6b9bff; }
+.vg-voice-btn-primary:hover { background-color: #4c6ce6; }
+
+.vg-voice-answer { spacing: 12px; }
+.vg-voice-asked { spacing: 12px; }
+.vg-voice-asked-label { font-size: 9px; color: #8a93b3; }
+.vg-voice-heard { font-size: 13px; color: #d8dcea; }
+.vg-voice-text { font-size: 16px; color: #d8dcea; }
+.vg-voice-footer { spacing: 6px; padding-top: 2px; }
+.vg-voice-chip {
+  height: 24px; padding: 0 9px; spacing: 7px;
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+.vg-voice-chip-dot { width: 6px; height: 6px; border-radius: 3px; background-color: #6b9bff; }
+.vg-voice-chip-label { font-size: 11px; color: #8a93b3; }

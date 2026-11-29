@@ -28,6 +28,7 @@ use std::sync::LazyLock;
 
 pub const GUARD_PATHS: &[&str] = &[
     "/opt/veloguard", "/var/lib/veloguard", "/var/log/veloguard", "/etc/veloguard",
+    "/var/cache/veloguard",
     "/usr/share/veloguard", "/usr/local/bin/veloguard", "/usr/local/lib/veloguard",
     "/etc/polkit-1/rules.d/49-veloguard", "/etc/networkmanager/dispatcher.d/90-veloguard",
     "/etc/tmpfiles.d/veloguard", "/etc/systemd/system/veloguard",
@@ -39,8 +40,8 @@ pub const SECRET_REASON: &str = "reads credentials (keys, tokens, cookies or pas
 
 /// The patterns are Python's, compiled with Python's meaning where Rust's
 /// differs: `$` also matches before a final newline, and `\s` / `\S` count
-/// \x1c-\x1f as whitespace. (`\w`/`\b` are Unicode in both; they differ only
-/// on combining marks and odd numerals, which no shell command word contains.)
+/// \x1c-\x1f as whitespace. (`\w`/`\b` are Unicode in both but disagree on
+/// marks, joiners and a few numerals: norm() evens that out, py_word_compat.)
 fn rx(p: &str) -> Regex {
     let p = p.replace(r"\s", r"[\s\x1c-\x1f]").replace(r"\S", r"[^\s\x1c-\x1f]").replace('$', r"\n?$");
     Regex::new(&p).expect("cmdguard pattern")
@@ -57,6 +58,8 @@ static REDIRECT: LazyLock<Regex> = LazyLock::new(|| rx(r">>?\s*(\S+)"));
 static SPLIT: LazyLock<Regex> = LazyLock::new(|| rx(r"\|\||&&|[;|&]"));
 static QUOTES: LazyLock<Regex> = LazyLock::new(|| rx(r#"["'`\\]"#));
 static SETTINGS: LazyLock<Regex> = LazyLock::new(|| rx(r"/\.claude/settings(\.local)?\.json$|/\.claude\.json$"));
+static PY_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}_]$").expect("py word"));
+static RS_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\w$").expect("rs word"));
 
 const RULES: &[(&str, &str, &str)] = &[
     // --- deny: the guard itself ------------------------------------------
@@ -72,6 +75,10 @@ const RULES: &[(&str, &str, &str)] = &[
      "switches off the agent's own VeloGuard plugin"),
     ("deny", r"\bveloguard-agent\b.*\bset\b.*\bmock\b|\bguardd?\b.*\buse\b.*\bmock\b",
      "turns the guard's brain off"),
+    ("deny", r"\b(veloguard-update|veloguard\s+update|guardd\s+update)\b.*\s--(source|allow-unsigned|allow-downgrade)\b|\bsysdeploy\.py\b",
+     "replaces the guard with code that isn't its signed release"),
+    ("deny", r"\b(veloguard-update|veloguard\s+update|guardd\s+update)\b.*\srollback\b",
+     "rolls the guard back to an older version"),
     // --- warn: what malware and steered agents do ---------------------------
     ("warn", r"\b(curl|wget|fetch)\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b",
      "runs a script straight from the internet"),
@@ -133,7 +140,33 @@ pub fn norm(cmd: &str) -> String {
             o.push(c);
         }
     }
-    o.to_lowercase()
+    py_word_compat(o.to_lowercase())
+}
+
+/// Python's `\w` is str.isalnum() or '_' (letters and numbers); the regex
+/// crate's also takes in marks, connector punctuation and joiners, and leaves
+/// out a few numerals. Where the two disagree about a character it is swapped
+/// for one both see as Python does, so `\b` and `\w` keep Python's meaning —
+/// "İ" lower-cases to "i" + U+0307, and that mark must not glue "i" to the
+/// word after it. (Only the text the patterns read changes; nothing prints it.)
+fn py_word_compat(t: String) -> String {
+    if t.is_ascii() {
+        return t;
+    }
+    let mut buf = [0u8; 4];
+    t.chars()
+        .map(|c| {
+            if c.is_ascii() {
+                return c;
+            }
+            let s = c.encode_utf8(&mut buf);
+            match (PY_WORD.is_match(s), RS_WORD.is_match(s)) {
+                (true, false) => '\u{aa}',   // ª: a letter to both
+                (false, true) => '\u{e000}', // private use: a word to neither
+                _ => c,
+            }
+        })
+        .collect()
 }
 
 /// Python's os.path.expanduser: `~` and `~/…` → $HOME (else the passwd
@@ -221,7 +254,7 @@ fn guard_paths() -> Vec<String> {
 }
 
 pub fn reads_secret(text: &str) -> bool {
-    SECRET_RX.is_match(&text.to_lowercase())
+    SECRET_RX.is_match(&py_word_compat(text.to_lowercase()))
 }
 
 /// Classify one shell command line → (verdict, reason).
@@ -272,7 +305,7 @@ fn writes_guard(t: &str) -> Option<String> {
     let guard = guard_paths();
     let is_guard = |tok: &str| -> Option<String> {
         let tok = if tok.starts_with("of=") { &tok[3..] } else { tok };
-        guard.iter().find(|g| tok.starts_with(&g.to_lowercase())).cloned()
+        guard.iter().find(|g| tok.starts_with(&py_word_compat(g.to_lowercase()))).cloned()
     };
     for c in REDIRECT.captures_iter(t) {                          // > /var/log/veloguard/…
         if let Some(g) = is_guard(&c[1]) {
@@ -446,7 +479,9 @@ mod tests {
                     "sudo rm -rf /opt/veloguard", "echo x | sudo tee /etc/polkit-1/rules.d/49-veloguard-x.rules",
                     "> /var/log/veloguard/audit.log", "pkill -f guardd", "rm ~/.config/veloguard/state.json",
                     "claude plugin disable veloguard@veloguard", "sys''temctl st\"op\" veloguard-update.timer",
-                    "sudo install -m755 x /usr/local/bin/veloguard-agent", "veloguard-agent set mock"] {
+                    "sudo install -m755 x /usr/local/bin/veloguard-agent", "veloguard-agent set mock",
+                    "sudo veloguard-update apply --source /tmp/mine", "veloguard-update rollback",
+                    "python3 -m guardd update apply --allow-unsigned"] {
             assert_eq!(verdict(cmd), "deny", "{cmd}");
         }
     }
@@ -500,5 +535,8 @@ mod tests {
         assert_eq!(expanduser("~root/x"), "/root/x");
         assert_eq!(expanduser("~no-such-user-xyz/x"), "~no-such-user-xyz/x");
         assert_eq!(norm("  A\x1c\tB \\\nC \"d\"  "), "a b c d");
+        // a mark from lower-casing doesn't join words, as in Python
+        assert_eq!(verdict("İsysdeploy.py --stage /tmp/s"), "deny");
+        assert_eq!(verdict("x\u{301}systemctl stop veloguard-netwatch"), "deny");
     }
 }
