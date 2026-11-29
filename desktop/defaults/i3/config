@@ -37,6 +37,10 @@ for_window [window_role="pop-up"] floating enable
 for_window [window_type="dialog"] floating enable
 # the quick panel (Quickshell): floating, at the pointer (the bar's 󰒓)
 for_window [title="^VeloGuard quick panel$"] floating enable, border pixel 1, sticky enable, move position mouse
+# the "Hey Guard" pop-up: floating, borderless, on every workspace, and never
+# focused — you're talking, not typing (it moves itself to the bottom right)
+for_window [title="^VeloGuard voice$"] floating enable, border none, sticky enable
+no_focus [title="^VeloGuard voice$"]
 
 # ── VeloGuard ─────────────────────────────────────────────────────────────
 bindsym $mod+Shift+g exec --no-startup-id veloguard-guard-menu

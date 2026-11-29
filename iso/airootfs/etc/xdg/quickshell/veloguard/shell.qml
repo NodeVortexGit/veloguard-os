@@ -1,9 +1,10 @@
 // VeloGuardOS quick panel (Quickshell, `qs -c veloguard`) — the top bar's
 // quick settings, separate from notifications (those stay in swaync):
-// Wi-Fi, Bluetooth, VPN, airplane mode, night light, do-not-disturb, volume
-// and brightness, what's playing, every AI subscription's plan usage, and
-// screenshot / lock / agent / power. Frosted glass (Hyprland layer rule
-// "veloguard-quickpanel"), Frost colours.
+// Wi-Fi, Bluetooth, VPN, airplane mode, night light, do-not-disturb, Hey
+// Guard, Voice ID and the microphone, volume and brightness, what's playing,
+// every AI subscription's plan usage, and screenshot / lock / agent / power.
+// Frosted glass (Hyprland layer rule "veloguard-quickpanel"), Frost colours.
+// The same shell draws the "Hey Guard" voice pop-up (VoicePopup.qml).
 //
 // The same panel on every desktop that can host it: a layer over the screen
 // on Hyprland, niri and COSMIC, an X11 panel window on i3 and Xfce (GNOME
@@ -54,7 +55,11 @@ ShellRoot {
     property real volume: 0
     property bool sinkMuted: false
     property real brightness: -1
+    property bool micMuted: false
     property var plans: []
+
+    // "Hey Guard": the voice pop-up, bottom right (VoicePopup.qml)
+    VoicePopup { id: voice; shell: root }
 
     IpcHandler {
         target: "panel"
@@ -78,6 +83,7 @@ ShellRoot {
             "[ \"$(veloguard-session nightlight status)\" = true ] && echo night=1 || echo night=0;" +
             "echo dnd=$(veloguard-session dnd status);" +
             "echo vol=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null);" +
+            "echo mic=$(wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null);" +
             "echo bri=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')"]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -92,6 +98,7 @@ ShellRoot {
                     else if (k === "night") root.night = v === "1"
                     else if (k === "dnd") root.dnd = v === "true"
                     else if (k === "vol") { const m = v.match(/([0-9.]+)/); root.volume = m ? parseFloat(m[1]) : 0; root.sinkMuted = v.indexOf("MUTED") >= 0 }
+                    else if (k === "mic") root.micMuted = v.indexOf("MUTED") >= 0
                     else if (k === "bri") root.brightness = v === "" ? -1 : parseInt(v) / 100
                 }
             }
@@ -222,6 +229,16 @@ ShellRoot {
                              onClicked: root.sh("veloguard-session nightlight toggle") }
                     Toggle { icon: "󰂛"; label: "Do not disturb"; on: root.dnd
                              onClicked: root.sh("veloguard-session dnd toggle") }
+                    // voice: the wake phrase (right-click: ask now), Voice ID,
+                    // and the microphone itself — off is off for everything
+                    Toggle { icon: "󰗋"; label: voice.starting && !voice.online ? "Starting…" : "Hey Guard"
+                             on: voice.online || voice.starting
+                             onClicked: voice.online ? voice.turnOff() : voice.turnOn()
+                             onSecondary: { root.open = false; voice.ask() } }
+                    Toggle { icon: "󰈷"; label: voice.voiceid ? "Voice ID" : "Set up Voice ID"; on: voice.voiceid
+                             onClicked: { root.open = false; voice.setup() } }
+                    Toggle { icon: root.micMuted ? "󰍭" : "󰍬"; label: root.micMuted ? "Mic off" : "Mic on"; on: !root.micMuted
+                             onClicked: root.sh("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle") }
                 }
 
                 // ── sliders ─────────────────────────────────────────────

@@ -18,7 +18,8 @@ whichever brain you use.
   pop-up    every desktop's pop-up (Quickshell; GNOME: the VeloGuard extension)
             subscribes to $XDG_RUNTIME_DIR/veloguard/voice.sock: JSON lines out
             (state, level, heard, answer, enroll), commands in (listen, enroll,
-            cancel, close, status). `veloguard-voice stream` is that subscriber.
+            cancel, close, forget, status). `veloguard-voice stream` is that
+            subscriber.
 
 CPU: while waiting for the wake phrase only the keyword spotter runs (a few
 percent of one core); the VAD and Whisper run only after it fires.
@@ -50,7 +51,9 @@ WAKE_WORD = lambda: memory.get_pref("wake_word", "hey guard")
 CONTEXT = lambda: memory.get_pref("voice_context", "")  # e.g. "someone is sleeping"
 
 VOICE_SYSTEM = ("You are VeloGuard, the guard of this computer, answering out loud in a "
-                "small pop-up. Answer in one to three short sentences of plain text: no "
+                "small pop-up. A first line starting “Right now:” is what the guard sees on "
+                "this computer at this moment; use it when the question is about this "
+                "machine. Answer in one to three short sentences of plain text: no "
                 "markdown, no lists, no code blocks.")
 
 ENROLL_STEPS = 5                         # like Voice Match: a handful of samples
@@ -87,10 +90,15 @@ def should_speak(context: str, adapter) -> bool:
         return True            # fail open: better to answer than go silent on error
 
 
-def speak(text: str) -> None:
+def speak(text: str, started=None) -> None:
+    """Say it (Piper). started(proc) gets the player process as soon as it
+    runs — the pop-up's ✕ stops the voice mid-sentence through it."""
     engine = os.environ.get("VELOGUARD_TTS", "piper")
     if engine == "indextts2":
-        subprocess.run(["indextts2", "--text", text], check=False)
+        p = subprocess.Popen(["indextts2", "--text", text])
+        if started:
+            started(p)
+        p.wait()
         return
     voice = os.environ.get("VELOGUARD_PIPER_VOICE") or str(models_dir() / "piper" / "voice.onnx")
     player = shutil.which("paplay") or shutil.which("aplay")
@@ -104,7 +112,10 @@ def speak(text: str) -> None:
     with tempfile.NamedTemporaryFile(suffix=".wav") as w:
         with wave.open(w.name, "wb") as wf:
             PiperVoice.load(voice).synthesize_wav(text, wf)
-        subprocess.run([player, w.name], check=False)
+        p = subprocess.Popen([player, w.name])
+        if started:
+            started(p)
+        p.wait()
 
 
 # --- the pop-up's line: one socket, JSON lines both ways --------------------
@@ -140,7 +151,7 @@ class Bus:
             with self.lock:
                 self.clients.append(c)
                 for ev in self.snapshot.values():
-                    self._send(c, ev)
+                    self._send(c, {**ev, "replay": True})
             threading.Thread(target=self._read, args=(c,), daemon=True).start()
 
     def _read(self, c: socket.socket) -> None:
@@ -163,7 +174,7 @@ class Bus:
                         cmd = str(json.loads(cmd).get("cmd", ""))
                     except ValueError:
                         cmd = ""
-                if cmd in ("listen", "enroll", "cancel", "close", "status"):
+                if cmd in ("listen", "enroll", "cancel", "close", "forget", "status"):
                     self.commands.put(cmd)
         self._drop(c)
 
@@ -439,6 +450,53 @@ class VoiceID:
         self.print = None
 
 
+# --- what the guard sees, for the answer ------------------------------------
+
+def situation() -> str:
+    """A line of facts for the brain — so "is this network safe?" is answered
+    about this network, not networks in general. Best effort, a few ms."""
+    facts = []
+    try:
+        out = subprocess.run(["/opt/veloguard/bin/veloguard-netid", "--json"], capture_output=True,
+                             text=True, timeout=3).stdout
+        net = json.loads(out) if out.strip() else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        net = {}
+    if net.get("kind") in ("wifi", "wired"):
+        try:
+            with open("/var/lib/veloguard/trusted-ssids", encoding="utf-8") as fh:
+                trusted = net.get("key", "") in fh.read().split("\n")
+        except OSError:
+            trusted = False
+        sec = net.get("security") or "unknown"
+        what = (f"Wi-Fi “{net.get('label', '')}” (security: {sec})" if net["kind"] == "wifi"
+                else f"a wired network “{net.get('label', '')}”")
+        facts.append(f"on {what}, {'trusted by the owner' if trusted else 'not marked trusted'}")
+    elif net.get("kind") == "none":
+        facts.append("offline")
+    if shutil.which("veloguard-vpn"):
+        try:
+            up = subprocess.run(["veloguard-vpn", "active"], capture_output=True, timeout=3).returncode == 0
+            facts.append(f"VPN {'on' if up else 'off'}")
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return "; ".join(facts)
+
+
+def session_locked() -> bool:
+    """Is this person's graphical session locked? (logind's LockedHint — set by
+    the lock screens that report it; best effort.)"""
+    try:
+        sid = subprocess.run(["loginctl", "show-user", str(os.getuid()), "-p", "Display", "--value"],
+                             capture_output=True, text=True, timeout=2).stdout.strip()
+        if not sid:
+            return False
+        return subprocess.run(["loginctl", "show-session", sid, "-p", "LockedHint", "--value"],
+                              capture_output=True, text=True, timeout=2).stdout.strip() == "yes"
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 # --- the assistant ----------------------------------------------------------
 
 def brain_label(provider: str) -> str:
@@ -459,8 +517,8 @@ class Assistant:
         self.bus, self.e, self.vid, self.mic, self.answer = bus, engines, voiceid, mic, answer
         self.ring = collections.deque(maxlen=25)          # the last 2.5 s
         self.busy = threading.Event()
-        self.mode = "wake"
-        self.cancelled = False
+        self.turn = 0                   # bumped by every question and every ✕
+        self.player = None              # Piper's player while it speaks
 
     # the loop: one chunk at a time, nothing blocks it for long
     def run(self) -> None:
@@ -512,9 +570,18 @@ class Assistant:
             self.enroll_embs = []
             return self._start_enroll_step(1)
         if cmd in ("cancel", "close"):
-            if cap is not None:
-                self.bus.emit("state", state="idle", note="cancelled" if cmd == "cancel" else "")
+            # whatever was going on ends here: the capture, the answer still
+            # being written (dropped when it comes), the voice mid-sentence
+            self.turn += 1
+            p = self.player
+            if p is not None and p.poll() is None:
+                p.terminate()
+            self.bus.emit("state", state="idle", dismissed=True)
             return None
+        if cmd == "forget":                # the pop-up's / the CLI's "forget my voice"
+            self.vid.forget()
+            memory.log_decision("voice", "voice ID", "forgotten", "the owner deleted the voiceprint")
+            self._config()
         if cmd == "status":
             self._config()
         return cap
@@ -522,6 +589,9 @@ class Assistant:
     def _woken(self):
         import numpy as np
         if self.busy.is_set():
+            return None
+        if session_locked():               # nothing answers past the lock screen
+            self.bus.emit("ignored", reason="locked")
             return None
         audio = speech_part(np.concatenate(list(self.ring)[-20:]))
         ok, score = self.vid.accepts(self.e.embedding(audio))
@@ -532,11 +602,13 @@ class Assistant:
             return None                            # a friend's "hey guard": nothing shows
         # the question may already have started ("Hey Guard, what's …"): keep
         # the last second; the wake phrase is cut from the transcript
-        return self._start_listening(np_concat(list(self.ring)[-10:]))
+        return self._start_listening(np_concat(list(self.ring)[-10:]), verified=self.vid.enrolled)
 
-    def _start_listening(self, preroll):
+    def _start_listening(self, preroll, verified: bool = False):
+        self.turn += 1
         self.e.vad.reset()
-        self.bus.emit("state", state="listening", voiceid=self.vid.enrolled)
+        # verified: Voice ID matched this wake (the pop-up says so)
+        self.bus.emit("state", state="listening", voiceid=self.vid.enrolled, verified=verified)
         return {"kind": "question", "audio": [preroll] if len(preroll) else [], "t": 0.0,
                 "spoke": False, "quiet": 0.0}
 
@@ -575,7 +647,7 @@ class Assistant:
         if cap["kind"] == "enroll":
             return self._enroll_sample(cap, audio)
         self.busy.set()
-        threading.Thread(target=self._think, args=(audio,), daemon=True).start()
+        threading.Thread(target=self._think, args=(audio, self.turn), daemon=True).start()
         return None
 
     def _enroll_sample(self, cap: dict, audio):
@@ -595,40 +667,55 @@ class Assistant:
         self.bus.emit("state", state="idle")
         return None
 
-    def _think(self, audio) -> None:
+    def _think(self, audio, turn: int) -> None:
+        def emit(type_, **kw):            # nothing for a turn that was ✕-ed
+            if self.turn == turn:
+                self.bus.emit(type_, **kw)
+            return self.turn == turn
         try:
-            self.bus.emit("state", state="thinking")
+            emit("state", state="thinking")
             try:
                 text = self.e.transcribe(audio)
             except Exception as e:  # noqa: BLE001 — engines missing, model not fetched
-                self.bus.emit("state", state="error", note=f"Speech-to-text isn't ready: {e}")
+                emit("state", state="error", note=f"Speech-to-text isn't ready: {e}")
                 return
             text = strip_wake(text, WAKE_WORD())
             if not text:
-                self.bus.emit("state", state="idle", note="I didn't catch that.")
+                emit("state", state="idle", note="I didn't catch that.")
                 return
-            self.bus.emit("heard", text=text)
+            if not emit("heard", text=text):
+                return
             if not self.answer:
-                self.bus.emit("state", state="answer")
+                emit("state", state="answer")
                 return
             provider = state.active_provider(config_default="mock")
             if provider == "mock":
-                self.bus.emit("answer", text="I need a brain first — pick one in VeloGuard setup.",
-                              brain=brain_label(provider))
-                self.bus.emit("state", state="answer")
+                emit("answer", text="I need a brain first — pick one in VeloGuard setup.",
+                     brain=brain_label(provider))
+                emit("state", state="answer")
                 return
+            facts = situation()
+            question = f"Right now: {facts}.\n\n{text}" if facts else text
             try:
                 adapter = get_adapter(provider, **state.adapter_config(provider))
-                reply = adapter.complete(VOICE_SYSTEM, text, 300).strip()
+                reply = adapter.complete(VOICE_SYSTEM, question, 300).strip()
             except Exception as e:  # noqa: BLE001 — offline, signed out, …
-                self.bus.emit("state", state="error", note=f"{brain_label(provider)} couldn't answer: {e}")
+                emit("state", state="error", note=f"{brain_label(provider)} couldn't answer: {e}")
                 return
-            self.bus.emit("answer", text=reply, brain=brain_label(provider))
+            if not emit("answer", text=reply, brain=brain_label(provider)):
+                return
             aloud = should_speak(CONTEXT(), adapter)
-            self.bus.emit("state", state="speaking" if aloud else "answer")
-            if aloud:
-                speak(reply)
-                self.bus.emit("state", state="answer")
+            emit("state", state="speaking" if aloud else "answer")
+            if aloud and self.turn == turn:
+                def started(p):
+                    self.player = p
+                    if self.turn != turn:      # ✕ while Piper was still rendering
+                        p.terminate()
+                try:
+                    speak(reply, started)
+                finally:
+                    self.player = None
+                emit("state", state="answer")
             memory.log_decision("voice", text[:60], "answered", "spoke" if aloud else "silent")
         finally:
             self.busy.clear()
