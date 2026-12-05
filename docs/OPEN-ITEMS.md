@@ -153,14 +153,16 @@ chroot with binfmt is the fast path: scriptlets run emulated, `mksquashfs` and
 ## 6. Three tests fail when run as root in a container
 
 Same failures before and after every change on 2026-12-05; all three are the
-test environment (root, no logind), not the code under test — but the first
-hides a real edge:
+test environment (root, no logind), not the code under test:
 
 - `tests.test_guard.IncidentHandOff.test_the_watch_announces_when_it_runs`:
-  `ValueError: not enough values to unpack (expected 2, got 0)` in
-  `session_user()` parsing `loginctl list-sessions` output that has no
-  sessions — **real edge case**: `session_user()` should return None, not
-  raise, on a machine with nobody logged in.
+  `ValueError: not enough values to unpack (expected 2, got 0)`. The test
+  patches `subprocess.Popen` module-wide; as root, `incident.announce()` takes
+  its `session_user()` branch (`guardd/agent_plugins.py`), whose
+  `subprocess.run(["loginctl", …])` hits that mock (`communicate()` returns
+  nothing). As a normal user the branch isn't taken and it passes.
+  `session_user()` itself handles "nobody logged in" (returns None) — checked.
+  Fix the test: patch `incident.os.geteuid` to 1000, or `session_user`.
 - `tests.test_guard.AgentPlugins.test_no_bwrap_means_no_brain`: expects
   *"never run unsandboxed"*, gets *"Stub: nobody is signed in to a desktop
   session — an agent brain runs as that user, never as root"* — the session
