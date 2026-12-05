@@ -9,7 +9,7 @@ symptom, what's already ruled out, and the next step.
 Contents: [Release 0.1.1](#1-release-011--only-the-signature-is-left) ·
 [Hey Guard on i3 / Xfce](#2-hey-guard-card-on-i3-and-xfce--verified-2026-12-05) ·
 [Honeypot on the VM ISO](#3-honeypot-fails-on-the-nov-29-vm-iso--fixed-iso-is-stale) ·
-[Stale ISOs](#4-both-isos-are-stale) · [ARM port](#5-arm-aarch64-port) ·
+[ISOs](#4-isos--regular-rebuilt-and-boot-tested-2026-12-05-vm-flavour-stale) · [ARM port](#5-arm-aarch64-port) ·
 [Tests that fail as root](#6-three-tests-fail-when-run-as-root-in-a-container) ·
 [Smaller things](#7-smaller-things-worth-knowing) · [Testing notes](#8-how-things-were-tested-and-how-to-test-again)
 
@@ -86,7 +86,25 @@ directory's owner/group doesn't match the service's, systemd re-owns it
 users out of the incidents. The tmpfiles line (`ee46998`) already fixes the
 actual failure, so this is optional.
 
-## 4. Both ISOs are stale
+## 4. ISOs — regular rebuilt and boot-tested (2026-12-05), VM flavour stale
+
+**Regular ISO rebuilt** from `9cf93b6` (`veloguardos-2026.12.05-x86_64.iso`,
+2.8 GB; built in the scratch Arch chroot — not published anywhere: rebuild with
+`bash iso/build.sh` or CI) and boot-tested in QEMU: honeypot active with 0
+restarts and no NAMESPACE errors (§3 fixed for real), `/var/log/veloguard`
+made at boot, firewall active, `veloguard-agent-refresh.service` enabled and
+ran at login (empty agent list: none connected on a live disc), swaync 0
+restarts, no failed user units, **no Quickshell/Qt mismatch warning any
+more**, the Hey Guard card flush under Waybar. The only failed unit is the
+usual live-disc `systemd-loop@…sr0`. One thing seen: archiso's `releng`
+profile enables `systemd-time-wait-sync.service` (not our repo), and installed
+systems inherit it (`calamares-target-cleanup.sh` doesn't drop it) — where NTP
+is blocked, timers (clamav-freshclam-once, man-db, shadow,
+archlinux-keyring-wkd-sync) wait forever and `systemctl is-system-running`
+stays "starting". Services run; decide whether to keep it.
+
+The notes below are about the Nov 29 discs:
+
 
 `veloguardos-2026.11.29-x86_64.iso` and `veloguardos-vm-2026.11.29-x86_64.iso`
 predate `ee46998` and everything since (Hey Guard on the bar, 0.1.1). Seen on
