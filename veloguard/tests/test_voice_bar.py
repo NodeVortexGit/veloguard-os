@@ -121,6 +121,49 @@ class TheButtonIsOnEveryBar(unittest.TestCase):
         self.assertIn("this._voice.anchorTo(this._guard)", js)
         self.assertNotIn("m.x + m.width - natW - 12", js)        # no longer the top-right corner
 
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_gnome_chrome_on_every_shell_version(self):
+        # GNOME ≤ 48 makes the X11 input region from chrome (only the card
+        # takes clicks, not the room for its shadow); GNOME 51's layout
+        # manager has no such parameter and throws "Unrecognized parameter"
+        # — after it put the actor on the stage. The extension must load on
+        # both (metadata: 47–52): the helper itself, run against both.
+        js = GNOME.read_text()
+        fn = re.search(r"^function addCardChrome\(layout, holder, card\) \{\n.*?^\}\n", js, re.DOTALL | re.MULTILINE)
+        self.assertIsNotNone(fn)
+        self.assertIn("addCardChrome(Main.layoutManager, this._holder, this);", js)
+        harness = fn.group(0) + r"""
+        function layout(params) {
+            const l = {ui: [], tracked: []};
+            l.track = (a, p = {}) => {
+                for (const k in p)
+                    if (!params.includes(k)) throw new Error(`Unrecognized parameter "${k}"`);
+                if (l.tracked.some(t => t.a === a)) throw new Error('trying to re-track existing chrome actor');
+                l.tracked.push({a, ...p});
+            };
+            l.addTopChrome = (a, p) => { l.ui.push(a); a.parent = l; l.track(a, p); };
+            l.trackChrome = (a, p) => l.track(a, p);
+            l.remove_child = a => { l.ui = l.ui.filter(x => x !== a); a.parent = null; };
+            return l;
+        }
+        const out = {};
+        for (const [name, params] of [['48', ['trackFullscreen', 'affectsStruts', 'affectsInputRegion']],
+                                      ['51', ['trackFullscreen', 'affectsStruts']]]) {
+            const l = layout(params);
+            const holder = {name: 'holder', parent: null, get_parent() { return this.parent; }};
+            const card = {name: 'card'};
+            addCardChrome(l, holder, card);
+            out[name] = {ui: l.ui.map(a => a.name),
+                         tracked: l.tracked.map(t => [t.a.name, t.affectsInputRegion ?? null])};
+        }
+        console.log(JSON.stringify(out));
+        """
+        r = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertEqual(got["48"], {"ui": ["holder"], "tracked": [["holder", False], ["card", True]]})
+        self.assertEqual(got["51"], {"ui": ["holder"], "tracked": [["holder", None], ["card", None]]})
+
     def test_hyprland_doesnt_fade_the_card(self):
         lua = (DESKTOP / "defaults/hypr/windows.lua").read_text()
         self.assertIn('match = { namespace = "veloguard-voice" }, no_anim = true', lua)

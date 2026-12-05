@@ -417,11 +417,31 @@ function voiceRun(...args) {
     }
 }
 
-// A vertical St.BoxLayout: `orientation` on GNOME 48+, `vertical` before it
-// (GNOME 51 dropped `vertical`).
 // room around the card for its shadow (its holder clips at the top bar)
 const SHADOW = 28;
 
+// The card's chrome: its holder above all windows (the holder is only room
+// for the shadow), the card tracked in it. Up to GNOME 48 the chrome also
+// makes the X11 input region, where only the card may take clicks; newer
+// GNOMEs are Wayland only (a click goes to the reactive actor under it) and
+// their layout manager rejects that parameter — after putting the holder on
+// the stage. Then it's put there again, without it.
+function addCardChrome(layout, holder, card) {
+    try {
+        layout.addTopChrome(holder, {affectsInputRegion: false});
+    } catch (e) {
+        if (!String(e?.message).includes('affectsInputRegion'))
+            throw e;
+        holder.get_parent()?.remove_child(holder);
+        layout.addTopChrome(holder);
+        layout.trackChrome(card);
+        return;
+    }
+    layout.trackChrome(card, {affectsInputRegion: true});
+}
+
+// A vertical St.BoxLayout: `orientation` on GNOME 48+, `vertical` before it
+// (GNOME 51 dropped `vertical`).
 const VERTICAL = (() => {
     try {
         new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL}).destroy();
@@ -586,8 +606,7 @@ const VoicePopup = GObject.registerClass({
         this._tuck = 0;
         this._holder = new St.Widget({clip_to_allocation: true, visible: false});
         this._holder.add_child(this);
-        Main.layoutManager.addTopChrome(this._holder, {affectsInputRegion: false});
-        Main.layoutManager.trackChrome(this, {affectsInputRegion: true});
+        addCardChrome(Main.layoutManager, this._holder, this);
         this._monitorsId = Main.layoutManager.connect('monitors-changed', () => this._place());
         // it grows as it fills: the holder follows (after this allocation —
         // resizing the holder during it would ask for another one)
