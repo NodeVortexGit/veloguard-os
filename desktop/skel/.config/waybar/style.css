@@ -38,6 +38,9 @@ tooltip label { padding: 6px 8px; }
 #clock { font-weight: bold; padding: 0 12px; }
 
 #custom-veloguard { font-size: 15px; color: @accent2; padding: 0 10px 0 4px; }
+/* Hey Guard: the voice card hangs from the bar under it */
+#custom-voice { font-size: 14px; color: @foreground; padding: 0 9px; }
+#custom-voice:hover { color: @accent2; background: alpha(@accent, 0.25); }
 
 #custom-ai-usage, #custom-guard, #language, #network, #bluetooth, #pulseaudio,
 #backlight, #power-profiles-daemon, #battery, #tray, #custom-expand-icon, #custom-notifications, #custom-quickpanel {

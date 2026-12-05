@@ -235,12 +235,13 @@ Opt-in, per person, and entirely local on the CPU (`guardd/voice.py`, the
 | **wake** | sherpa-onnx's open-vocabulary keyword spotter (3.3 M params, int8): any phrase you pick in `veloguard setup`, no training. It runs only while someone is speaking (silero VAD), on two phase-shifted streams — about 3% of one core while it waits. |
 | **Voice ID** | Voice Match-style: say the phrase three times, then two short questions (the pop-up walks you through it: the quick panel's *Voice ID*, or `veloguard-voice setup`). A CAM++ speaker embedding checks every wake against your voiceprint, with a threshold calibrated on your own samples; anyone else's "hey guard" is ignored, silently. The voiceprint stays in `~/.local/share/veloguard` (0600); `veloguard-voice forget` deletes it. |
 | **answer** | Whisper (base.en, int8) writes the question down; your brain answers in one to three sentences, with a line of what the guard sees (network, trust, VPN) and your standing instructions; Piper says it when the moment allows. Nothing answers while the session is locked. |
-| **pop-up** | the same VeloGuard card everywhere: bottom right on Hyprland, niri, COSMIC, Xfce and i3 (Quickshell, `VoicePopup.qml`), top right on GNOME (the VeloGuard extension). The halo follows your voice, spins while it thinks, bounces while it speaks; ✕ stops it mid-sentence. |
+| **pop-up** | the same VeloGuard card everywhere, hanging from the bar like Cortana's from the taskbar: it slides out from under the bar's edge at the bar's start — under the guard's shield and the Hey Guard button (󰍬) next to it — and slides back in when it's done, never fading in or out of thin air. Hyprland, niri, COSMIC, Xfce and i3: Quickshell, `VoicePopup.qml` (a bar on the bottom or a side works too: `veloguard-bar anchor` finds it); GNOME: the VeloGuard extension, from the top bar. The halo follows your voice, spins while it thinks, bounces while it speaks; ✕ stops it mid-sentence. The bar button asks (no wake phrase needed), click it again to put the card away; right-click: Voice ID. |
 
 ```bash
 veloguard-voice on            # listen for the wake phrase (and at every login)
 veloguard-voice setup         # Voice ID, in the pop-up
 veloguard-voice listen        # ask without the wake phrase
+veloguard-voice toggle        # what the bar's Hey Guard button does: the card out, or back in
 veloguard-voice demo          # a stand-in daemon, to look at the pop-up
 veloguard-voice off
 ```

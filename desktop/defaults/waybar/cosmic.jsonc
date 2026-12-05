@@ -1,12 +1,13 @@
 // VeloGuardOS Waybar on COSMIC — the same bar as on VeloGuard Hyprland, in
 // place of COSMIC's top panel (COSMIC keeps its dock, with its notification
-// bell). Module settings come from your ~/.config/waybar/config.jsonc; only
-// the lists differ: workspaces through ext-workspace, the keyboard-layout
+// bell). Module settings come from your ~/.config/waybar/config.jsonc (and
+// modules.jsonc, for ones VeloGuard added after it was made); only the lists
+// differ: workspaces through ext-workspace, the keyboard-layout
 // button switches COSMIC's input source, and the bell lives in the dock
 // (COSMIC's own notification centre).
 {
-  "include": ["~/.config/waybar/config.jsonc"],
-  "modules-left": ["custom/veloguard", "ext/workspaces"],
+  "include": ["~/.config/waybar/config.jsonc", "/usr/share/veloguard/desktop/waybar/modules.jsonc"],
+  "modules-left": ["custom/veloguard", "custom/voice", "ext/workspaces"],
   "modules-center": ["clock"],
   "modules-right": [
     "custom/ai-usage",

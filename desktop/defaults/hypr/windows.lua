@@ -67,6 +67,9 @@ for _, ns in ipairs({ "waybar", "swaync-control-center", "swaync-notification-wi
                       "notifications", "logout_dialog" }) do
   hl.layer_rule({ name = "frost-" .. ns, match = { namespace = ns }, blur = true, ignore_alpha = 0.15 })
 end
+-- The "Hey Guard" card slides out of the bar and back in by itself: a layer
+-- fade on top would show it ghosting in and out of thin air.
+hl.layer_rule({ name = "voice-no-anim", match = { namespace = "veloguard-voice" }, no_anim = true })
 
 -- Screen capture, allowed for the tools that are meant to (enforce_permissions
 -- is on in looknfeel.lua: anything else asks).

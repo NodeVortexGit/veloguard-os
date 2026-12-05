@@ -1,11 +1,17 @@
 // VeloGuardOS — "Hey Guard", Cortana-style: the voice pop-up (Quickshell).
 //
-// Say the wake phrase and the card rises from the bottom-right corner: the
-// guard's halo listens (it follows your voice), thinks, then answers in a
-// sentence or three — and says it, when the moment allows. The same card on
-// every desktop that runs this shell: a layer on Hyprland, niri and COSMIC, an
-// X11 panel on Xfce, a floating window on i3. (GNOME: the VeloGuard extension
-// draws the same card, from the top right.)
+// The card belongs to the bar, the way Cortana's belonged to the taskbar: say
+// the wake phrase (or click the bar's Hey Guard button, next to the guard's
+// shield) and it slides out from under the bar's edge — flush with it, at the
+// bar's start, under those two buttons — and when it's done it slides back in.
+// It never appears out of thin air and never fades into it: the window's edge
+// is the bar's edge, so whatever of the card is still "in the bar" isn't
+// drawn. A bar on the bottom (or a side) works the same way; `veloguard-bar
+// anchor` says where the bar is. The halo listens (it follows your voice),
+// thinks, then answers in a sentence or three — and says it, when the moment
+// allows. The same card on every desktop that runs this shell: a layer on
+// Hyprland, niri and COSMIC, an X11 panel on Xfce, a floating window on i3.
+// (GNOME: the VeloGuard extension draws the same card, from its top bar.)
 //
 // It also walks you through Voice ID, Voice Match-style: say the phrase three
 // times, then two short questions — after that only your voice wakes it (the
@@ -15,6 +21,7 @@
 // while voice is off); the buttons answer with `veloguard-voice send …`.
 //
 //   qs -c veloguard ipc call voice ask      # listen now, no wake phrase
+//   qs -c veloguard ipc call voice toggle   # the bar button: out, or back in
 //   qs -c veloguard ipc call voice setup    # Voice ID
 import QtQuick
 import QtQuick.Layouts
@@ -49,6 +56,11 @@ Scope {
     property string view: "hidden"
     readonly property bool shown: view !== "hidden"
     readonly property bool live: view === "listening" || view === "thinking" || view === "enroll"
+    // the view the card shows: put away, the view is "hidden" at once, but the
+    // card keeps its last face while it slides into the bar — it goes in as it
+    // was, not emptied (and shrinking) on the way
+    property string face: "hidden"
+    onViewChanged: if (view !== "hidden") face = view
     property real level: 0
     property bool verified: false
     property bool speaking: false
@@ -74,9 +86,36 @@ Scope {
     IpcHandler {
         target: "voice"
         function ask(): void { v.ask() }
+        function toggle(): void { v.toggle() }
         function setup(): void { v.setup() }
         function close(): void { v.dismiss() }
     }
+
+    // ── where the bar is: the card hangs from it ────────────────────────
+    // edge: the screen edge the bar is on. offset: where the card's window
+    // starts, from that edge — past the bar on X11 and i3; on Wayland the
+    // compositor already puts it past the bar's exclusive zone, so 0 (less a
+    // floating bar's inner margin, plus the bar when it reserves no space).
+    // start: how far along that edge the bar starts (a floating bar's margin).
+    property string edge: "top"
+    property int offset: 0
+    property int start: 0
+    readonly property bool vertical: edge === "left" || edge === "right"
+    Process {
+        id: probe
+        command: ["veloguard-bar", "anchor"]
+        running: true
+        stdout: SplitParser { onRead: data => v.anchorTo(data) }
+    }
+    function anchorTo(line) {
+        let a
+        try { a = JSON.parse(line) } catch (e) { return }
+        if (["top", "bottom", "left", "right"].indexOf(a.edge) < 0) return
+        edge = a.edge; offset = a.offset | 0; start = a.start | 0
+    }
+    // looked up again each time the card is back in the bar (a bar moved, a
+    // monitor came or went): never while it's out, so it can't jump
+    function reprobe() { if (!probe.running) probe.running = true }
 
     // ── the line to the daemon ──────────────────────────────────────────
     Process {
@@ -99,6 +138,13 @@ Scope {
         if (send("listen")) return
         pending = "ask"; view = online ? "hidden" : "off"
     }
+    // the card's ✕, and the bar button while the card is out
+    function putAway() {
+        if (view === "enroll") { send("cancel"); hide() }
+        else if (live || view === "answer") dismiss()
+        else { pending = ""; hide() }
+    }
+    function toggle() { if (shown) putAway(); else ask() }
     function setup() {
         if (online) { view = voiceid ? "voiceid" : "intro"; return }
         pending = "setup"; view = "off"
@@ -210,18 +256,31 @@ Scope {
     }
 
     // ── the card's window, in the form each desktop takes it ────────────
-    // A tall see-through window in the corner; only the card itself takes
-    // clicks (mask) and gets blurred, and it grows upwards as it fills.
+    // A see-through window whose edge is the bar's edge: the card slides out
+    // of it across that edge, and only the card takes clicks (mask) and gets
+    // blurred. It grows away from the bar as it fills.
     readonly property int winW: 412
     readonly property int winH: 600
     LazyLoader {
         active: v.shell.wayland
         PanelWindow {
             visible: wlCard.present
-            anchors { bottom: true; right: true }
-            margins.right: 2
+            anchors {
+                top: v.edge !== "bottom"
+                bottom: v.edge === "bottom"
+                left: v.edge !== "right"
+                right: v.edge === "right"
+            }
+            // Normal: placed past the other layers' exclusive zones — the
+            // bar's — so its edge is the bar's edge
             exclusionMode: ExclusionMode.Normal
             exclusiveZone: 0
+            margins {
+                top: v.edge === "top" ? v.offset : v.vertical ? v.start : 0
+                bottom: v.edge === "bottom" ? v.offset : 0
+                left: v.edge === "left" ? v.offset : v.vertical ? 0 : v.start
+                right: v.edge === "right" ? v.offset : 0
+            }
             implicitWidth: v.winW
             implicitHeight: v.winH
             color: "transparent"
@@ -234,13 +293,25 @@ Scope {
         }
     }
     LazyLoader {
+        // X11 panels (Xfce's) reserve their space with struts, which this
+        // window doesn't see: it goes past the bar by its measured thickness
         active: !v.shell.wayland && !v.shell.onI3
         PanelWindow {
             visible: xCard.present
-            anchors { bottom: true; right: true }
-            margins.right: 2
+            anchors {
+                top: v.edge !== "bottom"
+                bottom: v.edge === "bottom"
+                left: v.edge !== "right"
+                right: v.edge === "right"
+            }
             exclusionMode: ExclusionMode.Normal
             exclusiveZone: 0
+            margins {
+                top: v.edge === "top" ? v.offset : v.vertical ? v.start : 0
+                bottom: v.edge === "bottom" ? v.offset : 0
+                left: v.edge === "left" ? v.offset : v.vertical ? 0 : v.start
+                right: v.edge === "right" ? v.offset : 0
+            }
             implicitWidth: v.winW
             implicitHeight: v.winH
             color: "transparent"
@@ -250,8 +321,8 @@ Scope {
     }
     LazyLoader {
         // i3 makes every X11 panel a full-width bar: a floating window
-        // instead (i3's rules: floating, no border, never focused), moved to
-        // the corner of the focused output each time it shows
+        // instead (i3's rules: floating, no border, never focused), moved
+        // against the bar on the focused output each time it shows
         active: !v.shell.wayland && v.shell.onI3
         FloatingWindow {
             id: i3win
@@ -266,6 +337,15 @@ Scope {
             // Quickshell's i3 connection starts on first use: start it now,
             // so the outputs are known by the time the card first shows
             readonly property var output: I3.focusedMonitor
+            // where it goes on output m: against the bar (polybar is a dock:
+            // `veloguard-bar anchor` measured what it takes from the output)
+            function spot(m) {
+                const x = v.edge === "left" ? m.x + v.offset
+                        : v.edge === "right" ? m.x + m.width - v.offset - v.winW : m.x + v.start
+                const y = v.edge === "top" ? m.y + v.offset
+                        : v.edge === "bottom" ? m.y + m.height - v.offset - v.winH : m.y + v.start
+                return 'move absolute position ' + Math.round(x) + ' px ' + Math.round(y) + ' px'
+            }
             // The i3 config's rules float it and keep focus off it — but a
             // config from before the pop-up existed (it's the person's own
             // file; upgrades never touch it) has none. So: remember who has
@@ -278,9 +358,7 @@ Scope {
                 onTriggered: {
                     const w = '[title="^VeloGuard voice$"] '
                     const m = I3.focusedMonitor
-                    I3.dispatch(w + 'floating enable, border none, sticky enable'
-                                + (m ? ', move absolute position ' + (m.x + m.width - v.winW - 2) + ' px '
-                                       + (m.y + m.height - v.winH) + ' px' : ''))
+                    I3.dispatch(w + 'floating enable, border none, sticky enable' + (m ? ', ' + i3win.spot(m) : ''))
                     I3.dispatch('[con_mark="^_vg_typing$"] focus')
                     if (++tries < 2) restart()
                     else I3.dispatch('[con_mark="^_vg_typing$"] unmark _vg_typing')
@@ -303,15 +381,14 @@ Scope {
         signal aboutToMap()
         readonly property Item hit: hitBox
         readonly property Item glass: body
-        property bool present: false         // the window is up: shown, or still leaving
-        property real fade: 0
-        property real slide: 26
+        property bool present: false         // the window is up: shown, or still going back in
+        property real out: 0                 // 0: all of it in the bar … 1: all the way out
         readonly property bool want: v.shown
-        readonly property bool hero: v.view !== "answer"
-        readonly property bool enrolling: v.view === "intro" || v.view === "voiceid" || v.view === "enroll"
-                                         || v.view === "enrollfail" || v.view === "enrolled"
+        readonly property bool hero: v.face !== "answer"
+        readonly property bool enrolling: v.face === "intro" || v.face === "voiceid" || v.face === "enroll"
+                                         || v.face === "enrollfail" || v.face === "enrolled"
         readonly property string haloMode: {
-            switch (v.view) {
+            switch (v.face) {
             case "listening": return "listening"
             case "thinking": case "starting": return "thinking"
             case "enroll": return v.flash ? "flash" : "listening"
@@ -322,7 +399,7 @@ Scope {
             return "still"
         }
         readonly property string title: {
-            switch (v.view) {
+            switch (v.face) {
             case "listening": return "Listening…"
             case "thinking": return v.heard !== "" ? "“" + v.heard + "”" : "Thinking…"
             case "note": return v.note
@@ -338,7 +415,7 @@ Scope {
             return ""
         }
         readonly property string sub: {
-            switch (v.view) {
+            switch (v.face) {
             case "listening": return "Try “" + v.hints[v.asked % v.hints.length] + "”"
             case "thinking": return v.heard !== "" ? "Asking " + (v.brain || "the agent") + "…" : "One moment"
             case "note": return v.noteSub
@@ -353,45 +430,43 @@ Scope {
             }
             return ""
         }
-        readonly property bool buttons: ["note", "error", "off", "intro", "voiceid", "enroll", "enrollfail", "enrolled"].indexOf(v.view) >= 0
-                                        && !(v.view === "note" && !v.noteAsk)
+        readonly property bool buttons: ["note", "error", "off", "intro", "voiceid", "enroll", "enrollfail", "enrolled"].indexOf(v.face) >= 0
+                                        && !(v.face === "note" && !v.noteAsk)
 
         onWantChanged: show(want)
         Component.onCompleted: if (want) show(true)
         function show(on) {
             if (on) {
                 leave.stop()
-                if (!present) { fade = 0; slide = 26 }
+                if (!present) out = 0
                 enter.restart()
             } else {
                 enter.stop()
                 if (present) leave.restart()
             }
         }
+        // Out of the bar, fast then settling (Windows' flyout curve); back in,
+        // gathering speed — solid all the way: no fade either way
         SequentialAnimation {
             id: enter
             ScriptAction { script: if (!c.present) c.aboutToMap() }
             PauseAnimation { duration: c.present ? 0 : c.mapDelay }
             ScriptAction { script: c.present = true }
             PauseAnimation { duration: c.enterDelay }
-            ParallelAnimation {
-                NumberAnimation { target: c; property: "fade"; to: 1; duration: 230; easing.type: Easing.OutCubic }
-                NumberAnimation { target: c; property: "slide"; to: 0; duration: 280; easing.type: Easing.OutCubic }
-            }
+            NumberAnimation { target: c; property: "out"; to: 1; duration: 340; easing.type: Easing.OutQuint }
         }
         SequentialAnimation {
             id: leave
-            ParallelAnimation {
-                NumberAnimation { target: c; property: "fade"; to: 0; duration: 170; easing.type: Easing.InCubic }
-                NumberAnimation { target: c; property: "slide"; to: 18; duration: 170; easing.type: Easing.InCubic }
-            }
-            ScriptAction { script: { c.present = false; v.hovered = false } }
+            NumberAnimation { target: c; property: "out"; to: 0; duration: 210; easing.type: Easing.InCubic }
+            ScriptAction { script: { c.present = false; v.hovered = false; v.reprobe() } }
         }
 
         // what takes clicks: the card and its shadow
         Item { id: hitBox; x: body.x - 14; y: body.y - 10; width: body.width + 28; height: body.height + 28 }
 
-        // a soft shadow (cheap: three translucent layers, no shader)
+        // a soft shadow (cheap: three translucent layers, no shader). Against
+        // the bar it's cut off with the card; it comes out with the card, so
+        // none of it shows below the bar while the card is still in it
         Repeater {
             model: [{ g: 2, a: 0.13 }, { g: 6, a: 0.07 }, { g: 12, a: 0.035 }]
             delegate: Rectangle {
@@ -399,17 +474,22 @@ Scope {
                 x: body.x - modelData.g; y: body.y - modelData.g + 4
                 width: body.width + 2 * modelData.g; height: body.height + 2 * modelData.g
                 color: Qt.rgba(0, 0, 0, modelData.a)
-                opacity: c.fade
+                opacity: c.out
             }
         }
 
         Rectangle {
             id: body
+            // how much of it is still in the bar: 1 → 0 as it comes out
+            readonly property real tucked: 1 - c.out
             width: 384
             height: content.implicitHeight + 40
-            x: parent.width - width - 14
-            y: parent.height - height - 16 + c.slide
-            opacity: c.fade
+            // flush with the bar's edge and the start of the bar; the part
+            // still "in the bar" is past the window's edge, so it isn't drawn
+            x: v.edge === "left" ? -tucked * width
+             : v.edge === "right" ? parent.width - width + tucked * width : 0
+            y: v.edge === "top" ? -tucked * height
+             : v.edge === "bottom" ? parent.height - height + tucked * height : 0
             clip: true
             gradient: Gradient {
                 GradientStop { position: 0; color: Qt.rgba(17 / 255, 20 / 255, 38 / 255, 0.93) }
@@ -423,7 +503,7 @@ Scope {
             HoverHandler {
                 id: hov
                 property point origin: Qt.point(-1, -1)
-                // (window coordinates: the card slides in under a parked pointer)
+                // (window coordinates: the card slides out under a parked pointer)
                 onHoveredChanged: {
                     origin = hovered ? point.scenePosition : Qt.point(-1, -1)
                     if (!hovered) v.hovered = false
@@ -435,29 +515,39 @@ Scope {
                 }
             }
 
-            // the accent edge; a sheen runs along it while VeloGuard listens or thinks
+            // the seam with the bar: the accent edge on the side it hangs
+            // from (it carries on the bar's own accent line); a sheen runs
+            // along it while VeloGuard listens or thinks
             Rectangle {
                 id: strip
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 1 }
-                height: 2
+                readonly property bool across: !v.vertical        // along a top or bottom edge
+                x: v.edge === "right" ? parent.width - width - 1 : 1
+                y: v.edge === "bottom" ? parent.height - height - 1 : 1
+                width: across ? parent.width - 2 : 2
+                height: across ? 2 : parent.height - 2
                 gradient: Gradient {
-                    orientation: Gradient.Horizontal
+                    orientation: strip.across ? Gradient.Horizontal : Gradient.Vertical
                     GradientStop { position: 0; color: v.accent }
                     GradientStop { position: 1; color: v.accent2 }
                 }
                 Rectangle {
                     id: sheen
-                    width: 96; height: parent.height; x: -width
-                    visible: v.live || v.view === "starting"
+                    property real t: 0
+                    readonly property real run: strip.across ? strip.width : strip.height
+                    width: strip.across ? 96 : strip.width
+                    height: strip.across ? strip.height : 96
+                    x: strip.across ? -96 + t * (run + 96) : 0
+                    y: strip.across ? 0 : -96 + t * (run + 96)
+                    visible: ["listening", "thinking", "enroll", "starting"].indexOf(v.face) >= 0
                     gradient: Gradient {
-                        orientation: Gradient.Horizontal
+                        orientation: strip.across ? Gradient.Horizontal : Gradient.Vertical
                         GradientStop { position: 0; color: "transparent" }
                         GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.85) }
                         GradientStop { position: 1; color: "transparent" }
                     }
-                    NumberAnimation on x {
+                    NumberAnimation on t {
                         running: sheen.visible && c.present
-                        from: -96; to: 384; duration: 1500; loops: Animation.Infinite
+                        from: 0; to: 1; duration: 1500; loops: Animation.Infinite
                         easing.type: Easing.InOutQuad
                     }
                 }
@@ -477,13 +567,13 @@ Scope {
                     Item { Layout.fillWidth: true }
                     Row {
                         // Voice ID knew it was you
-                        visible: v.verified && (v.view === "listening" || v.view === "thinking" || v.view === "answer")
+                        visible: v.verified && (v.face === "listening" || v.face === "thinking" || v.face === "answer")
                         spacing: 5
                         Text { text: "󰈷"; color: v.good; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
                         Text { text: "Voice ID"; color: v.good; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
                     }
                     Row {
-                        visible: v.view === "enroll" || v.view === "enrolled"
+                        visible: v.face === "enroll" || v.face === "enrolled"
                         spacing: 5
                         Repeater {
                             model: v.steps
@@ -491,7 +581,7 @@ Scope {
                                 id: dot
                                 required property int index
                                 readonly property bool done: index < v.stepsDone
-                                readonly property bool now: v.view === "enroll" && index === v.step - 1
+                                readonly property bool now: v.face === "enroll" && index === v.step - 1
                                 width: 8; height: 8
                                 color: done ? v.accent2 : "transparent"
                                 border.width: 1
@@ -506,14 +596,7 @@ Scope {
                             }
                         }
                     }
-                    IconBtn {
-                        glyph: "󰅖"
-                        onClicked: {
-                            if (v.view === "enroll") { v.send("cancel"); v.hide() }
-                            else if (v.live || v.view === "answer") v.dismiss()
-                            else { v.pending = ""; v.hide() }
-                        }
-                    }
+                    IconBtn { glyph: "󰅖"; onClicked: v.putAway() }
                 }
 
                 // ── listening, thinking, Voice ID, notes ────────────────
@@ -531,7 +614,7 @@ Scope {
                         Layout.fillWidth: true
                         text: c.title
                         color: v.fg
-                        font.pixelSize: v.view === "thinking" && v.heard !== "" ? 19 : 22
+                        font.pixelSize: v.face === "thinking" && v.heard !== "" ? 19 : 22
                         font.weight: Font.Light
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
@@ -550,7 +633,7 @@ Scope {
                     }
                     Text {
                         Layout.fillWidth: true
-                        visible: v.view === "enroll" && v.retry !== ""
+                        visible: v.face === "enroll" && v.retry !== ""
                         text: v.retry
                         color: v.warn
                         font.pixelSize: 13
@@ -562,18 +645,18 @@ Scope {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.topMargin: 10
                         spacing: 8
-                        Btn { visible: v.view === "note" && v.noteAsk; label: "󰍬  Ask again"; primary: true; onClicked: v.ask() }
-                        Btn { visible: v.view === "error"; label: "Close"; onClicked: v.hide() }
-                        Btn { visible: v.view === "error"; label: "Try again"; primary: true; onClicked: v.ask() }
-                        Btn { visible: v.view === "off" || v.view === "intro"; label: "Not now"; onClicked: { v.pending = ""; v.hide() } }
-                        Btn { visible: v.view === "off"; label: "Turn on"; primary: true; onClicked: v.turnOn() }
-                        Btn { visible: v.view === "intro"; label: "Start"; primary: true; onClicked: v.startEnroll() }
-                        Btn { visible: v.view === "voiceid"; label: "Forget my voice"; onClicked: v.forget() }
-                        Btn { visible: v.view === "voiceid"; label: "Set up again"; primary: true; onClicked: v.startEnroll() }
-                        Btn { visible: v.view === "enroll"; label: "Cancel"; onClicked: { v.send("cancel"); v.hide() } }
-                        Btn { visible: v.view === "enrollfail"; label: "Close"; onClicked: v.hide() }
-                        Btn { visible: v.view === "enrollfail"; label: "Try again"; primary: true; onClicked: v.startEnroll() }
-                        Btn { visible: v.view === "enrolled"; label: "Done"; primary: true; onClicked: v.hide() }
+                        Btn { visible: v.face === "note" && v.noteAsk; label: "󰍬  Ask again"; primary: true; onClicked: v.ask() }
+                        Btn { visible: v.face === "error"; label: "Close"; onClicked: v.hide() }
+                        Btn { visible: v.face === "error"; label: "Try again"; primary: true; onClicked: v.ask() }
+                        Btn { visible: v.face === "off" || v.face === "intro"; label: "Not now"; onClicked: { v.pending = ""; v.hide() } }
+                        Btn { visible: v.face === "off"; label: "Turn on"; primary: true; onClicked: v.turnOn() }
+                        Btn { visible: v.face === "intro"; label: "Start"; primary: true; onClicked: v.startEnroll() }
+                        Btn { visible: v.face === "voiceid"; label: "Forget my voice"; onClicked: v.forget() }
+                        Btn { visible: v.face === "voiceid"; label: "Set up again"; primary: true; onClicked: v.startEnroll() }
+                        Btn { visible: v.face === "enroll"; label: "Cancel"; onClicked: { v.send("cancel"); v.hide() } }
+                        Btn { visible: v.face === "enrollfail"; label: "Close"; onClicked: v.hide() }
+                        Btn { visible: v.face === "enrollfail"; label: "Try again"; primary: true; onClicked: v.startEnroll() }
+                        Btn { visible: v.face === "enrolled"; label: "Done"; primary: true; onClicked: v.hide() }
                     }
                 }
 

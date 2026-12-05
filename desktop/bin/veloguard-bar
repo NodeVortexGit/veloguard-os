@@ -12,8 +12,10 @@ colours as the Waybar modules, so every desktop shows the same buttons.
   power-profile  power-profiles-daemon's profile
   backlight      screen brightness
   notifications  the bell: dunst's count / do not disturb (i3)
-  veloguard | quickpanel | power   the plain buttons (genmon only)
+  veloguard | voice | quickpanel | power   the plain buttons (genmon only)
   panel-state    everything at once as JSON (Clean Config's quick panel)
+  anchor         where the bar is, for the "Hey Guard" card that hangs from
+                 it: {"edge": "top", "offset": 0, "start": 0} (VoicePopup.qml)
 
 --genmon output carries its own click command; polybar's clicks are in the
 polybar config. Everything shown is escaped for the bar's markup: the guard's
@@ -161,6 +163,9 @@ def m_notifications():
 
 STATIC = {
     "veloguard": ("󰒃", "accent2", "VeloGuard — the guard menu", "veloguard-guard-menu"),
+    # no tooltip: the card comes out right under this button, and a tooltip
+    # (the pointer is still on it after the click) would sit on the card
+    "voice": ("󰍬", None, "", "veloguard-voice toggle"),
     "quickpanel": ("󰒓", None, "Quick panel", "veloguard-quickpanel"),
     "power": ("󰐥", None, "Power menu", "veloguard-powermenu"),
 }
@@ -202,6 +207,200 @@ def panel_state() -> int:
     return 0
 
 
+# ── where the bar is: the "Hey Guard" card hangs from it ──────────────────────
+EDGES = ("top", "bottom", "left", "right")       # the order a tie goes: VeloGuard's bars are on top
+INNER = {"top": "bottom", "bottom": "top", "left": "right", "right": "left"}
+
+
+def jsonc(text: str):
+    """Waybar's config: JSON with // and /* */ comments (and trailing commas)."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+        else:
+            out.append(ch)
+            i += 1
+    return json.loads(re.sub(r",(\s*[}\]])", r"\1", "".join(out)))
+
+
+def waybar_config() -> str | None:
+    """The config the running Waybar was started with (-c), else the one Waybar
+    picks by itself."""
+    uid = os.getuid()
+    for pid in sorted((p for p in os.listdir("/proc") if p.isdigit()), key=int):
+        try:
+            if os.stat(f"/proc/{pid}").st_uid != uid:
+                continue
+            with open(f"/proc/{pid}/comm", encoding="utf-8") as f:
+                if f.read().strip() != "waybar":
+                    continue
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                argv = [a.decode("utf-8", "replace") for a in f.read().split(b"\0") if a]
+            cwd = os.readlink(f"/proc/{pid}/cwd")
+        except OSError:
+            continue
+        for k, a in enumerate(argv[1:], 1):
+            path = argv[k + 1] if a in ("-c", "--config") and k + 1 < len(argv) \
+                else a.split("=", 1)[1] if a.startswith("--config=") else None
+            if path:
+                return os.path.join(cwd, os.path.expanduser(path))
+        break                                   # started without -c: Waybar's own pick
+    for d in (os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+              os.path.expanduser("~/.config"), "/etc/xdg"):
+        for name in ("config", "config.jsonc"):
+            if os.path.isfile(os.path.join(d, "waybar", name)):
+                return os.path.join(d, "waybar", name)
+    return None
+
+
+def waybar_settings(path: str, depth: int = 0) -> dict:
+    """The bar's settings as Waybar merges them: the file's own keys, then its
+    includes' (in order) for whatever it leaves out."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            conf = jsonc(f.read())
+    except (OSError, ValueError):
+        return {}
+    if isinstance(conf, list):                  # several bars: the first
+        conf = next((b for b in conf if isinstance(b, dict)), {})
+    if not isinstance(conf, dict):
+        return {}
+    merged = dict(conf)
+    inc = conf.get("include", [])
+    for p in [inc] if isinstance(inc, str) else inc if isinstance(inc, list) else []:
+        if depth < 8 and isinstance(p, str):
+            q = os.path.expandvars(os.path.expanduser(p))
+            for k, val in waybar_settings(os.path.join(os.path.dirname(path), q), depth + 1).items():
+                merged.setdefault(k, val)
+    return merged
+
+
+def margins(conf: dict) -> dict:
+    """Waybar's "margin" ("T R B L", CSS-style; or one number) and margin-*."""
+    m = dict.fromkeys(("top", "right", "bottom", "left"), 0)
+    raw = conf.get("margin")
+    v = [raw] if isinstance(raw, int) else [int(n) for n in re.findall(r"-?\d+", raw)] if isinstance(raw, str) else []
+    v = {1: v * 4, 2: v * 2, 3: v + v[1:2], 4: v}.get(len(v), [])
+    m.update(zip(("top", "right", "bottom", "left"), v))
+    for side in m:
+        if isinstance(conf.get(f"margin-{side}"), int):
+            m[side] = conf[f"margin-{side}"]
+    return m
+
+
+def anchor_waybar():
+    """Wayland: the compositor already puts the card past the bar's exclusive
+    zone — less a floating bar's inner margin; plus the bar itself when it
+    reserves no space."""
+    path = waybar_config()
+    conf = waybar_settings(path) if path else {}
+    edge = conf.get("position") if conf.get("position") in EDGES else "top"
+    m = margins(conf)
+    if conf.get("exclusive", True) is False:
+        size = conf.get("width" if edge in ("left", "right") else "height")
+        offset = m[edge] + (size if isinstance(size, int) and size > 0 else 30)
+    else:
+        offset = -m[INNER[edge]]
+    return edge, offset, m["top"] if edge in ("left", "right") else m["left"]
+
+
+def inset(screen: dict, area: dict):
+    """The edge of `screen` something is docked against (the bar), and how
+    thick it is: what `area` (the screen less the docks) leaves out."""
+    gap = {"top": area["y"] - screen["y"],
+           "bottom": screen["y"] + screen["height"] - area["y"] - area["height"],
+           "left": area["x"] - screen["x"],
+           "right": screen["x"] + screen["width"] - area["x"] - area["width"]}
+    return next(((e, gap[e], 0) for e in EDGES if gap[e] > 0), None)
+
+
+def anchor_i3():
+    """i3: polybar is a dock — the focused workspace's rect is its output's
+    less the bar."""
+    try:
+        wss = json.loads(run("i3-msg", "-t", "get_workspaces", timeout=3) or "[]")
+        outs = json.loads(run("i3-msg", "-t", "get_outputs", timeout=3) or "[]")
+        ws = next(w for w in wss if w.get("focused"))
+        out = next(o for o in outs if o.get("name") == ws.get("output"))
+        return inset(out["rect"], ws["rect"])
+    except (ValueError, StopIteration, KeyError, TypeError, AttributeError):
+        return None
+
+
+def anchor_x11():
+    """Any other X11 desktop (Xfce): the root window's _NET_WORKAREA — the
+    screen less the panels' struts — through libX11 itself (no xprop needed)."""
+    import ctypes
+    import ctypes.util
+    try:
+        x = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
+    except OSError:
+        return None
+    vp, ul = ctypes.c_void_p, ctypes.c_ulong
+    x.XOpenDisplay.restype, x.XOpenDisplay.argtypes = vp, [ctypes.c_char_p]
+    x.XDefaultRootWindow.restype, x.XDefaultRootWindow.argtypes = ul, [vp]
+    x.XDefaultScreen.argtypes = [vp]
+    x.XDisplayWidth.argtypes = x.XDisplayHeight.argtypes = [vp, ctypes.c_int]
+    x.XInternAtom.restype, x.XInternAtom.argtypes = ul, [vp, ctypes.c_char_p, ctypes.c_int]
+    x.XGetWindowProperty.argtypes = [vp, ul, ul, ctypes.c_long, ctypes.c_long, ctypes.c_int, ul,
+                                     ctypes.POINTER(ul), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ul),
+                                     ctypes.POINTER(ul), ctypes.POINTER(ctypes.POINTER(ctypes.c_long))]
+    x.XFree.argtypes = x.XCloseDisplay.argtypes = [vp]
+    d = x.XOpenDisplay(None)
+    if not d:
+        return None
+    try:
+        scr = x.XDefaultScreen(d)
+        screen = {"x": 0, "y": 0, "width": x.XDisplayWidth(d, scr), "height": x.XDisplayHeight(d, scr)}
+        atom = x.XInternAtom(d, b"_NET_WORKAREA", 1)
+        typ, fmt, n, after = ul(), ctypes.c_int(), ul(), ul()
+        data = ctypes.POINTER(ctypes.c_long)()
+        if not atom or x.XGetWindowProperty(d, x.XDefaultRootWindow(d), atom, 0, 4, 0, 0, ctypes.byref(typ),
+                                            ctypes.byref(fmt), ctypes.byref(n), ctypes.byref(after),
+                                            ctypes.byref(data)) != 0 or not data:
+            return None
+        try:
+            if fmt.value != 32 or n.value < 4:
+                return None
+            wa = dict(zip(("x", "y", "width", "height"), (data[i] for i in range(4))))
+        finally:
+            x.XFree(data)
+        return inset(screen, wa)
+    finally:
+        x.XCloseDisplay(d)
+
+
+def anchor() -> int:
+    """Where the card's window goes (VoicePopup.qml): the screen edge the bar
+    is on, how far from that edge (past the bar where the desktop doesn't do
+    that itself), and how far along it the bar starts."""
+    got = None
+    try:
+        if os.environ.get("WAYLAND_DISPLAY"):
+            got = anchor_waybar()
+        elif os.environ.get("I3SOCK"):
+            got = anchor_i3()
+        elif os.environ.get("DISPLAY"):
+            got = anchor_x11()
+    except Exception:  # noqa: BLE001 — never worse than the bar's top-left corner
+        got = None
+    edge, offset, start = got or ("top", 0, 0)
+    print(json.dumps({"edge": edge, "offset": offset, "start": start}))
+    return 0
+
+
 def next_profile() -> int:
     order = ["power-saver", "balanced", "performance"]
     avail = run("powerprofilesctl", "list")
@@ -218,6 +417,8 @@ def main() -> int:
         return next_profile()
     if args[:1] == ["panel-state"]:
         return panel_state()
+    if args[:1] == ["anchor"]:
+        return anchor()
     if not args or args[0] not in {**MODULES, **STATIC}:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2

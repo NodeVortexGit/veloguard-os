@@ -5,8 +5,10 @@
 //             guard status) and the AI plan usage (a menu of every plan)
 //   quick settings  VPN (with its providers), Trusted network, Bulgarian Mode,
 //             Hey Guard (its menu: ask now, Voice ID)
-//   Hey Guard the voice pop-up, from the top right: the same card the other
-//             desktops show bottom right (Quickshell, VoicePopup.qml)
+//   Hey Guard the voice pop-up: a button next to the guard's, and the card
+//             that hangs from the top bar there — it slides out from under
+//             the bar and back in, as on the other desktops' bars (Quickshell,
+//             VoicePopup.qml)
 //   restart dialog  "Update VeloGuardOS on restart" when a kernel is staged
 //   D-Bus     io.veloguard.Shell at /io/veloguard/Shell, so VeloGuard's keys
 //             (and veloguard-quickpanel / veloguard-session) can open these
@@ -49,6 +51,7 @@ const DBUS_IFACE = `
     <method name="ShowNotifications"/>
     <method name="Screenshot"/>
     <method name="VoiceAsk"/>
+    <method name="VoiceToggle"/>
     <method name="ShowVoiceSetup"/>
   </interface>
 </node>`;
@@ -391,9 +394,9 @@ class Indicator extends SystemIndicator {
     }
 });
 
-// ── "Hey Guard": the voice pop-up, from the top right ────────────────────
+// ── "Hey Guard": the voice pop-up, hanging from the top bar ──────────────
 // The same card the Quickshell shell draws on the other desktops
-// (VoicePopup.qml), here under GNOME's top bar: the guard's halo listens (it
+// (VoicePopup.qml), here sliding out from under GNOME's top bar: the guard's halo listens (it
 // follows your voice), thinks, answers in a sentence or three; and it walks
 // you through Voice ID. Events come from `veloguard-voice stream` (quiet while
 // voice is off); the buttons answer with `veloguard-voice send …`.
@@ -416,6 +419,9 @@ function voiceRun(...args) {
 
 // A vertical St.BoxLayout: `orientation` on GNOME 48+, `vertical` before it
 // (GNOME 51 dropped `vertical`).
+// room around the card for its shadow (its holder clips at the top bar)
+const SHADOW = 28;
+
 const VERTICAL = (() => {
     try {
         new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL}).destroy();
@@ -554,8 +560,7 @@ const VoicePopup = GObject.registerClass({
     Signals: {'changed': {}},
 }, class VoicePopup extends St.BoxLayout {
     _init() {
-        super._init({style_class: 'vg-voice', ...VERTICAL, reactive: true, track_hover: true,
-            visible: false, opacity: 0});
+        super._init({style_class: 'vg-voice', ...VERTICAL, reactive: true, track_hover: true});
         // what the daemon told us
         this.online = false;
         this.starting = false;
@@ -565,14 +570,28 @@ const VoicePopup = GObject.registerClass({
         this.steps = 5;
         // what the card shows
         this.view = 'hidden';
+        this._face = 'hidden';               // what the card shows: kept while it goes back in
         Object.assign(this, {level: 0, verified: false, speaking: false, heard: '', answer: '',
             answerBrain: '', note: '', noteSub: '', noteAsk: true, step: 0, stepsDone: 0, prompt: '',
             retry: '', flash: false, pending: '', asked: 0});
         this._reading = false;
         this._timers = {};
         this._build();
-        Main.layoutManager.addTopChrome(this);     // (it takes clicks: the default)
+        // The card hangs from the top bar: a holder whose top edge is the
+        // bar's bottom edge clips it, so whatever of it is still "in the bar"
+        // isn't drawn — it slides out from under the bar and back in, never
+        // out of thin air. The holder is only room for the card's shadow; the
+        // card alone takes clicks.
+        this._anchor = null;
+        this._tuck = 0;
+        this._holder = new St.Widget({clip_to_allocation: true, visible: false});
+        this._holder.add_child(this);
+        Main.layoutManager.addTopChrome(this._holder, {affectsInputRegion: false});
+        Main.layoutManager.trackChrome(this, {affectsInputRegion: true});
         this._monitorsId = Main.layoutManager.connect('monitors-changed', () => this._place());
+        // it grows as it fills: the holder follows (after this allocation —
+        // resizing the holder during it would ask for another one)
+        this.connect('notify::height', () => this._later('place', 0, () => this._place()));
         this._stream();
     }
 
@@ -582,6 +601,15 @@ const VoicePopup = GObject.registerClass({
 
     get live() {
         return ['listening', 'thinking', 'enroll'].includes(this.view);
+    }
+
+    get out() {
+        return this._holder?.visible ?? false;
+    }
+
+    // the panel button it hangs under (the guard's)
+    anchorTo(actor) {
+        this._anchor = actor;
     }
 
     // ── building the card ───────────────────────────────────────────────
@@ -617,17 +645,7 @@ const VoicePopup = GObject.registerClass({
         header.add_child(this._dots);
         const close = new St.Button({style_class: 'vg-voice-close vg-voice-icon', label: GLYPH.close,
             y_align: Clutter.ActorAlign.CENTER});
-        close.connect('clicked', () => {
-            if (this.view === 'enroll') {
-                this.send('cancel');
-                this.hide_();
-            } else if (this.live || this.view === 'answer') {
-                this.dismiss();
-            } else {
-                this.pending = '';
-                this.hide_();
-            }
-        });
+        close.connect('clicked', () => this.putAway());
         header.add_child(close);
         body.add_child(header);
 
@@ -802,6 +820,26 @@ const VoicePopup = GObject.registerClass({
         this.hide_();
     }
 
+    // the card's ✕, and the Hey Guard button while the card is out
+    putAway() {
+        if (this.view === 'enroll') {
+            this.send('cancel');
+            this.hide_();
+        } else if (this.live || this.view === 'answer') {
+            this.dismiss();
+        } else {
+            this.pending = '';
+            this.hide_();
+        }
+    }
+
+    toggle() {
+        if (this.view !== 'hidden')
+            this.putAway();
+        else
+            this.ask();
+    }
+
     turnOn() {
         this.starting = true;
         this.emit('changed');
@@ -959,6 +997,10 @@ const VoicePopup = GObject.registerClass({
     // ── showing it ──────────────────────────────────────────────────────
     _go(view) {
         this.view = view;
+        // put away, it slides into the bar as it was: anything that redraws it
+        // on the way in (a late flash) draws its last face, not an empty card
+        if (view !== 'hidden')
+            this._face = view;
         if (view === 'hidden') {
             this._leave();
         } else {
@@ -978,26 +1020,39 @@ const VoicePopup = GObject.registerClass({
             });
     }
 
+    // flush under the top bar, starting under the guard's button (kept on
+    // the monitor); the holder is the card plus room for its shadow
     _place() {
         const m = Main.layoutManager.primaryMonitor;
-        if (!m)
+        if (!m || !this._holder)
             return;
         const [, natW] = this.get_preferred_width(-1);
-        this.set_position(m.x + m.width - natW - 12, m.y + Main.panel.height + 10);
+        const [, natH] = this.get_preferred_height(natW);
+        const [, panelY] = Main.panel.get_transformed_position();
+        let x = m.x;
+        if (this._anchor?.get_stage())
+            x = Math.round(this._anchor.get_transformed_position()[0]);
+        x = Math.max(m.x, Math.min(x, m.x + m.width - natW));
+        this._holder.set_position(x - SHADOW, Math.round(panelY + Main.panel.height));
+        this._holder.set_size(natW + 2 * SHADOW, natH + SHADOW);
+        this.set_position(SHADOW, 0);
+        // all the way in: the card and its shadow above the bar's edge
+        this._tuck = natH + SHADOW;
     }
 
+    // out of the bar, fast then settling; back in, gathering speed — solid
+    // all the way, no fade either way
     _enter() {
-        if (this.visible && this._shown)
+        if (this.out && this._shown)
             return;
         this._shown = true;
         this.remove_all_transitions();
-        if (!this.visible) {
-            this.opacity = 0;
-            this.translation_y = -14;
-            this.visible = true;
-            this._place();
+        this._place();
+        if (!this.out) {
+            this.translation_y = -this._tuck;
+            this._holder.visible = true;
         }
-        this.ease({opacity: 255, translation_y: 0, duration: 230, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+        this.ease({translation_y: 0, duration: 340, mode: Clutter.AnimationMode.EASE_OUT_QUINT});
         this._bigHalo.start();
         this._smallHalo.start();
     }
@@ -1005,14 +1060,14 @@ const VoicePopup = GObject.registerClass({
     _leave() {
         this._shown = false;
         this._reading = false;
-        if (!this.visible)
+        if (!this.out)
             return;
         this.ease({
-            opacity: 0, translation_y: -10, duration: 170, mode: Clutter.AnimationMode.EASE_IN_CUBIC,
+            translation_y: -this._tuck, duration: 210, mode: Clutter.AnimationMode.EASE_IN_CUBIC,
             onComplete: () => {
                 if (this._shown)
                     return;
-                this.visible = false;
+                this._holder.visible = false;
                 this._bigHalo.stop();
                 this._smallHalo.stop();
             },
@@ -1032,7 +1087,7 @@ const VoicePopup = GObject.registerClass({
     }
 
     _render() {
-        const v = this.view, hero = v !== 'answer';
+        const v = this._face, hero = v !== 'answer';
         const enrolling = ['intro', 'voiceid', 'enroll', 'enrollfail', 'enrolled'].includes(v);
         this._brandId.visible = enrolling;
         this._verifiedChip.visible = this.verified && ['listening', 'thinking', 'answer'].includes(v);
@@ -1098,7 +1153,7 @@ const VoicePopup = GObject.registerClass({
             this._answerLabel.text = this.answer;
             this._brainLabel.text = this.answerBrain || this.brain || 'VeloGuard';
         }
-        if (this.visible) {
+        if (this.out) {
             this._bigHalo.start();
             this._smallHalo.start();
         }
@@ -1130,8 +1185,35 @@ const VoicePopup = GObject.registerClass({
         if (this._monitorsId)
             Main.layoutManager.disconnect(this._monitorsId);
         this._monitorsId = 0;
-        Main.layoutManager.removeChrome(this);
+        this._anchor = null;
+        Main.layoutManager.untrackChrome(this);
+        const holder = this._holder;
+        this._holder = null;
+        Main.layoutManager.removeChrome(holder);
         super.destroy();
+        holder.destroy();
+    }
+});
+
+// the top bar's Hey Guard button: the card out of the bar (listening), or
+// back in; right-click: Voice ID
+const VoiceButton = GObject.registerClass(
+class VoiceButton extends PanelMenu.Button {
+    _init(popup) {
+        super._init(0.0, 'Hey Guard', true);
+        this._popup = popup;
+        this.add_child(new St.Icon({icon_name: 'audio-input-microphone-symbolic', style_class: 'system-status-icon'}));
+    }
+
+    vfunc_event(event) {
+        const t = event.type();
+        if (t !== Clutter.EventType.BUTTON_RELEASE && t !== Clutter.EventType.TOUCH_END)
+            return Clutter.EVENT_PROPAGATE;
+        if (t === Clutter.EventType.BUTTON_RELEASE && event.get_button() === Clutter.BUTTON_SECONDARY)
+            this._popup.setup();
+        else
+            this._popup.toggle();
+        return Clutter.EVENT_STOP;
     }
 });
 
@@ -1247,6 +1329,10 @@ export default class VeloGuardExtension extends Extension {
         Main.panel.addToStatusArea('veloguard-guard', this._guard, 1, 'left');
         Main.panel.addToStatusArea('veloguard-usage', this._usage, 0, 'right');
         this._voice = new VoicePopup();
+        // Hey Guard right after the guard; the card hangs under the two
+        this._voiceButton = new VoiceButton(this._voice);
+        Main.panel.addToStatusArea('veloguard-voice', this._voiceButton, 2, 'left');
+        this._voice.anchorTo(this._guard);
         this._indicator = new Indicator(this._state, this._voice);
         Main.panel.statusArea.quickSettings.addExternalIndicator(this._indicator);
         try {
@@ -1268,6 +1354,8 @@ export default class VeloGuardExtension extends Extension {
         }
         this._indicator?.destroy();
         this._indicator = null;
+        this._voiceButton?.destroy();
+        this._voiceButton = null;
         this._voice?.destroy();
         this._voice = null;
         this._guard?.destroy();
@@ -1305,6 +1393,10 @@ export default class VeloGuardExtension extends Extension {
 
     VoiceAsk() {
         this._voice?.ask();
+    }
+
+    VoiceToggle() {
+        this._voice?.toggle();
     }
 
     ShowVoiceSetup() {

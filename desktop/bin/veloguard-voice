@@ -10,6 +10,8 @@
                                   #   voice wakes it
   veloguard-voice forget          # delete your voiceprint
   veloguard-voice listen          # ask without the wake phrase (the pop-up's mic)
+  veloguard-voice toggle          # the bar's Hey Guard button: the pop-up slides
+                                  #   out of the bar and listens — or back in
   veloguard-voice cancel | close  # stop listening | hide the pop-up
   veloguard-voice send CMD        # one command to the listener, quietly (the
                                   #   pop-ups' buttons): listen enroll cancel
@@ -138,22 +140,37 @@ def enroll_terminal() -> int:
     return 1
 
 
-def setup() -> int:
-    """Voice ID, in the pop-up (GNOME: the VeloGuard extension's; elsewhere the
-    Quickshell one) — a terminal enrollment when there's no pop-up."""
-    de = subprocess.run(["veloguard-session", "de"], capture_output=True, text=True).stdout.strip() \
-        if shutil.which("veloguard-session") else ""
-    if de == "gnome":
-        argv = ["gdbus", "call", "--session", "--dest", "org.gnome.Shell", "--object-path",
-                "/io/veloguard/Shell", "--method", "io.veloguard.Shell.ShowVoiceSetup"]
-    else:
-        argv = ["qs", "-c", "veloguard", "ipc", "call", "voice", "setup"]
+def popup(qs: str, gnome: str) -> bool:
+    """Ask the desktop's pop-up — GNOME: the VeloGuard extension's (D-Bus);
+    elsewhere the Quickshell one (its IPC). False when none answered. Bounded:
+    a bar's click handler must never hang on a wedged helper."""
     try:
-        if subprocess.run(argv, capture_output=True, timeout=5).returncode == 0:
-            return 0
+        de = subprocess.run(["veloguard-session", "de"], capture_output=True, text=True, timeout=5,
+                            check=False).stdout.strip() if shutil.which("veloguard-session") else ""
+        if de == "gnome":
+            argv = ["gdbus", "call", "--session", "--dest", "org.gnome.Shell", "--object-path",
+                    "/io/veloguard/Shell", "--method", f"io.veloguard.Shell.{gnome}"]
+        else:
+            argv = ["qs", "-c", "veloguard", "ipc", "call", "voice", qs]
+        return subprocess.run(argv, capture_output=True, timeout=5, check=False).returncode == 0
     except (OSError, subprocess.SubprocessError):
-        pass
-    return enroll_terminal()
+        return False
+
+
+def setup() -> int:
+    """Voice ID, in the pop-up — a terminal enrollment when there's no pop-up."""
+    return 0 if popup("setup", "ShowVoiceSetup") else enroll_terminal()
+
+
+def toggle() -> int:
+    """The bar's Hey Guard button: the pop-up out of the bar (listening), or
+    back in. With no pop-up to answer, it still listens."""
+    if popup("toggle", "VoiceToggle"):
+        return 0
+    if send("listen") == 0:
+        return 0
+    note("Hey Guard isn't on — turn it on: veloguard-voice on")
+    return 1
 
 
 def guard(*args) -> int:
@@ -281,6 +298,8 @@ def main(argv) -> int:
         return enroll_terminal()
     if cmd == "setup":
         return setup()
+    if cmd == "toggle":
+        return toggle()
     if cmd == "daemon":
         os.execvp("veloguard", ["veloguard", "voice"])
     if cmd == "status":
