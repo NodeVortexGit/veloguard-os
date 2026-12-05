@@ -7,7 +7,7 @@ refresh, wake-word and model handling", PR #19). Each item: where it lives, the
 symptom, what's already ruled out, and the next step.
 
 Contents: [Release 0.1.1](#1-release-011--only-the-signature-is-left) ·
-[Hey Guard on i3 / Xfce](#2-hey-guard-card-on-i3-and-xfce--not-run-yet) ·
+[Hey Guard on i3 / Xfce](#2-hey-guard-card-on-i3-and-xfce--verified-2026-12-05) ·
 [Honeypot on the VM ISO](#3-honeypot-fails-on-the-nov-29-vm-iso--fixed-iso-is-stale) ·
 [Stale ISOs](#4-both-isos-are-stale) · [ARM port](#5-arm-aarch64-port) ·
 [Tests that fail as root](#6-three-tests-fail-when-run-as-root-in-a-container) ·
@@ -27,33 +27,40 @@ manifest in the repo isn't changed and nothing is signed — an unsigned
 `manifest.json` on `main` would make every machine's update check fail closed
 (*signature INVALID*) until the `.sig` lands.
 
-## 2. Hey Guard card on i3 and Xfce — not run yet
+## 2. Hey Guard card on i3 and Xfce — verified (2026-12-05)
 
-**What:** the voice card hangs from the bar and slides in/out of it
-(`iso/airootfs/etc/xdg/quickshell/veloguard/VoicePopup.qml`). Verified in VMs
-on **Hyprland** (Waybar top and bottom: bar click, IPC, enter/retract filmed in
-slow motion) and **GNOME 51** (VM ISO; extension loads, card under the shield,
-the mic button toggles it). **Not run on i3 or Xfce** — the X11 code paths:
+Run on a real X server for the first time (Xvfb in an x86_64 Arch chroot, the
+rice's own startup: i3 with `desktop/defaults/i3/config` →
+`veloguard-desktop-autostart`; Xfce with the panel layout
+`veloguard-desktop-setup` gives a new user). **Both work now**: the card hangs
+flush under the bar at its left start (i3: window at y=35 against polybar's
+35 px strut; Xfce: y=30 against the panel's 30 px), slides out and back in
+intact (filmed slowed on i3), and leaves nothing on screen when it's in.
+The run found four bugs, fixed in `7bcac5c`:
 
-- i3: the `LazyLoader` with `FloatingWindow` + `spot(m)` (placement via
-  `I3.dispatch('… move absolute position X px Y px')`), and the i3 rules that
-  float it — check the i3 config in `desktop/defaults/i3/`.
-- Xfce: the X11 `PanelWindow` with `margins` = the panel's thickness.
-- The bar's position comes from `veloguard-bar anchor`
-  (`desktop/bin/veloguard-bar`: `anchor_i3()` reads polybar's dock gap from
-  `i3-msg -t get_workspaces` rects vs `get_outputs`; `anchor_x11()` reads
-  `_NET_WORKAREA` through ctypes/libX11). The math is unit-tested
-  (`veloguard/tests/test_voice_bar.py`, class `Anchor`), not run on a real X
-  server.
+- `desktop/bin/veloguard-session-start` ran everything through `systemd-cat`;
+  without a reachable journal (container, chroot, journald restarting) it
+  never started the bar or the shell. Now: the journal only when its socket is
+  there.
+- picom (`desktop/defaults/picom/picom.conf`) dimmed the never-focused card
+  (`inactive-opacity` 0.80 → ~0.74 effective) and faded it in as it mapped (the
+  slide's first ~200 ms). Now an opacity rule and `fade-exclude` for it.
+- After a shell reload (every update that touches the QML) Quickshell's
+  "Config reloaded" toast — an X11 panel reserving ~72 px — was up exactly when
+  the card measured the bar: the first card hung at y=107. `shell.qml`
+  suppresses the success toast; the card re-measures the bar 2 s and 8 s after
+  start (on Xfce at login the work area was still full-screen when the shell
+  first measured it — the re-measure is what put the card at y=30).
+- i3 placement also follows i3's own window events (`I3IpcListener`, "new" /
+  "floating"), not only two moves 40/80 ms after mapping.
 
-**Why not done:** the regular live ISO ships only Hyprland sessions
-(`/usr/share/wayland-sessions/hyprland*.desktop`, no `/usr/share/xsessions`).
-**Next step:** an installed system with i3/Xfce, or Xvfb in an Arch chroot:
-`Xvfb :99` + `i3` + `polybar -c desktop/defaults/polybar/config.ini` (resp.
-`xfce4-session` with `desktop/defaults/xfce/xfce4-panel.xml`), then
-`qs -c veloguard`, `veloguard-voice demo`, `qs -c veloguard ipc call voice
-setup` (stays out 45 s) and screenshots (`import -window root`). Expect: card
-flush under the bar at its left start, under the shield and the 󰍬 button.
+Left as is (design, not a bug): on X11 there's no blur behind the card, so its
+0.93 opacity (measured 0.94 on Xfce) lets ~7% of high-contrast text behind it
+show as a faint ghost. If that bothers anyone: a fully opaque body when
+`!v.shell.wayland`. Test harness (scratch, not in the repo): an Arch chroot
+with `xorg-server-xvfb i3-wm polybar xfce4 xfce4-genmon-plugin quickshell
+imagemagick xdotool`; kill a session by `/proc/PID/root` == the chroot, never
+by `pkill -f` patterns.
 
 ## 3. Honeypot fails on the Nov 29 VM ISO — fixed, ISO is stale
 
