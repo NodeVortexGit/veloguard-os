@@ -32,6 +32,7 @@ import json
 import os
 import queue
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -92,10 +93,65 @@ def should_speak(context: str, adapter) -> bool:
         return True            # fail open: better to answer than go silent on error
 
 
+_TTS_FIELD = re.compile(r"\{(text|wav)\}")
+TTS_TIMEOUT = 120          # s: a TTS that never finishes doesn't hold up the assistant
+
+
+def tts_command(template: str, text: str, wav: str | None) -> tuple[list[str], str | None]:
+    """(argv, stdin) for one answer from VELOGUARD_TTS_CMD. Split the way a
+    shell would split it, but no shell ever runs it: {text} and {wav} fill
+    in whole arguments (or parts of one, `--text={text}`) in a single pass,
+    so nothing in an answer can become a command or another placeholder.
+    Without {text}, the text goes on stdin. ValueError: nothing to run."""
+    argv = shlex.split(template)
+    if not argv:
+        raise ValueError("VELOGUARD_TTS_CMD is empty")
+    vals = {"text": text, "wav": wav or ""}
+    return ([_TTS_FIELD.sub(lambda m: vals[m.group(1)], a) for a in argv],
+            None if "{text}" in template else text)
+
+
+def _speak_cmd(text: str, started=None) -> None:
+    """VELOGUARD_TTS=cmd: any local TTS. With {wav} in the template it writes
+    the sound and the player here plays it; without, it speaks by itself.
+    Either way `started` gets whatever is making the sound, so ✕ stops it.
+    Misconfigured (empty, won't split, not installed): silent, like a
+    missing Piper voice."""
+    template = os.environ.get("VELOGUARD_TTS_CMD", "")
+    with tempfile.TemporaryDirectory() as d:
+        wav = os.path.join(d, "answer.wav") if "{wav}" in template else None
+        try:
+            argv, stdin = tts_command(template, text, wav)
+            p = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL)
+        except (ValueError, OSError):
+            return
+        if wav is None and started:
+            started(p)
+        try:
+            p.communicate(stdin.encode() if stdin is not None else None, timeout=TTS_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+            return
+        player = shutil.which("paplay") or shutil.which("aplay")
+        if wav is None or p.returncode != 0 or not os.path.exists(wav) or not player:
+            return
+        q = subprocess.Popen([player, wav])
+        if started:
+            started(q)
+        q.wait()
+
+
 def speak(text: str, started=None) -> None:
-    """Say it (Piper). started(proc) gets the player process as soon as it
-    runs — the pop-up's ✕ stops the voice mid-sentence through it."""
+    """Say it: Piper by default; VELOGUARD_TTS=indextts2, or =cmd for any
+    local TTS (VELOGUARD_TTS_CMD, see _speak_cmd). started(proc) gets the
+    process making the sound as soon as it runs — the pop-up's ✕ stops the
+    voice mid-sentence through it."""
     engine = os.environ.get("VELOGUARD_TTS", "piper")
+    if engine == "cmd":
+        _speak_cmd(text, started)
+        return
     if engine == "indextts2":
         p = subprocess.Popen(["indextts2", "--text", text])
         if started:

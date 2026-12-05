@@ -46,7 +46,12 @@ openssl dgst -sha256 -sign veloguard-release.key \
 ```
 
 The `kernel` block is what CI writes to `out/kernel-manifest.json` — paste it
-in verbatim. `headers` is optional (older manifests without it still work) but
+in verbatim. **One kernel per architecture:** with an ARM build, `kernel` holds
+a block per architecture, keyed as package names spell it —
+`"kernel": {"x86_64": {…the block above…}, "aarch64": {…}}` — and each machine
+is only ever offered its own (`updater.kernel_block()`; a package whose file
+name says another architecture is refused too). A single block, as above and in
+every manifest before ARM, is the x86_64 kernel. `headers` is optional (older manifests without it still work) but
 without it DKMS drivers (nvidia, broadcom-wl) can't build for the new kernel.
 The updater refuses a manifest whose kernel `version` is older than the one
 installed (anti-rollback), so a stale or replayed signed manifest can't

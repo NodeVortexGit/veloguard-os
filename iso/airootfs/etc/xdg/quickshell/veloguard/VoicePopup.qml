@@ -116,6 +116,17 @@ Scope {
     // looked up again each time the card is back in the bar (a bar moved, a
     // monitor came or went): never while it's out, so it can't jump
     function reprobe() { if (!probe.running) probe.running = true }
+    // …and twice after the shell starts: at login the bar can dock after the
+    // shell has measured it (polybar, xfce4-panel), and the first card would
+    // hang where the bar wasn't yet
+    Timer {
+        id: settle
+        property int n: 0
+        interval: n === 0 ? 2000 : 8000
+        running: n < 2
+        repeat: true
+        onTriggered: { if (!v.shown) v.reprobe(); n++ }
+    }
 
     // ── the line to the daemon ──────────────────────────────────────────
     Process {
@@ -362,6 +373,25 @@ Scope {
                     I3.dispatch('[con_mark="^_vg_typing$"] focus')
                     if (++tries < 2) restart()
                     else I3.dispatch('[con_mark="^_vg_typing$"] unmark _vg_typing')
+                }
+            }
+            // …and again when i3 says it has the window (new) or has floated
+            // it (the config's rule centres it there): those two tries alone
+            // lost the race on a busy i3, and the card stayed centred on the
+            // screen, nowhere near the bar
+            I3IpcListener {
+                subscriptions: ["window"]
+                onIpcEvent: event => {
+                    if (!i3win.visible)
+                        return
+                    let e
+                    try { e = JSON.parse(event.data) } catch (x) { return }
+                    if ((e.change === "new" || e.change === "floating") && e.container
+                            && e.container.name === "VeloGuard voice") {
+                        const m = I3.focusedMonitor
+                        if (m)
+                            I3.dispatch('[title="^VeloGuard voice$"] ' + i3win.spot(m))
+                    }
                 }
             }
 

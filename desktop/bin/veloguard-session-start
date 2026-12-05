@@ -10,7 +10,14 @@
 set -u
 [ $# -ge 1 ] || { echo "usage: veloguard-session-start <program> [args…]" >&2; exit 2; }
 name="$(basename "$1")"
-run() { if command -v systemd-cat >/dev/null 2>&1; then systemd-cat -t "$name" "$@"; else "$@"; fi; }
+# Its output to the journal — when journald is there to take it. Without it
+# (a container, a chroot, journald restarting) systemd-cat exits before it runs
+# anything, and the bar and the shell would never start: then, straight.
+journal="${VELOGUARD_JOURNAL_SOCKET:-/run/systemd/journal/stdout}"
+run() {
+  if command -v systemd-cat >/dev/null 2>&1 && [ -S "$journal" ]; then systemd-cat -t "$name" "$@"
+  else "$@"; fi
+}
 for attempt in 1 2 3 4 5; do
   start=$(date +%s)
   run "$@" && exit 0

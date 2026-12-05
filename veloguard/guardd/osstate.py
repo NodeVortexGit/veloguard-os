@@ -188,6 +188,15 @@ def _guard() -> dict:
         g["config_updates_waiting"] = updater.pending_merges()
     except Exception:  # noqa: BLE001 — a report, never a reason to fail it
         g["config_updates_waiting"] = None
+    # which sandbox tiers this machine has — said up front, not when a
+    # sandbox_run fails (a Pi may have no micro-VM: Firecracker, KVM)
+    try:
+        from . import microvm
+        ok, why = microvm.ready()
+        g["sandbox"] = {"namespaces": bool(shutil.which("bwrap")), "microvm": ok,
+                        **({} if ok else {"microvm_missing": why})}
+    except Exception:  # noqa: BLE001 — a report, never a reason to fail it
+        g["sandbox"] = None
     return g
 
 

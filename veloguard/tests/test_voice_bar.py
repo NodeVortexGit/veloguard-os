@@ -168,6 +168,16 @@ class TheButtonIsOnEveryBar(unittest.TestCase):
         lua = (DESKTOP / "defaults/hypr/windows.lua").read_text()
         self.assertIn('match = { namespace = "veloguard-voice" }, no_anim = true', lua)
 
+    def test_picom_neither_fades_nor_dims_the_card(self):
+        # i3: picom faded every window in as it mapped (the card's first
+        # ~200 ms out of the bar), and the card — never focused, by design —
+        # always got inactive-opacity 0.80 on top of its own 0.93
+        conf = (DESKTOP / "defaults/picom/picom.conf").read_text()
+        rules = conf.split("opacity-rule = [", 1)[1].split("];", 1)[0]
+        self.assertIn("\"100:name = 'VeloGuard voice'\"", rules)
+        fades = conf.split("fade-exclude = [", 1)[1].split("];", 1)[0]
+        self.assertIn("\"name = 'VeloGuard voice'\"", fades)
+
 
 class TheCardHangsFromTheBar(unittest.TestCase):
     def setUp(self):
@@ -181,6 +191,28 @@ class TheCardHangsFromTheBar(unittest.TestCase):
         self.assertEqual(self.qml.count('top: v.edge !== "bottom"'), 2)             # Wayland and X11
         self.assertIn('command: ["veloguard-bar", "anchor"]', self.qml)
         self.assertIn("function spot(m)", self.qml)                                   # i3
+
+    def test_the_bar_is_measured_once_things_settle(self):
+        # Quickshell's "Config reloaded" toast is a panel: on X11 it reserves
+        # its height like a dock while it's up — exactly when the card
+        # measured the bar after an update reloaded the shell (y=107, not 35).
+        # No success toast, and the bar looked at again after the start.
+        shell = (QML.parent / "shell.qml").read_text()
+        self.assertIn("function onReloadCompleted() { Quickshell.inhibitReloadPopup() }", shell)
+        settle = self.qml.split("id: settle", 1)[1].split("}", 1)[0]
+        self.assertIn("v.reprobe()", self.qml.split("id: settle", 1)[1].split("\n    }", 1)[0])
+        self.assertIn("if (!v.shown)", self.qml.split("id: settle", 1)[1].split("\n    }", 1)[0])
+        self.assertTrue(settle)
+
+    def test_i3_places_it_when_i3_has_it(self):
+        # the move went out 40 and 80 ms after mapping; on a busy i3 (picom
+        # restarting) both missed and the card stayed where i3 centres new
+        # floating windows, off the bar. Now also on i3's own window events.
+        i3 = self.qml.split("active: !v.shell.wayland && v.shell.onI3", 1)[1].split("component Card", 1)[0]
+        self.assertIn('subscriptions: ["window"]', i3)
+        self.assertIn('e.change === "new" || e.change === "floating"', i3)
+        self.assertIn('e.container.name === "VeloGuard voice"', i3)
+        self.assertIn("i3win.spot(m)", i3.split("I3IpcListener", 1)[1])
 
     def test_solid_no_fade(self):
         self.assertNotIn("c.fade", self.qml)

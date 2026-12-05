@@ -490,5 +490,179 @@ class ConfigSaysWhatRuns(unittest.TestCase):
         self.assertEqual(cfg["adapter"], "mock")                        # the factory default, unchanged
 
 
+
+class AnyLocalVoice(unittest.TestCase):
+    """VELOGUARD_TTS=cmd: any local TTS speaks the answers — a command
+    template (VELOGUARD_TTS_CMD) with {text} and, for engines that write a
+    file instead of playing it, {wav}. No stand-in binary needed (Kokoro ran
+    through a fake `indextts2` that exec'd another program)."""
+
+    def setUp(self):
+        from guardd import voice
+        self.voice = voice
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = Path(self.tmp.name)
+        self.log = self.d / "argv.jsonl"
+        for name, body in {
+            # the owner's agent's own: speaks by itself (af_bella)
+            "akira-tts": 'import json,os,sys\nopen(os.environ["LOG"],"a").write(json.dumps(sys.argv[1:])+"\\n")',
+            # one that writes a WAV and leaves the playing to us
+            "file-tts": 'import json,os,sys\nopen(os.environ["LOG"],"a").write(json.dumps(sys.argv[1:])+"\\n")\n'
+                        'out=sys.argv[sys.argv.index("--out")+1]\nopen(out,"wb").write(b"RIFF....WAVE")',
+            # one that reads the text on stdin
+            "stdin-tts": 'import json,os,sys\nopen(os.environ["LOG"],"a").write(json.dumps(["stdin",sys.stdin.read()])+"\\n")',
+            "paplay": 'import json,os,sys\nopen(os.environ["LOG"],"a").write(json.dumps(["paplay"]+sys.argv[1:])+"\\n")',
+        }.items():
+            p = self.d / name
+            p.write_text(f"#!{sys.executable}\n{body}\n")
+            p.chmod(0o755)
+        env = {"PATH": f"{self.d}:{os.environ['PATH']}", "LOG": str(self.log), "VELOGUARD_TTS": "cmd"}
+        p = mock.patch.dict(os.environ, env)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def said(self, template, text):
+        procs = []
+        with mock.patch.dict(os.environ, {"VELOGUARD_TTS_CMD": template}):
+            self.voice.speak(text, procs.append)
+        calls = [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+        return calls, procs
+
+    def test_the_owners_voice_without_a_shim(self):
+        calls, procs = self.said("akira-tts --voice af_bella --text {text}", "You're on Cafe Guest.")
+        self.assertEqual(calls, [["--voice", "af_bella", "--text", "You're on Cafe Guest."]])
+        self.assertEqual(len(procs), 1)                               # ✕ can stop it mid-sentence
+
+    def test_the_answer_is_one_argument_never_a_shell(self):
+        nasty = 'a"; touch /tmp/pwned; echo "b $(id) `id` {wav}'
+        calls, _ = self.said("akira-tts --text={text}", nasty)
+        self.assertEqual(calls, [["--text=" + nasty]])
+
+    def test_a_tts_that_writes_a_wav_is_played(self):
+        calls, procs = self.said("file-tts --voice x --out {wav} {text}", "hello")
+        self.assertEqual(calls[0][:3], ["--voice", "x", "--out"])
+        self.assertTrue(calls[0][3].endswith(".wav"))
+        self.assertEqual(calls[1], ["paplay", calls[0][3]])             # the player gets the file
+        self.assertEqual(len(procs), 1)                                # the player is what ✕ stops
+
+    def test_no_text_placeholder_means_stdin(self):
+        calls, _ = self.said("stdin-tts", "read me")
+        self.assertEqual(calls, [["stdin", "read me"]])
+
+    def test_misconfigured_is_silent_not_a_crash(self):
+        for template in ("", "no-such-tts-binary {text}", 'unbalanced "quote {text}'):
+            calls, procs = self.said(template, "x")
+            self.assertEqual((calls, procs), ([], []), template)
+
+
+
+class KernelForThisArchOnly(unittest.TestCase):
+    """ARM, step one: a manifest names a kernel per architecture, and a
+    machine is only ever offered its own. Every manifest so far has one
+    block — the x86_64 kernel — and keeps working as that."""
+
+    K86 = {"version": "7.0", "base_tag": "v7.0", "package": "linux-veloguard-7.0-1-x86_64.pkg.tar.zst",  # noqa: RUF012 — read-only fixture
+           "artifact": "https://example.invalid/k86.pkg.tar.zst", "sha256": "a" * 64}
+    KARM = {"version": "7.0", "base_tag": "v7.0", "package": "linux-veloguard-7.0-1-aarch64.pkg.tar.zst",  # noqa: RUF012 — read-only fixture
+            "artifact": "https://example.invalid/karm.pkg.tar.zst", "sha256": "b" * 64}
+
+    def setUp(self):
+        from guardd import updater
+        self.u = updater
+
+    def on(self, machine):
+        return mock.patch.object(self.u, "machine", return_value=machine)
+
+    def test_the_old_single_block_is_x86_64s(self):
+        m = {"kernel": self.K86}
+        with self.on("x86_64"):
+            self.assertEqual(self.u.kernel_block(m), self.K86)
+        with self.on("aarch64"):
+            self.assertEqual(self.u.kernel_block(m), {})
+
+    def test_per_arch_blocks(self):
+        m = {"kernel": {"x86_64": self.K86, "aarch64": self.KARM}}
+        with self.on("x86_64"):
+            self.assertEqual(self.u.kernel_block(m), self.K86)
+        with self.on("aarch64"):
+            self.assertEqual(self.u.kernel_block(m), self.KARM)
+        with self.on("riscv64"):
+            self.assertEqual(self.u.kernel_block(m), {})
+
+    def test_an_arm_machine_isnt_offered_the_x86_kernel(self):
+        with self.on("aarch64"), \
+             mock.patch.object(self.u, "load_manifest", return_value={"kernel": self.K86}), \
+             mock.patch.object(self.u, "local_kernel_version", return_value="none"):
+            k = self.u.check()["domains"]["kernel"]
+            self.assertFalse(k["update_available"])
+            self.assertIn("aarch64", k["note"])
+            with self.assertRaises(self.u.NotOffered):
+                self.u.stage_kernel(dry_run=True)
+
+    def test_a_misfiled_package_is_refused(self):
+        m = {"kernel": {"aarch64": self.K86}}                  # the x86 package under aarch64
+        with self.on("aarch64"), self.assertRaises(self.u.NotOffered) as cm:
+            self.u._kernel_artifacts(self.u.kernel_block(m))
+        self.assertIn("x86_64", str(cm.exception))
+
+
+
+class SessionStartWithoutJournal(unittest.TestCase):
+    """veloguard-session-start starts the bar and the shell through
+    systemd-cat (their output in the journal). Where the journal can't be
+    reached (a container, a chroot, journald restarting) systemd-cat exits
+    before running anything — and nothing of the desktop started. Then:
+    straight, without the journal."""
+
+    def test_no_journal_still_starts_the_program(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            fake = d / "systemd-cat"
+            fake.write_text("#!/bin/sh\necho 'Failed to create stream fd' >&2\nexit 1\n")
+            fake.chmod(0o755)
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}",
+                   "VELOGUARD_JOURNAL_SOCKET": str(d / "no-journal")}
+            r = subprocess.run([str(REPO / "desktop/bin/veloguard-session-start"), "sh", "-c",
+                                f"echo ran > {d / 'ran'}"], env=env, capture_output=True, text=True,
+                               timeout=30, check=False)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue((d / "ran").exists())
+
+
+
+class IsoBuildFromAFreshClone(unittest.TestCase):
+    """`bash iso/build.sh` as the README says, on a fresh clone: WORK defaults
+    to $REPO/work/<flavour>, whose parent doesn't exist yet — mkarchiso's
+    realpath failed on it before building anything. (CI passes WORK=/tmp/work.)
+    mkarchiso still creates WORK itself (so -r removes it); only its parent."""
+
+    def test_the_work_directorys_parent_is_made(self):
+        sh = (REPO / "iso/build.sh").read_text()
+        mk = sh.index('mkdir -p "$(dirname "$WORK")"')
+        self.assertLess(mk, sh.index("mkarchiso -v"))
+        self.assertNotIn('mkdir -p "$WORK"', sh)
+
+
+
+class SandboxTiersAreSaid(unittest.TestCase):
+    """A machine says which sandbox tiers it has — a Pi 5 may have no micro-VM
+    (Firecracker, KVM) — in system_state, before any sandbox_run fails."""
+
+    def test_system_state_names_a_missing_tier_and_why(self):
+        from guardd import microvm, osstate
+        with mock.patch.object(osstate, "_run", return_value=(1, "")), \
+             mock.patch.object(osstate, "_json", return_value=[]), \
+             mock.patch.object(microvm, "ready", return_value=(False, "no access to /dev/kvm")), \
+             mock.patch.object(osstate.shutil, "which", side_effect=lambda b: "/usr/bin/bwrap" if b == "bwrap" else None):
+            g = osstate._guard()
+        self.assertEqual(g["sandbox"], {"namespaces": True, "microvm": False,
+                                        "microvm_missing": "no access to /dev/kvm"})
+        with mock.patch.object(osstate, "_run", return_value=(1, "")), \
+             mock.patch.object(osstate, "_json", return_value=[]), \
+             mock.patch.object(microvm, "ready", return_value=(True, "ready")):
+            self.assertTrue(osstate._guard()["sandbox"]["microvm"])
+
+
 if __name__ == "__main__":
     unittest.main()
