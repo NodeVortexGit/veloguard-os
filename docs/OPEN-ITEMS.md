@@ -1,17 +1,19 @@
 # VeloGuardOS — open items (handoff)
 
 Everything known about this tree that isn't done, written so another person or
-agent can pick any item up cold. State as of 2026-12-05, `main` at `8186b06`
-("VeloGuard: integrity re-seal on deploy, expiring notifications, agent plugin
-refresh, wake-word and model handling", PR #19). Each item: where it lives, the
-symptom, what's already ruled out, and the next step.
+agent can pick any item up cold. State as of 2026-12-05 (late): `main` at
+`e130c04`, the merge of PR #20 (both ISOs rebuilt and boot-tested,
+`VELOGUARD_TTS=cmd`, ARM step 1, the i3 card fix, these docs) on top of
+`8186b06` (PR #19). Each item: where it lives, the symptom, what's already ruled
+out, and the next step. Leads nobody has chased yet are collected in §9.
 
 Contents: [Release 0.1.1](#1-release-011--only-the-signature-is-left) ·
 [Hey Guard on i3 / Xfce](#2-hey-guard-card-on-i3-and-xfce--verified-2026-12-05) ·
 [Honeypot on the VM ISO](#3-honeypot-fails-on-the-nov-29-vm-iso--fixed-iso-is-stale) ·
 [ISOs](#4-isos--both-rebuilt-and-boot-tested-2026-12-05) · [ARM port](#5-arm-aarch64-port) ·
 [Tests that fail as root](#6-three-tests-fail-when-run-as-root-in-a-container) ·
-[Smaller things](#7-smaller-things-worth-knowing) · [Testing notes](#8-how-things-were-tested-and-how-to-test-again)
+[Smaller things](#7-smaller-things-worth-knowing) · [Testing notes](#8-how-things-were-tested-and-how-to-test-again) ·
+[Leads not chased](#9-leads-not-chased)
 
 ---
 
@@ -20,8 +22,10 @@ Contents: [Release 0.1.1](#1-release-011--only-the-signature-is-left) ·
 `main` holds the fixes, but no machine gets them: the signed `manifest.json`
 names no `veloguard.commit`, so `veloguard update check` says *"the signed
 manifest names no release commit yet"* (`NotOffered` in
-`veloguard/guardd/updater.py`, `fetch_release`). The prepared manifest, the
-exact commands and the checklist are in
+`veloguard/guardd/updater.py`, `fetch_release`). The prepared manifest names
+**`e130c04`** — settled when PR #20 was merged (not `8186b06`: machines
+installed from the 2026-12-05 ISOs would refuse it, §4). Why, the exact
+commands, the checklist and a dry run from every known install point are in
 [`docs/release/0.1.1.md`](release/0.1.1.md). Not done on purpose: the
 manifest in the repo isn't changed and nothing is signed — an unsigned
 `manifest.json` on `main` would make every machine's update check fail closed
@@ -57,10 +61,8 @@ The run found four bugs, fixed in `7bcac5c`:
 Left as is (design, not a bug): on X11 there's no blur behind the card, so its
 0.93 opacity (measured 0.94 on Xfce) lets ~7% of high-contrast text behind it
 show as a faint ghost. If that bothers anyone: a fully opaque body when
-`!v.shell.wayland`. Test harness (scratch, not in the repo): an Arch chroot
-with `xorg-server-xvfb i3-wm polybar xfce4 xfce4-genmon-plugin quickshell
-imagemagick xdotool`; kill a session by `/proc/PID/root` == the chroot, never
-by `pkill -f` patterns.
+`!v.shell.wayland`. The rig (Xvfb in an Arch root, the packages, how to stop
+a session safely) is in [`iso/test/README.md`](../iso/test/README.md).
 
 ## 3. Honeypot fails on the Nov 29 VM ISO — fixed, ISO is stale
 
@@ -111,6 +113,16 @@ from the top bar under the shield; agent refresh enabled and ran. Seen and
 harmless here: `xdg-desktop-portal(-gnome)` time out once under emulation
 ("Failed to open service channel Wayland connection … Timeout was reached")
 and come up on systemd's retry.
+
+**Build release ISOs from `main`, at or after the release commit.** An install
+records the commit its disc was built from, and the updater deploys only a
+release that descends from it. Both 2026-12-05 discs came from branch commits
+(`9cf93b6`, `cc9cb79`) that weren't in `main` yet: had 0.1.1 been signed on
+`8186b06`, every machine installed from them would have refused it (*not a
+descendant of the installed …*). PR #20's merge (`e130c04`) contains both, and
+the dry run in `docs/release/0.1.1.md` shows installs from them accept it. The
+two ISO files exist only in the scratch container that built them — publish
+nothing from them; rebuild from `main`.
 
 The notes below are about the Nov 29 discs:
 
@@ -279,11 +291,65 @@ from `veloguard/`; pytest-style). Ruff: ~62 findings predate this work in
 
 ## 8. How things were tested (and how to test again)
 
-QEMU/TCG (no KVM here): `-device virtio-vga` + QMP `screendump`, the guest
-agent (`qemu-ga`) for commands, `usb-tablet` + QMP `input-send-event` for
-clicks. Under TCG the compositor lags a second or more behind the app:
-Quickshell's 340 ms slide shows as several seconds; film with a 10× slower
-debug copy of `VoicePopup.qml` when the motion itself matters. `pgrep -x`
-can't match `qemu-system-x86_64` (15-character process names) — use `pgrep
-qemu-system`. The voice UI is driven by `veloguard-voice demo` (a stand-in
-daemon: `listen` acts out a question, `enroll` an enrollment).
+**ISOs in QEMU: [`iso/test/`](../iso/test/README.md).** The harness every ISO
+check above used, out of the scratch directory it lived in: `boot.sh` (q35,
+4 vCPUs, 6 GiB, the disc's own boot loader — systemd-boot under OVMF —,
+virtio-vga 1280×800, usb-tablet, the QEMU guest agent on virtio-serial,
+QMP/HMP/serial on sockets; TCG with `-cpu Nehalem` when there's no KVM),
+`qga.py` (commands in the guest, as root), `shot.py`, `click.py`, `key.py`.
+Its README has the timings under emulation (the agent ~200 s after power-on,
+GNOME ~7 min more), how to reach the live user's session (`hyprctl`,
+`gnome-extensions`), the checks the 2026-12-05 discs passed, building an ISO in
+a non-Arch container (an Arch bootstrap root, the proxy's CA) and the Xvfb rig
+for the X11 rices. The repo copy was run once more on 2026-12-05 (after PR #20)
+against the VM disc: systemd-boot menu screenshot, agent after 168 s, build
+stamp `cc9cb79`, honeypot active with 0 restarts, only the `sr0` unit failed,
+`is-system-running` *starting* (time-wait-sync), clean power-off through the
+agent.
+
+**Things that look like bugs and aren't** (each cost time once):
+- Under TCG the compositor runs a second or more behind the app: a card that
+  "never appeared" did, late. Check timestamps (or film a 10× slower debug copy
+  of `VoicePopup.qml`) before suspecting the QML.
+- `pgrep -x qemu-system-x86_64` never matches (process names stop at 15
+  characters): `pgrep qemu-system`. `pkill -f <pattern>` kills the shell
+  running it.
+- Restarting GDM a second time lands on the greeter, not the autologin:
+  `loginctl terminate-user veloguard` first.
+- Without a reachable journal (chroot, container) `systemd-cat` fails — the
+  session start used to die on it (fixed, §2).
+
+**Driving the voice UI** without a microphone: `veloguard-voice demo` (a
+stand-in daemon: `listen` acts out a question, `enroll` an enrollment).
+
+**Unit tests:** `cd veloguard && python3 -m unittest discover -s tests -t .`
+(249; as root in a container three fail — §6) and `cd rust && cargo test
+--release` (39). `ruff check`: the findings that predate 2026-12-05 are counted
+in §6; code added since is clean.
+
+## 9. Leads not chased
+
+Seen, written down, never run to ground — roughly in order of how much they
+matter:
+
+- **The voice stack has never run on real audio.** Wake word, speech-to-text
+  and TTS (`VELOGUARD_TTS=cmd` included) are covered by unit tests and
+  `veloguard-voice demo` only; no container here had a microphone or a speaker.
+  The first real run is the owner's laptop once 0.1.1 lands (Kokoro through
+  `VELOGUARD_TTS=cmd`; then delete the stand-in binary — §7).
+- **`systemd-time-wait-sync` on installs** (§4): keep it or drop it — undecided.
+- **The micro-VM tier on the Pi 5, and bwrap launchers that exec a sibling**
+  (§5): both need the device.
+- **`protonvpn` failing at boot** on the Nov 29 VM disc: never investigated. Not
+  seen on the 2026-12-05 VM disc (its only failed unit was the `sr0` loop unit)
+  — check again on the next disc before calling it gone.
+- **Quickshell vs Qt** (§4): the Nov 29 discs warned *built against Qt 6.12.0
+  but the system has updated to Qt 6.12.1*; the 2026-12-05 builds didn't. It
+  returns whenever Arch moves Qt before Quickshell is rebuilt — look for it in
+  the user journal after every ISO build and every `pacman -Syu`.
+- **`iso/test/boot.sh` with KVM** (`-accel kvm -cpu host`) has never run: every
+  boot here was TCG. `-cpu Nehalem` under TCG is inherited from the first
+  harness (2026-11-21); `-cpu max` was never compared.
+- Design calls left open: the X11 card's faint ghost (§2), the honeypot's
+  `LogsDirectory=` (§3), the three tests that assume a non-root desktop user
+  (§6), tag URLs for the next kernel manifest (§7).
