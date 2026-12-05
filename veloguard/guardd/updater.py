@@ -41,6 +41,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import audit, integrity
+
 VELOGUARD_DIR = Path(__file__).resolve().parent.parent
 KERNEL_TREE = VELOGUARD_DIR.parent
 VERSION_FILE = VELOGUARD_DIR / "VERSION"
@@ -546,6 +548,8 @@ def apply_veloguard(rel: Release, dry_run: bool = True) -> str:
         args.append("--dry-run")
     else:
         UPGRADE_STATE.mkdir(parents=True, exist_ok=True)
+    # the release's files before this one (an ISO install: the ISO's release)
+    before = set(_release_files()) or (_paths_in(rel.base) if rel.base else set())
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode != 0:
         raise UpdateError(f"the deploy stopped: {(r.stderr or r.stdout).strip()[-400:]}" + (
@@ -553,8 +557,146 @@ def apply_veloguard(rel: Release, dry_run: bool = True) -> str:
     out = [f"veloguard → {rel.commit[:12]}: {r.stdout.strip()}"]
     if not dry_run:
         out += _after_deploy()
+        out += _reseal_integrity(before)
         _log(f"VeloGuard updated to {rel.commit} ({rel.how})")
     return "\n".join(out)
+
+
+def _release_files() -> dict[str, dict]:
+    """What the deployed release put where (sysdeploy's record), by path under ROOT."""
+    try:
+        files = json.loads((UPGRADE_STATE / "manifest.json").read_text())["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    return files if isinstance(files, dict) else {}
+
+
+def _paths_in(tree: Path) -> set[str]:
+    out = set()
+    for d, dirs, names in os.walk(tree):
+        for n in names + [x for x in dirs if os.path.islink(os.path.join(d, x))]:
+            out.add(Path(d, n).relative_to(tree).as_posix())
+    return out
+
+
+def _as_digest(entry: object) -> str | None:
+    """A sysdeploy entry in the integrity baseline's terms."""
+    if isinstance(entry, dict) and entry.get("t") == "f":
+        return entry.get("h")
+    if isinstance(entry, dict) and entry.get("t") == "l":
+        return f"link:{entry.get('to')}"
+    return None
+
+
+def reseal_to_release() -> list[str]:
+    """`veloguard integrity reseal`: re-seal the guard's files that are exactly
+    what the deployed release put there — after an update by an updater from
+    before re-sealing, say. Anything else stays reported."""
+    files = _release_files()
+    if not files:
+        return ["no VeloGuard update on record — nothing to compare the guard's files with"]
+    if integrity.baseline() is None:
+        return ["no baseline yet — the next check takes one"]
+    out = _reseal_integrity(set(files), keep=False)
+    if not any(line.lstrip().startswith("integrity: re-sealed") for line in out):
+        out.insert(0, "the baseline already expects the deployed release's files")
+    return out
+
+
+def _reseal_integrity(before: set[str], rollback: dict | None = None, *, keep: bool = True) -> list[str]:
+    """The guard's integrity baseline after a deploy or a rollback. Sealed as
+    they are now: a guard file that is exactly what the deployed release put
+    there (whichever update put it there), our own .vgnew beside an edited
+    config, a file the release took away. Every other difference keeps the old
+    expectation, so a change no update explains is still an incident at the
+    next check: an update never blesses an edit nobody made through it. A
+    deploy keeps the baseline it replaces in its backup; rolling it back puts
+    those expectations back for the files the rollback restored, so update +
+    rollback doesn't bless a copy it put back either. `before`: the release's
+    paths before this run; `rollback`: {path: expectation} from the backup."""
+    after = _release_files()
+
+    def explained(path: str, now: str | None) -> bool:
+        try:
+            rel = Path(path).relative_to(ROOT).as_posix()
+        except ValueError:
+            return False
+        base = rel[:-len(".vgnew")] if rel.endswith(".vgnew") else ""
+        if now is not None:
+            return now == _as_digest(after.get(rel) or (after.get(base) if base else None))
+        if base:                                     # our .vgnew, merged and deleted
+            return base in after or base in before
+        return rel in before and rel not in after    # gone from the release, and gone
+
+    try:
+        if keep and rollback is None and integrity.BASELINE.is_file():   # what a rollback puts back
+            run = json.loads((UPGRADE_STATE / "last-run.json").read_text())
+            kept = UPGRADE_STATE / run["backup"] / "integrity.json"
+            shutil.copyfile(integrity.BASELINE, kept)
+            os.chmod(kept, 0o600)
+        res = integrity.reseal(explained, rollback)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+        return [(f"  ! integrity: couldn't re-seal its baseline ({e}) — the next check reports "
+                 "this update's files: look, then sudo veloguard integrity update")]
+    if res is None:                                  # no baseline yet: the first check takes one
+        return []
+    if res["sealed"]:
+        audit.record({"control": "integrity", "action": "reseal", "by": "veloguard-update",
+                      "rollback": rollback is not None, "sealed": res["sealed"][:500],
+                      "still": res["still"][:500], "result": "ok"})
+    out = []
+    if res["sealed"]:
+        what = ("what the rollback put back" if rollback is not None else
+                "what the update put there" if keep else "exactly the deployed release's")
+        out.append(f"  integrity: re-sealed {len(res['sealed'])} guard file(s) — {what}")
+    if res["still"]:
+        out.append(f"  ! integrity: {len(res['still'])} guard file(s) differ from the baseline and no "
+                   "update explains them — still reported. Look: sudo veloguard integrity check "
+                   "(your own changes? then: sudo veloguard integrity update)")
+    return out
+
+
+def _key(rel: str) -> str:
+    """A path under ROOT the way the integrity baseline names it."""
+    p = ROOT / rel
+    return str(p) if p.is_symlink() else os.path.realpath(p)
+
+
+def _digest_or_none(path: Path) -> str | None:
+    try:
+        return integrity.digest(str(path)) if path.is_symlink() or path.is_file() else None
+    except OSError:
+        return None
+
+
+def _rollback_restores(run: dict) -> dict[str, str | None]:
+    """What rolling back `run` puts at each path it touched (None: nothing)."""
+    backup = UPGRADE_STATE / str(run.get("backup") or "")
+    out: dict[str, str | None] = {}
+    for a in run.get("actions") or []:
+        rel, op = a.get("path"), a.get("op")
+        if not isinstance(rel, str):
+            continue
+        if op == "add":
+            out[rel] = None
+        elif op == "vgnew":
+            out[rel + ".vgnew"] = None
+        elif op in ("replace", "remove"):
+            out[rel] = _digest_or_none(backup / "files" / rel)
+    return out
+
+
+def _expectations_put_back(run: dict, restores: dict[str, str | None]) -> dict[str, str | None]:
+    """For each file the rollback did put back: what the baseline expected
+    before the update ({} when that update kept no baseline)."""
+    try:
+        pre = json.loads((UPGRADE_STATE / str(run.get("backup") or "") / "integrity.json").read_text())["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    if not isinstance(pre, dict):
+        return {}
+    return {_key(rel): pre.get(_key(rel)) for rel, want in restores.items()
+            if _digest_or_none(ROOT / rel) == want}
 
 
 def _booted() -> bool:
@@ -585,11 +727,16 @@ def _after_deploy() -> list[str]:
             for unit in ("veloguard-firewall.service", "veloguard-honeypot.service"):
                 if f"etc/systemd/system/{unit}" in changed:
                     run("systemctl", "try-restart", unit)
-        if has("etc/systemd/user/"):                   # everyone's user manager
+        if has("etc/systemd/user/") or has("usr/share/veloguard/agents/"):   # everyone's user manager
             users = subprocess.run(["loginctl", "list-users", "--no-legend"], capture_output=True,
                                    text=True).stdout
-            for who in {line.split()[1] for line in users.splitlines() if len(line.split()) > 1}:
-                run("systemctl", "--user", "-M", f"{who}@", "daemon-reload")
+            for who in sorted({line.split()[1] for line in users.splitlines() if len(line.split()) > 1}):
+                if has("etc/systemd/user/"):
+                    run("systemctl", "--user", "-M", f"{who}@", "daemon-reload")
+                # their agents keep a copy of the plugin: the new one, now (not at next login)
+                if has("usr/share/veloguard/agents/"):
+                    run("systemctl", "--user", "-M", f"{who}@", "start", "--no-block",
+                        "veloguard-agent-refresh.service")
         if has("etc/tmpfiles.d/"):
             run("systemd-tmpfiles", "--create")
         if has("etc/udev/rules.d/"):
@@ -618,9 +765,14 @@ def _after_deploy() -> list[str]:
 
 def rollback_veloguard() -> str:
     """Put back what the last VeloGuard update changed (files: pacman has no undo)."""
-    if not (UPGRADE_STATE / "last-run.json").exists():
+    try:
+        run = json.loads((UPGRADE_STATE / "last-run.json").read_text())
+    except (OSError, ValueError):
         raise UpdateError("nothing to roll back — no VeloGuard update on record "
-                          "(or it was rolled back already)")
+                          "(or it was rolled back already)") from None
+    run = run if isinstance(run, dict) else {}
+    before = set(_release_files())
+    restores = _rollback_restores(run)
     r = subprocess.run([sys.executable, "-I", str(VELOGUARD_DIR / "provision/sysdeploy.py"),
                         "--rollback", "--root", str(ROOT), "--state", str(UPGRADE_STATE)],
                        capture_output=True, text=True)
@@ -629,7 +781,20 @@ def rollback_veloguard() -> str:
     if _booted():
         subprocess.run(["systemctl", "daemon-reload"], capture_output=True)
     _log(f"VeloGuard rolled back: {r.stdout.strip().splitlines()[0] if r.stdout.strip() else 'done'}")
-    return r.stdout.strip() + "\n(packages pacman upgraded stay upgraded — pacman has no undo)"
+    return "\n".join([r.stdout.strip(), *_reseal_integrity(before, _expectations_put_back(run, restores)),
+                      "(packages pacman upgraded stay upgraded — pacman has no undo)"])
+
+
+def pending_merges() -> list[str]:
+    """Your config files that an update left its own version beside (.vgnew,
+    pacman's rule), not merged yet: kept on the list until they are — a
+    release's policy you never take in is worth more than the deploy's one
+    note. From the deployed release's own file list: nothing is scanned."""
+    try:
+        files = json.loads((UPGRADE_STATE / "manifest.json").read_text())["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return sorted(f"/{rel}" for rel in files if (ROOT / f"{rel}.vgnew").is_file())
 
 
 def update_status() -> str:
@@ -654,6 +819,11 @@ def update_status() -> str:
                      "undo: veloguard-update rollback")
     except (OSError, ValueError, KeyError, TypeError):
         pass
+    waiting = pending_merges()
+    if waiting:
+        lines.append(f"  {len(waiting)} of your config file(s) have an update waiting beside them — "
+                     "compare, take what you want, then delete the .vgnew:")
+        lines += [f"    diff -u {p} {p}.vgnew" for p in waiting]
     if flavour() != "regular":
         lines.append(f"  the {flavour()} flavour (iso/flavours/{flavour()}): updates keep it")
     cfg = settings()

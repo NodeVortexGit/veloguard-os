@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- VeloGuardOS — the Xfce panel as the VeloGuard top bar: the guard menu,
-     apps, workspaces and windows on the left; the clock in the middle; AI plan
+     Hey Guard (its card slides out from under the panel there), apps,
+     workspaces and windows on the left; the clock in the middle; AI plan
      usage, the guard, keyboard layout, Wi-Fi, Bluetooth, volume, battery and
      brightness, power profile, tray, notifications, the quick panel and the
      power menu on the right. The VeloGuard buttons are Generic Monitor plugins
@@ -26,6 +27,7 @@
       </property>
       <property name="plugin-ids" type="array">
         <value type="int" value="1"/>
+        <value type="int" value="20"/>
         <value type="int" value="2"/>
         <value type="int" value="3"/>
         <value type="int" value="4"/>
@@ -50,6 +52,14 @@
   <property name="plugins" type="empty">
     <property name="plugin-1" type="string" value="genmon">
       <property name="command" type="string" value="veloguard-bar veloguard --genmon"/>
+      <property name="update-period" type="int" value="3600000"/>
+      <property name="use-label" type="bool" value="false"/>
+      <property name="text" type="string" value=""/>
+      <property name="enable-single-row" type="bool" value="true"/>
+      <property name="font" type="string" value="JetBrainsMono Nerd Font 11"/>
+    </property>
+    <property name="plugin-20" type="string" value="genmon">
+      <property name="command" type="string" value="veloguard-bar voice --genmon"/>
       <property name="update-period" type="int" value="3600000"/>
       <property name="use-label" type="bool" value="false"/>
       <property name="text" type="string" value=""/>

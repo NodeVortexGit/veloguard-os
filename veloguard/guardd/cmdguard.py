@@ -82,6 +82,8 @@ _RULES: list[tuple[str, str, str]] = [
      "replaces the guard with code that isn't its signed release"),
     ("deny", r"\b(veloguard-update|veloguard\s+update|guardd\s+update)\b.*\srollback\b",
      "rolls the guard back to an older version"),
+    ("deny", r"\b(veloguard|guardd)\s+integrity\s+update\b|\bveloguard-integrity\s+update\b",
+     "re-seals the guard's integrity baseline, so changes to its files stop being reported"),
     # --- warn: what malware and steered agents do ---------------------------
     ("warn", r"\b(curl|wget|fetch)\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b",
      "runs a script straight from the internet"),

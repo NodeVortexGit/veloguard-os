@@ -58,7 +58,7 @@ ShellRoot {
     property bool micMuted: false
     property var plans: []
 
-    // "Hey Guard": the voice pop-up, bottom right (VoicePopup.qml)
+    // "Hey Guard": the voice pop-up, hanging from the bar (VoicePopup.qml)
     VoicePopup { id: voice; shell: root }
 
     IpcHandler {

@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from .actions import Action, ActionType
@@ -262,12 +263,47 @@ class ClaudeAdapter(AIAdapter):
             with urllib.request.urlopen(req, timeout=60) as r:
                 data = json.loads(r.read())
         except urllib.error.HTTPError as e:
-            raise RuntimeError(f"Claude API error {e.code}") from None
+            raise RuntimeError(self._api_error(e)) from None
         except OSError as e:
             raise RuntimeError(f"Claude API unreachable ({e})") from None
         parts = [b.get("text", "") for b in data.get("content", [])
                  if b.get("type") == "text"]
         return "".join(parts).strip()
+
+    def check_model(self) -> str | None:
+        """Does the API have this model? Only a definite no is an answer
+        (a 404 for it); offline, no key, anything else: None — can't tell."""
+        if not self.api_key:
+            return None
+        req = urllib.request.Request(
+            self.API.rsplit("/", 1)[0] + "/models/" + urllib.parse.quote(self.model, safe=""),
+            headers={"x-api-key": self.api_key, "anthropic-version": self.API_VERSION})
+        try:
+            with urllib.request.urlopen(req, timeout=15):
+                return None
+        except urllib.error.HTTPError as e:
+            return self._api_error(e) if e.code == 404 else None
+        except OSError:
+            return None
+
+    def _api_error(self, e: urllib.error.HTTPError) -> str:
+        """What went wrong, in the API's own words (its error body: a type and
+        a message, never the key) — and for a model it doesn't know, which one
+        and where to change it. Model ids aren't checked against a list here:
+        new ones come out, and the API is what knows them."""
+        kind = msg = ""
+        try:
+            err = json.loads(e.read().decode("utf-8", "replace") or "{}").get("error") or {}
+            kind, msg = str(err.get("type", ""))[:60], str(err.get("message", ""))[:300]
+        except (OSError, ValueError, AttributeError):
+            pass
+        text = f"Claude API error {e.code}" + (f" ({kind}{': ' + msg if msg else ''})" if kind or msg else "")
+        if e.code == 404 or kind == "not_found_error":
+            text += (f" — the model {self.model!r} isn't one the API has: set another with "
+                     "`guardd model claude <model>` (models.claude in ~/.config/veloguard/state.json)")
+        elif e.code in (401, 403) or kind in ("authentication_error", "permission_error"):
+            text += " — check the key: `guardd key claude <API_KEY>`"
+        return text
 
     def parse(self, intent: str) -> Action:
         text = self._post(_PARSE_SYSTEM, sanitize_intent(intent), 300)

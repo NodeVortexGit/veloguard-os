@@ -77,8 +77,9 @@ do anything outside policy.
   every brain: switch agents and keep them — same prompt, different brain.
   See [`desktop/agents/`](desktop/agents/).
 - **🎙️ "Hey Guard"** — a local, CPU-light voice assistant on every desktop: say
-  the wake phrase and a Cortana-style VeloGuard card rises from the corner
-  (GNOME: top right), listens, and answers with your chosen brain. **Voice ID**,
+  the wake phrase (or click 󰍬, next to the guard's shield on the bar) and a
+  Cortana-style VeloGuard card slides out from under the bar — and back into it
+  when it's done — listens, and answers with your chosen brain. **Voice ID**,
   Voice Match-style: say a few phrases once and only *your* voice wakes it — a
   friend's "hey guard" is ignored. Nothing but the question leaves the machine.
   See [`veloguard/README.md`](veloguard/README.md#hey-guard--voice-voice-id-and-the-pop-up).

@@ -4,8 +4,10 @@
 //! guardd/integrity.py wrote: {"ts", "files": {path: sha256 | "link:<target>"}})
 //! holds every file that IS the guard. `check` (at boot and every 6 h)
 //! compares; anything changed, added or gone outside a deploy is recorded in
-//! the audit log, saved as an incident and announced. A deploy ends with
-//! `update`, which re-baselines.
+//! the audit log, saved as an incident and announced. `update` re-seals it all
+//! (the person's call — agents are denied it); veloguard-update re-seals only
+//! what an update explains (guardd/integrity.py `reseal`, which asks this check
+//! for its view with `check` into a scratch VELOGUARD_BASELINE).
 //!
 //! Differences from the Python version, on purpose:
 //!   * hidden files are covered: Python's glob skipped them, so the Claude

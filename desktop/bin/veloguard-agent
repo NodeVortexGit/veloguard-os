@@ -211,14 +211,14 @@ case "${1:-}" in
   pick)   pick >/dev/null; exit 0 ;;
   list)   vg agents list; echo; echo "  built in: claude (API key)  ollama (local)"; exit 0 ;;
   test)   b="${2:-$(get_default)}"
-          if is_plugin "$b"; then exec vg agents test "$b"; fi
+          if is_plugin "$b"; then exec veloguard agents test "$b"; fi   # exec runs programs, not vg()
           echo "test is for agent plugins (have: $(plugin_names | tr '\n' ' '))" >&2; exit 2 ;;
   install) shift; install_agents "$@" ;;
   ask)    shift; ask_agent "$@"; exit $? ;;
   connect) shift; exec veloguard-agent-connect "$@" ;;
   prompt) shift; exec veloguard prompt "${@:-show}" ;;
   mcp)    print_mcp; exit 0 ;;
-  setup)  exec vg setup ;;
+  setup)  exec veloguard setup ;;
   -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 

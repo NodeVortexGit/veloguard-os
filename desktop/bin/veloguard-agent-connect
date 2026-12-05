@@ -7,6 +7,15 @@
 #
 #   veloguard-agent-connect [AGENT...]     # default: every installed agent
 #   veloguard-agent connect codex          # same, through the launcher
+#   veloguard-agent-connect --refresh      # after an update: the agents connected
+#                                          # here, when what's shipped has changed
+#
+# Each agent keeps its own copy of the plugin, so an update (a new skill, new
+# tools) reaches it only when it's connected again: --refresh does that at the
+# start of your session (veloguard-agent-refresh.service) and right after
+# `veloguard update`. It remembers which agents were connected and what was
+# shipped then; on a machine connected before it kept that list, it finds them
+# by the plugin they already have.
 #
 #   claude-code  /plugin: the "veloguard" plugin from the OS's own marketplace
 #                (/usr/share/veloguard/agents/claude-plugin, read in place).
@@ -24,7 +33,13 @@
 # own instructions file, so every agent you open follows the same prompt.
 set -uo pipefail
 SHARE="${VELOGUARD_AGENTS_SHARE:-/usr/share/veloguard/agents}"
-STAGE="${XDG_DATA_HOME:-$HOME/.local/share}/veloguard/agent-plugin"   # symlinks resolved
+STATE="${XDG_DATA_HOME:-$HOME/.local/share}/veloguard"
+STAGE="$STATE/agent-plugin"            # symlinks resolved
+CONNECTED="$STATE/agents-connected"    # "AGENT DIGEST": connected here, with what was shipped then
+# Each agent is connected in a process of its own, given this long: an agent's
+# CLI that never answers (a login prompt, the network) costs that much, and the
+# other agents are connected all the same. Its checks have the same bound.
+PER_AGENT="${VELOGUARD_CONNECT_TIMEOUT:-60}"
 HOOK="python3 -I $STAGE/veloguard/hooks/guard_hook.py"
 export PATH="$HOME/.local/bin:$PATH"
 say()  { printf '\033[1;36m[veloguard]\033[0m %s\n' "$*"; }
@@ -130,19 +145,63 @@ else:
 PY
 }
 
+shipped() {   # a digest of everything shipped for the agents
+  (cd "$SHARE" 2>/dev/null && find -L . -type f ! -name '*.pyc' -print0 | LC_ALL=C sort -z \
+     | xargs -0 -r sha256sum) | sha256sum | cut -d' ' -f1
+}
+
+bounded() { timeout -k 5 "$PER_AGENT" "$@" </dev/null 2>/dev/null; }
+
+connected_before() {   # (connected before there was a list) its plugin is there
+  case "$1" in
+    hermes)      [ -d "${HERMES_HOME:-$HOME/.hermes}/plugins/veloguard" ] ;;
+    kimi)        [ -d "${KIMI_CODE_HOME:-$HOME/.kimi-code}/skills/veloguard-guard" ] ;;
+    claude-code) have claude && bounded claude plugin list | grep -q 'veloguard@veloguard' ;;
+    codex)       have codex && bounded codex plugin list | grep -qi 'veloguard' ;;
+    openclaw)    have openclaw && bounded openclaw plugins list | grep -qi 'veloguard' ;;
+    *)           return 1 ;;
+  esac
+}
+
+if [ "${1:-}" = "--one" ]; then        # (internal) one agent, in its own process: the caller bounds it
+  case "${2:-}" in claude-code|codex|hermes|openclaw|kimi) "connect_$2"; exit $? ;; esac
+  exit 1
+fi
+
+now="$(shipped)"
+if [ "${1:-}" = "--refresh" ]; then
+  set --
+  if [ -f "$CONNECTED" ]; then          # the ones connected with something older
+    while read -r a d; do [ -n "$a" ] && [ "$d" != "$now" ] && set -- "$@" "$a"; done < "$CONNECTED"
+  else
+    for a in claude-code codex hermes openclaw kimi; do connected_before "$a" && set -- "$@" "$a"; done
+    # looked once: from now on, the list — each found one owed its refresh
+    # ("-") until it gets it, so one that fails now is tried again next time
+    mkdir -p "$STATE" && { for a in "$@"; do echo "$a -"; done; } > "$CONNECTED"
+  fi
+  [ $# -gt 0 ] || exit 0                # nothing new shipped (or nothing connected)
+fi
+
 want=("$@"); [ ${#want[@]} -gt 0 ] || want=(claude-code codex hermes openclaw kimi)
 stage
-rc=0
+rc=0; ok=()
 for a in "${want[@]}"; do
   case "$a" in claude-code|codex|hermes|openclaw|kimi) ;; *) warn "unknown agent '$a'"; rc=1; continue ;; esac
-  "connect_$a"; r=$?
+  [ -t 1 ] && say "$a: connecting…"
+  timeout -k 5 "$PER_AGENT" bash "${BASH_SOURCE[0]}" --one "$a" </dev/null; r=$?
   case "$r" in
-    0) say "$a: VeloGuard plugin connected" ;;
+    0) say "$a: VeloGuard plugin connected"; ok+=("$a") ;;
     2) say "$a: not installed — skipped" ;;
+    124|137) warn "$a: no answer from its CLI in ${PER_AGENT} s — skipped (later: veloguard-agent connect $a)"; rc=1 ;;
     *) warn "$a: couldn't connect the VeloGuard plugin (try: veloguard-agent connect $a)"; rc=1 ;;
   esac
 done
 if have veloguard; then
   veloguard prompt sync "${want[@]}" 2>/dev/null | grep -v "already has it" || true
+fi
+if [ ${#ok[@]} -gt 0 ]; then   # remembered with what they now have, for the next update
+  mkdir -p "$STATE"             # (one that failed keeps its old line: the next session tries again)
+  { [ -f "$CONNECTED" ] && grep -v -E "^($(IFS='|'; echo "${ok[*]}")) " "$CONNECTED"
+    printf "%s $now\n" "${ok[@]}"; } | LC_ALL=C sort > "$CONNECTED.new" && mv -f "$CONNECTED.new" "$CONNECTED"
 fi
 exit "$rc"

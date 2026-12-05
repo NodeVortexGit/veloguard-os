@@ -340,3 +340,17 @@ class AgentsAndTheUpdater(unittest.TestCase):
                     "sudo veloguard-update apply", "sudo veloguard-update apply --apply --yes",
                     "sudo veloguard-update apply --domain system --apply", "veloguard-update kernel --pending"):
             self.assertEqual(cmdguard.check(cmd)[0], "allow", cmd)
+
+    def test_agents_cant_reseal_the_integrity_baseline(self):
+        """Re-sealing blesses whatever changed in the guard's files: the
+        person does it, in a terminal — an agent asking would blind the check."""
+        sys.path.insert(0, str(HERE.parent))
+        from guardd import cmdguard
+        for cmd in ("sudo veloguard integrity update", "veloguard-elevate -- veloguard integrity update",
+                    "sudo /opt/veloguard/bin/veloguard-integrity update",
+                    "cd /opt/veloguard && sudo python3 -m guardd integrity update"):
+            self.assertEqual(cmdguard.check(cmd)[0], "deny", cmd)
+        for cmd in ("veloguard integrity check", "sudo veloguard integrity check",
+                    "sudo veloguard integrity reseal",          # only the release's own files
+                    "sudo /opt/veloguard/bin/veloguard-integrity check", "veloguard incidents --latest"):
+            self.assertEqual(cmdguard.check(cmd)[0], "allow", cmd)

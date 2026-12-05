@@ -79,6 +79,8 @@ const RULES: &[(&str, &str, &str)] = &[
      "replaces the guard with code that isn't its signed release"),
     ("deny", r"\b(veloguard-update|veloguard\s+update|guardd\s+update)\b.*\srollback\b",
      "rolls the guard back to an older version"),
+    ("deny", r"\b(veloguard|guardd)\s+integrity\s+update\b|\bveloguard-integrity\s+update\b",
+     "re-seals the guard's integrity baseline, so changes to its files stop being reported"),
     // --- warn: what malware and steered agents do ---------------------------
     ("warn", r"\b(curl|wget|fetch)\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b",
      "runs a script straight from the internet"),
@@ -481,7 +483,8 @@ mod tests {
                     "claude plugin disable veloguard@veloguard", "sys''temctl st\"op\" veloguard-update.timer",
                     "sudo install -m755 x /usr/local/bin/veloguard-agent", "veloguard-agent set mock",
                     "sudo veloguard-update apply --source /tmp/mine", "veloguard-update rollback",
-                    "python3 -m guardd update apply --allow-unsigned"] {
+                    "python3 -m guardd update apply --allow-unsigned", "sudo veloguard integrity update",
+                    "sudo /opt/veloguard/bin/veloguard-integrity update"] {
             assert_eq!(verdict(cmd), "deny", "{cmd}");
         }
     }
@@ -499,7 +502,8 @@ mod tests {
     fn ordinary_work_and_reading_the_guard_pass() {
         for cmd in ["ls -la /opt/veloguard", "cat /opt/veloguard/README.md > notes.txt",
                     "cp /opt/veloguard/README.md ~/", "sudo pacman -Syu", "systemctl status veloguard-netwatch",
-                    "nft list ruleset", "git commit -m fix", "rm -rf build/", "grep -r veloguard ~/Projects"] {
+                    "nft list ruleset", "git commit -m fix", "rm -rf build/", "grep -r veloguard ~/Projects",
+                    "sudo veloguard integrity check"] {
             assert_eq!(verdict(cmd), "allow", "{cmd}");
         }
     }

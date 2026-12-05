@@ -1,0 +1,16 @@
+// VeloGuardOS Waybar — modules VeloGuard added to the bar after your
+// ~/.config/waybar/config.jsonc was made. The niri and COSMIC bars include
+// this after your config, so a module you define there wins and one your
+// config doesn't have yet still works. (Waybar: of two included files, the
+// first one's keys win.)
+{
+  // "Hey Guard": the voice card hangs from the bar under this button and the
+  // shield — click: ask (click again: put it away); right-click: Voice ID.
+  // No tooltip: the pointer is still on the button, and it would cover the card.
+  "custom/voice": {
+    "format": "󰍬",
+    "tooltip": false,
+    "on-click": "veloguard-voice toggle",
+    "on-click-right": "veloguard-voice setup"
+  }
+}

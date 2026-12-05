@@ -136,14 +136,25 @@ def _setup_snn() -> None:
     print("    (model code pending: intents will say so until it lands in guardd/snn.py)")
 
 
+def _unknown_claude_model(model: str) -> str | None:
+    """The API's no for a Claude model id, asked when it's set rather than at
+    the first question (None: it has it — or there's no telling: offline, no key)."""
+    from .ai_adapter import ClaudeAdapter
+    return ClaudeAdapter(model=model, api_key=state.get_key("claude")).check_model()
+
+
 def _setup_claude() -> None:
     print("\n  Claude (Anthropic API) — most capable brain. Only the intent/"
           "prompt leaves the box; the key is stored chmod 600 and never logged.")
     key = _ask("  API key (blank keeps existing / uses $ANTHROPIC_API_KEY)")
     if key:
         state.set_key("claude", key)
-    model = _ask("  model", state.model_for("claude"))
-    if model:
+    old = state.model_for("claude")
+    model = _ask("  model", old)
+    problem = _unknown_claude_model(model) if model and model != old else None
+    if problem:
+        print(f"  ✗ {problem} — keeping '{old}'")
+    elif model:
         state.set_model("claude", model)
     state.set_active("claude")
     record({"control": "setup", "plane": "claude",
@@ -234,6 +245,12 @@ def _setup_voice() -> None:
         print(f"  ✗ {e} — keeping '{old}'")
         ww = old
     memory.set_pref("wake_word", ww)
+    if ww != old:                     # a listener that's running reads the phrase as it starts
+        try:
+            subprocess.run(["systemctl", "--user", "try-restart", "veloguard-voice.service"],
+                           capture_output=True, timeout=30, check=False)
+        except (OSError, subprocess.SubprocessError):
+            pass
     if not (models / "kws").is_dir() or not shutil.which("veloguard-voice"):
         print(f"  wake phrase: '{ww}'. The voice engines aren't installed yet:"
               "\n    sudo /opt/veloguard/provision/install-voice.sh   then: veloguard-voice on")
@@ -912,17 +929,30 @@ def _run_safe(rest: list[str]) -> int:
 # ===========================================================================
 
 def _integrity(rest: list[str]) -> int:
-    """guardd integrity update | check — the guard checks its own files.
+    """guardd integrity check | update | reseal — the guard checks its own files.
     The Rust check (rust/src/integrity.rs: covers hidden plugin files too, and
-    never loses a finding) runs when installed root-owned; this is the fallback."""
-    rs = Path(__file__).resolve().parent.parent / "bin" / "veloguard-integrity"
-    try:
-        st = rs.stat()
-        if st.st_uid == 0 and not st.st_mode & 0o022 and os.access(rs, os.X_OK):
-            os.execv(str(rs), [str(rs), *(rest or ["check"])])
-    except OSError:
-        pass
+    never loses a finding) runs when installed root-owned; this is the fallback.
+    `reseal` (here, not in Rust: it needs the updater's record) re-seals only
+    the files that are exactly what the deployed release put there."""
     from . import incident, integrity
+    if rest and rest[0] == "reseal":
+        if os.geteuid() != 0:
+            print("integrity needs root (the baseline is root-only)", file=sys.stderr)
+            return 2
+        from . import updater
+        try:
+            with updater.Lock():
+                print("\n".join(updater.reseal_to_release()))
+        except updater.UpdateError as e:
+            print(f"integrity reseal: {e}", file=sys.stderr)
+            return 1
+        return 0
+    rs = integrity.rust_helper()
+    if rs:
+        try:
+            os.execv(str(rs), [str(rs), *(rest or ["check"])])
+        except OSError:
+            pass
     sub = rest[0] if rest else "check"
     if os.geteuid() != 0:
         print("integrity needs root (the baseline is root-only)", file=sys.stderr)
@@ -1281,6 +1311,10 @@ def _control(argv: list[str]) -> int:
             print(f"unknown provider {provider!r} "
                   f"(choices: {', '.join(state.providers())})", file=sys.stderr)
             return 2
+        problem = _unknown_claude_model(rest[1]) if provider == "claude" and len(rest) > 1 else None
+        if problem:
+            print(f"not switched: {problem}", file=sys.stderr)
+            return 2
         state.set_active(provider)
         msg = f"active AI plane → {provider}"
         if len(rest) > 1:
@@ -1318,6 +1352,12 @@ def _control(argv: list[str]) -> int:
         if provider not in state.providers() or provider == "mock":
             print(f"cannot set a model for {provider!r}", file=sys.stderr)
             return 2
+        if provider == "claude":            # asked now, not at the first question
+            problem = _unknown_claude_model(model)
+            if problem:
+                print(f"not set: {problem}", file=sys.stderr)
+                record({"control": "model", "provider": provider, "model": model, "result": "unknown model"})
+                return 2
         state.set_model(provider, model)
         print(f"{provider} model → {model}")
         record({"control": "model", "provider": provider,

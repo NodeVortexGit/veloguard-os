@@ -41,19 +41,32 @@ fn chown_wheel(p: &std::path::Path) {
 }
 
 /// Save one incident; Err says why (the caller still reports the finding).
+/// `<stem>.json` — or `<stem>-2.json`, `-3`… when two land in the same second
+/// (an id is the second it happened: the second one used to be lost).
+fn create_unique(d: &std::path::Path, stem: &str) -> std::io::Result<(String, std::fs::File, PathBuf)> {
+    for n in 1..1000 {
+        let id = if n == 1 { stem.to_string() } else { format!("{stem}-{n}") };
+        let f = d.join(format!("{id}.json"));
+        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o640).open(&f) {
+            Ok(fh) => return Ok((id, fh, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, format!("999 {stem} incidents in one second")))
+}
+
 pub fn save(kind: &str, title: &str, details: Value, notify: bool) -> Result<Value, String> {
     let ts = sys::now();
-    let id = format!("{}-{kind}", sys::strftime("%Y%m%d-%H%M%S", ts));
-    let inc = json!({"id": id, "ts": ts, "iso": sys::strftime("%Y-%m-%dT%H:%M:%S", ts), "kind": kind,
-                     "title": title, "details": details});
     let d = store();
     std::fs::create_dir_all(&d).map_err(|e| format!("can't create {}: {e}", d.display()))?;
     chown_wheel(&d);
     let mode = if sys::euid() == 0 && wheel_gid().is_some() { 0o750 } else { 0o700 };
     let _ = std::fs::set_permissions(&d, std::fs::Permissions::from_mode(mode));
-    let f = d.join(format!("{id}.json"));
-    let mut fh = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o640).open(&f)
-        .map_err(|e| format!("can't write {}: {e}", f.display()))?;
+    let (id, mut fh, f) = create_unique(&d, &format!("{}-{kind}", sys::strftime("%Y%m%d-%H%M%S", ts)))
+        .map_err(|e| format!("can't write an incident in {}: {e}", d.display()))?;
+    let inc = json!({"id": id, "ts": ts, "iso": sys::strftime("%Y-%m-%dT%H:%M:%S", ts), "kind": kind,
+                     "title": title, "details": details});
     fh.write_all(serde_json::to_string_pretty(&inc).unwrap_or_default().as_bytes())
         .map_err(|e| format!("can't write {}: {e}", f.display()))?;
     chown_wheel(&f);
@@ -125,6 +138,16 @@ pub fn announce(inc: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_in_one_second_both_kept() {
+        let d = std::env::temp_dir().join(format!("vg-rs-inc-ids-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let ids: Vec<String> = (0..3).map(|_| create_unique(&d, "20261205-120000-integrity").unwrap().0).collect();
+        assert_eq!(ids, ["20261205-120000-integrity", "20261205-120000-integrity-2", "20261205-120000-integrity-3"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn saves_the_same_shape_as_python() {

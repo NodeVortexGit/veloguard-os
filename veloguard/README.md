@@ -198,7 +198,11 @@ Nothing above waits to be asked any more:
   data; a virus sample is first **detonated in the Firecracker micro-VM** (no
   network) and what it did goes into the report. The notification carries the
   verdict and the buttons (Kill it / Let it run, Delete / Restore, Open report,
-  Investigate). 8 reports an hour, 40 a day, one per attacker IP per 12 h.
+  Investigate) for 2 minutes, like the Approve / Deny dialog: no answer, nothing
+  is done (what was frozen stays frozen, quarantined stays quarantined), the
+  balloon stays as a plain note, and you decide later with your agent
+  (`veloguard-agent ask --incident ID`). 8 reports an hour, 40 a day, one per
+  attacker IP per 12 h.
 
 `veloguard watch status` · `veloguard detonate FILE` · reports in
 `~/.local/share/veloguard/reports`.
@@ -235,12 +239,15 @@ Opt-in, per person, and entirely local on the CPU (`guardd/voice.py`, the
 | **wake** | sherpa-onnx's open-vocabulary keyword spotter (3.3 M params, int8): any phrase you pick in `veloguard setup`, no training. It runs only while someone is speaking (silero VAD), on two phase-shifted streams — about 3% of one core while it waits. |
 | **Voice ID** | Voice Match-style: say the phrase three times, then two short questions (the pop-up walks you through it: the quick panel's *Voice ID*, or `veloguard-voice setup`). A CAM++ speaker embedding checks every wake against your voiceprint, with a threshold calibrated on your own samples; anyone else's "hey guard" is ignored, silently. The voiceprint stays in `~/.local/share/veloguard` (0600); `veloguard-voice forget` deletes it. |
 | **answer** | Whisper (base.en, int8) writes the question down; your brain answers in one to three sentences, with a line of what the guard sees (network, trust, VPN) and your standing instructions; Piper says it when the moment allows. Nothing answers while the session is locked. |
-| **pop-up** | the same VeloGuard card everywhere: bottom right on Hyprland, niri, COSMIC, Xfce and i3 (Quickshell, `VoicePopup.qml`), top right on GNOME (the VeloGuard extension). The halo follows your voice, spins while it thinks, bounces while it speaks; ✕ stops it mid-sentence. |
+| **pop-up** | the same VeloGuard card everywhere, hanging from the bar like Cortana's from the taskbar: it slides out from under the bar's edge at the bar's start — under the guard's shield and the Hey Guard button (󰍬) next to it — and slides back in when it's done, never fading in or out of thin air. Hyprland, niri, COSMIC, Xfce and i3: Quickshell, `VoicePopup.qml` (a bar on the bottom or a side works too: `veloguard-bar anchor` finds it); GNOME: the VeloGuard extension, from the top bar. The halo follows your voice, spins while it thinks, bounces while it speaks; ✕ stops it mid-sentence. The bar button asks (no wake phrase needed), click it again to put the card away; right-click: Voice ID. |
 
 ```bash
 veloguard-voice on            # listen for the wake phrase (and at every login)
+                              # (a phrase it can't listen for: it says so on screen and
+                              # answers to "Hey Guard" until you pick another in setup)
 veloguard-voice setup         # Voice ID, in the pop-up
 veloguard-voice listen        # ask without the wake phrase
+veloguard-voice toggle        # what the bar's Hey Guard button does: the card out, or back in
 veloguard-voice demo          # a stand-in daemon, to look at the pop-up
 veloguard-voice off
 ```
@@ -305,9 +312,21 @@ Without a terminal (an agent, a script) `apply` only previews until it gets
 - **Nobody's data or choices** (`provision/sysdeploy.py`, pacman's rules):
   `/home`, `/root`, the guard's state, the AI venv and voice models are never
   written; a config file you edited stays as it is and the new one lands beside
-  it as `.vgnew`; VeloGuard's own code you edited is replaced, your copy kept in
-  the backup; units are enabled only when they are new, and what you enabled or
-  disabled stays so; a file a release drops is removed only if untouched.
+  it as `.vgnew` (`veloguard update status` keeps listing it, and your agent sees
+  it in `system_state`, until you merge it or delete the `.vgnew`); VeloGuard's
+  own code you edited is replaced, your copy kept in the backup; units are
+  enabled only when they are new, and what you enabled or disabled stays so; a
+  file a release drops is removed only if untouched.
+- **The guard's self-check keeps up** (`veloguard integrity`, every 6 h): an
+  update re-seals its baseline for what the update explains — a guard file that
+  is now exactly the release's, our `.vgnew` beside your edited config, a file
+  the release took away (after `rollback`: what it put back). Any other change
+  keeps the old expectation and is still reported, so an update never blesses an
+  edit nobody made through it. After an update by an older updater (one that
+  didn't re-seal yet): `sudo veloguard integrity reseal` seals what is exactly
+  the deployed release's, nothing else. To accept changes of your own:
+  `sudo veloguard integrity check` (what differs), then
+  `sudo veloguard integrity update` — yours to run: agents are refused it.
 - **system — `pacman -Syu` first** (a new VeloGuard may need new packages), with
   VeloGuard's own packages (the Hyprland fork, Albert) as a repository for that
   transaction: when Arch moves a library they link, a release's rebuild goes in

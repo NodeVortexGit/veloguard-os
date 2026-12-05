@@ -1,11 +1,12 @@
 // VeloGuardOS Waybar on niri — the same bar as on VeloGuard Hyprland. Every
 // module's settings come from your ~/.config/waybar/config.jsonc (edit them
-// there; both desktops follow); only the module lists differ: niri's
+// there; both desktops follow) — modules.jsonc only fills in ones VeloGuard
+// added after your config was made; only the module lists differ: niri's
 // workspaces, window title and keyboard layout. (Waybar: the including file's
-// keys win over the included one's.)
+// keys win over the included ones', and the first include's over the next.)
 {
-  "include": ["~/.config/waybar/config.jsonc"],
-  "modules-left": ["custom/veloguard", "niri/workspaces", "niri/window"],
+  "include": ["~/.config/waybar/config.jsonc", "/usr/share/veloguard/desktop/waybar/modules.jsonc"],
+  "modules-left": ["custom/veloguard", "custom/voice", "niri/workspaces", "niri/window"],
   "modules-center": ["clock"],
   "modules-right": [
     "custom/ai-usage",
