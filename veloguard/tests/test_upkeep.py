@@ -490,5 +490,71 @@ class ConfigSaysWhatRuns(unittest.TestCase):
         self.assertEqual(cfg["adapter"], "mock")                        # the factory default, unchanged
 
 
+
+class AnyLocalVoice(unittest.TestCase):
+    """VELOGUARD_TTS=cmd: any local TTS speaks the answers — a command
+    template (VELOGUARD_TTS_CMD) with {text} and, for engines that write a
+    file instead of playing it, {wav}. No stand-in binary needed (Kokoro ran
+    through a fake `indextts2` that exec'd another program)."""
+
+    def setUp(self):
+        from guardd import voice
+        self.voice = voice
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = Path(self.tmp.name)
+        self.log = self.d / "argv.jsonl"
+        for name, body in {
+            # the owner's agent's own: speaks by itself (af_bella)
+            "akira-tts": 'import json,os,sys\nopen(os.environ["LOG"],"a").write(json.dumps(sys.argv[1:])+"\\n")',
+            # one that writes a WAV and leaves the playing to us
+            "file-tts": 'import json,os,sys\nopen(os.environ["LOG"],"a").write(json.dumps(sys.argv[1:])+"\\n")\n'
+                        'out=sys.argv[sys.argv.index("--out")+1]\nopen(out,"wb").write(b"RIFF....WAVE")',
+            # one that reads the text on stdin
+            "stdin-tts": 'import json,os,sys\nopen(os.environ["LOG"],"a").write(json.dumps(["stdin",sys.stdin.read()])+"\\n")',
+            "paplay": 'import json,os,sys\nopen(os.environ["LOG"],"a").write(json.dumps(["paplay"]+sys.argv[1:])+"\\n")',
+        }.items():
+            p = self.d / name
+            p.write_text(f"#!{sys.executable}\n{body}\n")
+            p.chmod(0o755)
+        env = {"PATH": f"{self.d}:{os.environ['PATH']}", "LOG": str(self.log), "VELOGUARD_TTS": "cmd"}
+        p = mock.patch.dict(os.environ, env)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def said(self, template, text):
+        procs = []
+        with mock.patch.dict(os.environ, {"VELOGUARD_TTS_CMD": template}):
+            self.voice.speak(text, procs.append)
+        calls = [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+        return calls, procs
+
+    def test_the_owners_voice_without_a_shim(self):
+        calls, procs = self.said("akira-tts --voice af_bella --text {text}", "You're on Cafe Guest.")
+        self.assertEqual(calls, [["--voice", "af_bella", "--text", "You're on Cafe Guest."]])
+        self.assertEqual(len(procs), 1)                               # ✕ can stop it mid-sentence
+
+    def test_the_answer_is_one_argument_never_a_shell(self):
+        nasty = 'a"; touch /tmp/pwned; echo "b $(id) `id` {wav}'
+        calls, _ = self.said("akira-tts --text={text}", nasty)
+        self.assertEqual(calls, [["--text=" + nasty]])
+
+    def test_a_tts_that_writes_a_wav_is_played(self):
+        calls, procs = self.said("file-tts --voice x --out {wav} {text}", "hello")
+        self.assertEqual(calls[0][:3], ["--voice", "x", "--out"])
+        self.assertTrue(calls[0][3].endswith(".wav"))
+        self.assertEqual(calls[1], ["paplay", calls[0][3]])             # the player gets the file
+        self.assertEqual(len(procs), 1)                                # the player is what ✕ stops
+
+    def test_no_text_placeholder_means_stdin(self):
+        calls, _ = self.said("stdin-tts", "read me")
+        self.assertEqual(calls, [["stdin", "read me"]])
+
+    def test_misconfigured_is_silent_not_a_crash(self):
+        for template in ("", "no-such-tts-binary {text}", 'unbalanced "quote {text}'):
+            calls, procs = self.said(template, "x")
+            self.assertEqual((calls, procs), ([], []), template)
+
+
 if __name__ == "__main__":
     unittest.main()

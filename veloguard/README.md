@@ -252,6 +252,21 @@ veloguard-voice demo          # a stand-in daemon, to look at the pop-up
 veloguard-voice off
 ```
 
+**Your own voice:** any local TTS can speak the answers instead of Piper:
+`VELOGUARD_TTS=cmd` and a command template in `VELOGUARD_TTS_CMD`. It's split
+like a shell would split it but never run through one: `{text}` is the answer
+(always one argument), `{wav}` a file for engines that write instead of play
+(VeloGuard plays it), and with no `{text}` the answer goes on stdin. Put both in
+the listener's environment, then restart it:
+
+```bash
+systemctl --user edit veloguard-voice    # [Service]
+#   Environment=VELOGUARD_TTS=cmd
+#   Environment="VELOGUARD_TTS_CMD=my-tts --voice af_bella --text {text}"       # plays it itself
+#   Environment="VELOGUARD_TTS_CMD=piper --model /path/voice.onnx --output_file {wav}"   # text on stdin
+systemctl --user restart veloguard-voice
+```
+
 ## Virtualization layer — run uncertain apps in a "digital layer"
 
 When the AI or you are unsure about a program but you still want to run it, the
