@@ -49,14 +49,24 @@ def _readable_dirs() -> list[Path]:
     return out
 
 
+def _create(d: Path, stem: str) -> tuple[str, int, Path]:
+    """<stem>.json — or <stem>-2.json, -3… when two land in the same second
+    (an id is the second it happened: the second one used to crash, lost)."""
+    for n in range(1, 1000):
+        iid = stem if n == 1 else f"{stem}-{n}"
+        f = d / f"{iid}.json"
+        try:
+            return iid, os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640), f
+        except FileExistsError:
+            continue
+    raise FileExistsError(f"999 {stem} incidents in one second")
+
+
 def save(kind: str, title: str, details: dict, notify: bool = True) -> dict:
     ts = time.time()
-    iid = time.strftime("%Y%m%d-%H%M%S", time.localtime(ts)) + f"-{kind}"
+    iid, fd, f = _create(incident_dir(), time.strftime("%Y%m%d-%H%M%S", time.localtime(ts)) + f"-{kind}")
     inc = {"id": iid, "ts": ts, "iso": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(ts)),
            "kind": kind, "title": title, "details": details}
-    d = incident_dir()
-    f = d / f"{iid}.json"
-    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
     with os.fdopen(fd, "w") as fh:
         json.dump(inc, fh, indent=2, default=str)
     if os.geteuid() == 0:

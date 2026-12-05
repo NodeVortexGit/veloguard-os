@@ -1542,6 +1542,18 @@ class LocalPkgCheck(unittest.TestCase):
         self.assertIn("rebuild.sh", err)
 
 
+class IncidentIds(unittest.TestCase):
+    def test_two_in_one_second_are_both_kept(self):
+        from guardd import incident
+        with mock.patch.object(incident.time, "time", return_value=1764936000.25), \
+             mock.patch.object(incident, "announce"):
+            a = incident.save("integrity", "first", {"n": 1})
+            b = incident.save("integrity", "second", {"n": 2})
+        self.assertEqual(b["id"], a["id"] + "-2")
+        self.assertEqual(incident.get(b["id"])["title"], "second")
+        self.assertEqual(incident.get(a["id"])["title"], "first")
+
+
 class IncidentHandOff(unittest.TestCase):
     def test_the_watch_announces_when_it_runs(self):
         from guardd import incident
