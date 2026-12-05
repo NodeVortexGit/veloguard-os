@@ -308,6 +308,14 @@ Without a terminal (an agent, a script) `apply` only previews until it gets
   it as `.vgnew`; VeloGuard's own code you edited is replaced, your copy kept in
   the backup; units are enabled only when they are new, and what you enabled or
   disabled stays so; a file a release drops is removed only if untouched.
+- **The guard's self-check keeps up** (`veloguard integrity`, every 6 h): an
+  update re-seals its baseline for what the update explains — a guard file that
+  is now exactly the release's, our `.vgnew` beside your edited config, a file
+  the release took away (after `rollback`: what it put back). Any other change
+  keeps the old expectation and is still reported, so an update never blesses an
+  edit nobody made through it. To accept changes of your own:
+  `sudo veloguard integrity check` (what differs), then
+  `sudo veloguard integrity update` — yours to run: agents are refused it.
 - **system — `pacman -Syu` first** (a new VeloGuard may need new packages), with
   VeloGuard's own packages (the Hyprland fork, Albert) as a repository for that
   transaction: when Arch moves a library they link, a release's rebuild goes in

@@ -18,7 +18,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 SKIP_DIRS = {".git", "target", "node_modules", "work", "__pycache__", "out"}
 
-FUNC_DEF = re.compile(r"^\s*(?:function\s+([A-Za-z_][\w-]*)|([A-Za-z_][\w-]*)\s*\(\s*\))", re.M)
+FUNC_DEF = re.compile(r"^\s*(?:function\s+([A-Za-z_][\w-]*)|([A-Za-z_][\w-]*)\s*\(\s*\))", re.MULTILINE)
 # `exec` where a command starts: line start, after ; & | ( ) { or a keyword.
 EXEC_AT = re.compile(r"(?:^|[;&|(){!]|\b(?:then|else|do|elif)\b)\s*exec\b((?:[ \t]+[^\s;&|)]+)*)")
 
@@ -68,7 +68,7 @@ class ShellScripts(unittest.TestCase):
     def test_they_parse(self):
         bad = []
         for p in shell_scripts():
-            r = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)
+            r = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True, check=False)
             if r.returncode:
                 bad.append(f"{p.relative_to(REPO)}: {r.stderr.strip()}")
         self.assertEqual(bad, [])
@@ -106,7 +106,7 @@ class VeloguardAgent(unittest.TestCase):
             env.pop("WAYLAND_DISPLAY", None)
             env.pop("DISPLAY", None)
             return subprocess.run(["bash", str(REPO / "desktop/bin/veloguard-agent"), *args],
-                                  capture_output=True, text=True, env=env, timeout=60)
+                                  capture_output=True, text=True, env=env, timeout=60, check=False)
 
     def test_setup(self):
         r = self.run_agent("setup")

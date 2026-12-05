@@ -31,8 +31,8 @@ os.environ["VELOGUARD_STATE"] = _TMP
 os.environ["VELOGUARD_AUDIT_LOG"] = os.path.join(_TMP, "audit.log")
 
 os.environ["VELOGUARD_NO_ASK"] = "1"   # never pop an Approve/Deny dialog during tests
-from guardd import (audit, dispatch, executor, honeypot, mcp_server,  # noqa: E402
-                    policy, updater, vlayer)
+from guardd import (audit, dispatch, executor, honeypot, integrity,  # noqa: E402
+                    mcp_server, policy, updater, vlayer)
 from guardd.actions import Action, ActionType  # noqa: E402
 
 
@@ -590,7 +590,7 @@ if [ -f "$S/conf/extra.txt" ]; then cp "$S/conf/extra.txt" "$R/opt/veloguard/ext
 """
 
     def setUp(self):
-        self.d = Path(tempfile.mkdtemp(prefix="vg-rel-"))
+        self.d = Path(os.path.realpath(tempfile.mkdtemp(prefix="vg-rel-")))
         self.addCleanup(subprocess.run, ["rm", "-rf", "--", str(self.d)])
         key = self.d / "k.pem"
         subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(key)],
@@ -622,6 +622,9 @@ if [ -f "$S/conf/extra.txt" ]; then cp "$S/conf/extra.txt" "$R/opt/veloguard/ext
             "ROOT": self.root, "LOCK": self.d / "lock"}.items()]
         self.patches += [mock.patch.object(updater, "_booted", return_value=False),
                          mock.patch.object(updater, "_log")]
+        self.patches += [mock.patch.object(integrity, k, v) for k, v in {   # the guard's self-check
+            "BASELINE": self.d / "integrity.json", "RUST": self.d / "no-rust-helper",
+            "COVERED": [f"{self.root}/opt/veloguard/**", f"{self.root}/etc/veloguard/**"]}.items()]
         for p in self.patches:
             p.start()
             self.addCleanup(p.stop)
@@ -735,6 +738,75 @@ if [ -f "$S/conf/extra.txt" ]; then cp "$S/conf/extra.txt" "$R/opt/veloguard/ext
         self.assertEqual(updater.deployed_commit(), "")
         with self.assertRaisesRegex(updater.UpdateError, "nothing to roll back"):
             updater.rollback_veloguard()
+
+    def findings(self) -> dict:
+        r = integrity.check()
+        return {k: [Path(f).relative_to(self.root).as_posix() for f in v] for k, v in r.items()}
+
+    def test_an_update_reseals_only_what_it_put_there(self):
+        self.deploy(self.A)
+        integrity.update()                                           # the first check's baseline
+        self.assertEqual(self.findings(), {"changed": [], "added": [], "removed": []})
+        (self.root / "etc/veloguard/app.conf").write_text("setting=mine\n")   # never sealed
+        (self.root / "opt/veloguard/evil.py").write_text("import os\n")      # nobody's release
+        out = updater.apply_veloguard(updater.fetch_release(self.manifest(self.B)), dry_run=False)
+        self.assertIn("integrity: re-sealed 3 guard file(s)", out)  # VERSION, extra.txt, app.conf.vgnew
+        self.assertIn("2 guard file(s) differ from the baseline and no update explains them", out)
+        self.assertEqual(self.findings(), {"changed": ["etc/veloguard/app.conf"],
+                                           "added": ["opt/veloguard/evil.py"], "removed": []})
+        self.assertEqual(os.stat(integrity.BASELINE).st_mode & 0o777, 0o600)
+        entry = json.loads(Path(os.environ["VELOGUARD_AUDIT_LOG"]).read_text().splitlines()[-1])
+        self.assertEqual((entry["action"], entry["by"], len(entry["sealed"])), ("reseal", "veloguard-update", 3))
+
+        out = updater.rollback_veloguard()                           # and back: sealed as it was
+        self.assertIn("integrity: re-sealed 3 guard file(s)", out)
+        self.assertEqual((self.root / "opt/veloguard/VERSION").read_text(), "0.1.0\n")
+        self.assertEqual(self.findings(), {"changed": ["etc/veloguard/app.conf"],
+                                           "added": ["opt/veloguard/evil.py"], "removed": []})
+
+    def test_update_then_rollback_doesnt_bless_what_it_put_back(self):
+        """A tampered file an update replaced comes back with the rollback —
+        and is reported again, against what the baseline expected before."""
+        self.deploy(self.A)
+        integrity.update()
+        (self.root / "opt/veloguard/VERSION").write_text("0.1.0 and a backdoor\n")
+        out = updater.apply_veloguard(updater.fetch_release(self.manifest(self.B)), dry_run=False)
+        self.assertIn("integrity: re-sealed", out)
+        self.assertEqual(self.findings(), {"changed": [], "added": [], "removed": []})   # replaced
+        out = updater.rollback_veloguard()
+        self.assertEqual((self.root / "opt/veloguard/VERSION").read_text(), "0.1.0 and a backdoor\n")
+        self.assertIn("1 guard file(s) differ from the baseline", out)
+        self.assertEqual(self.findings(), {"changed": ["opt/veloguard/VERSION"], "added": [], "removed": []})
+
+    def test_no_baseline_yet_means_nothing_to_reseal(self):
+        out = updater.apply_veloguard(updater.fetch_release(self.manifest(self.B)), dry_run=False)
+        self.assertNotIn("integrity", out)
+        self.assertFalse(integrity.BASELINE.exists())                # the first check takes one
+
+    def test_the_next_update_heals_one_that_wasnt_sealed(self):
+        """A system updated by an updater from before the re-seal: its next
+        update seals every file that is exactly the release's."""
+        self.deploy(self.A)
+        integrity.update()
+        with mock.patch.object(updater, "_reseal_integrity", return_value=[]):
+            self.deploy(self.B)
+        self.assertEqual(self.findings(), {"changed": ["etc/veloguard/app.conf", "opt/veloguard/VERSION"],
+                                           "added": ["opt/veloguard/extra.txt"], "removed": []})
+        self.git("commit", "-q", "--allow-empty", "-m", "D")     # the next release: same files
+        out = updater.apply_veloguard(updater.fetch_release(self.manifest(self.git("rev-parse", "HEAD"))),
+                                      dry_run=False)
+        self.assertIn("integrity: re-sealed 3 guard file(s)", out)
+        self.assertEqual(self.findings(), {"changed": [], "added": [], "removed": []})
+
+    def test_the_rust_check_is_asked_for_its_view(self):
+        helper = self.d / "veloguard-integrity"
+        helper.write_text('#!/bin/sh\n[ "$1" = check ] && [ ! -e "$VELOGUARD_BASELINE" ] || exit 9\n'
+                          'printf \'{"ts": 1, "files": {"/opt/veloguard/.hidden": "abc"}}\' > "$VELOGUARD_BASELINE"\n')
+        helper.chmod(0o755)
+        integrity.BASELINE.write_text('{"ts": 1, "files": {"/x": "1"}}')
+        with mock.patch.object(integrity, "rust_helper", return_value=helper):
+            self.assertEqual(integrity.current(), {"/opt/veloguard/.hidden": "abc"})
+        self.assertEqual(integrity.baseline(), {"/x": "1"})           # the real one: untouched
 
     def test_a_checkout_goes_in_as_it_is_and_a_branch_unsigned(self):
         (self.origin / "conf/app.conf").write_text("setting=wip\n")      # not committed
@@ -1695,6 +1767,7 @@ class RustCmdGuard(unittest.TestCase):
               "/dev/tcp/203.0.113.9/4444", "mkfs.ext4", "wipefs", "ufw", "iptables", "-F", "setenforce", "0",
               "veloguard-update", "update", "apply", "--source", "--allow-unsigned", "--allow-downgrade",
               "rollback", "sysdeploy.py", "/var/cache/veloguard/upgrade", "/etc/veloguard/upgrade.conf",
+              "integrity", "veloguard-integrity", "/opt/veloguard/bin/veloguard-integrity", "check",
               "'", '"', "`", "\\", "\\\n", "\n", "\r\n", "\t", "\x1c", "\u2003", "\u3000", "  ", "'sys''temctl'",
               '"/opt/vel"oguard', "Σ", "ΣA", "İ", "K", "ẞ", "ﬁle", "-i.bak", "--", "x", "build/", "README.md",
               "~root/x", "../opt/veloguard", "//opt/veloguard", "$home/.config/veloguard/x"]
