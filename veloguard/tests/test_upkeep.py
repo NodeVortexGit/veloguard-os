@@ -630,5 +630,19 @@ class SessionStartWithoutJournal(unittest.TestCase):
             self.assertTrue((d / "ran").exists())
 
 
+
+class IsoBuildFromAFreshClone(unittest.TestCase):
+    """`bash iso/build.sh` as the README says, on a fresh clone: WORK defaults
+    to $REPO/work/<flavour>, whose parent doesn't exist yet — mkarchiso's
+    realpath failed on it before building anything. (CI passes WORK=/tmp/work.)
+    mkarchiso still creates WORK itself (so -r removes it); only its parent."""
+
+    def test_the_work_directorys_parent_is_made(self):
+        sh = (REPO / "iso/build.sh").read_text()
+        mk = sh.index('mkdir -p "$(dirname "$WORK")"')
+        self.assertLess(mk, sh.index("mkarchiso -v"))
+        self.assertNotIn('mkdir -p "$WORK"', sh)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -303,6 +303,9 @@ fi
 #    mkarchiso removes only a work directory it created itself: let it.
 mkdir -p "$OUT"
 if [ -d "$WORK" ]; then rmdir -- "$WORK"; fi          # (empty: checked above)
+# …but its parent has to be there: mkarchiso's realpath fails on a path whose
+# parent is missing — the default $REPO/work/<flavour> on a fresh clone
+mkdir -p "$(dirname "$WORK")"
 mkarchiso -v -r -w "$WORK" -o "$OUT" "$PROFILE"
 echo "✅ $FLAVOUR ISO written to: $OUT"
 ls -lh "$OUT"/"$(fconf ISO_NAME veloguardos)"-*.iso
