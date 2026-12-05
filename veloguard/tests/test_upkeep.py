@@ -556,5 +556,56 @@ class AnyLocalVoice(unittest.TestCase):
             self.assertEqual((calls, procs), ([], []), template)
 
 
+
+class KernelForThisArchOnly(unittest.TestCase):
+    """ARM, step one: a manifest names a kernel per architecture, and a
+    machine is only ever offered its own. Every manifest so far has one
+    block — the x86_64 kernel — and keeps working as that."""
+
+    K86 = {"version": "7.0", "base_tag": "v7.0", "package": "linux-veloguard-7.0-1-x86_64.pkg.tar.zst",  # noqa: RUF012 — read-only fixture
+           "artifact": "https://example.invalid/k86.pkg.tar.zst", "sha256": "a" * 64}
+    KARM = {"version": "7.0", "base_tag": "v7.0", "package": "linux-veloguard-7.0-1-aarch64.pkg.tar.zst",  # noqa: RUF012 — read-only fixture
+            "artifact": "https://example.invalid/karm.pkg.tar.zst", "sha256": "b" * 64}
+
+    def setUp(self):
+        from guardd import updater
+        self.u = updater
+
+    def on(self, machine):
+        return mock.patch.object(self.u, "machine", return_value=machine)
+
+    def test_the_old_single_block_is_x86_64s(self):
+        m = {"kernel": self.K86}
+        with self.on("x86_64"):
+            self.assertEqual(self.u.kernel_block(m), self.K86)
+        with self.on("aarch64"):
+            self.assertEqual(self.u.kernel_block(m), {})
+
+    def test_per_arch_blocks(self):
+        m = {"kernel": {"x86_64": self.K86, "aarch64": self.KARM}}
+        with self.on("x86_64"):
+            self.assertEqual(self.u.kernel_block(m), self.K86)
+        with self.on("aarch64"):
+            self.assertEqual(self.u.kernel_block(m), self.KARM)
+        with self.on("riscv64"):
+            self.assertEqual(self.u.kernel_block(m), {})
+
+    def test_an_arm_machine_isnt_offered_the_x86_kernel(self):
+        with self.on("aarch64"), \
+             mock.patch.object(self.u, "load_manifest", return_value={"kernel": self.K86}), \
+             mock.patch.object(self.u, "local_kernel_version", return_value="none"):
+            k = self.u.check()["domains"]["kernel"]
+            self.assertFalse(k["update_available"])
+            self.assertIn("aarch64", k["note"])
+            with self.assertRaises(self.u.NotOffered):
+                self.u.stage_kernel(dry_run=True)
+
+    def test_a_misfiled_package_is_refused(self):
+        m = {"kernel": {"aarch64": self.K86}}                  # the x86 package under aarch64
+        with self.on("aarch64"), self.assertRaises(self.u.NotOffered) as cm:
+            self.u._kernel_artifacts(self.u.kernel_block(m))
+        self.assertIn("x86_64", str(cm.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

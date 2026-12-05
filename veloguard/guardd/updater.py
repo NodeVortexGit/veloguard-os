@@ -186,6 +186,26 @@ def load_manifest(source: str | None = None) -> dict:
     return json.loads(data)
 
 
+def machine() -> str:
+    """This machine's architecture, as package names spell it (x86_64, aarch64)."""
+    return os.uname().machine
+
+
+def kernel_block(m: dict) -> dict:
+    """The signed manifest's kernel for THIS machine — never another
+    architecture's. A manifest names one per architecture,
+    {"kernel": {"x86_64": {…}, "aarch64": {…}}}; every manifest from before
+    ARM has a single block, the x86_64 kernel, and still reads as that.
+    {} when there is none for this machine."""
+    k = m.get("kernel") or {}
+    if not isinstance(k, dict):
+        return {}
+    if "version" in k:                                 # the single, pre-ARM block
+        return k if machine() == "x86_64" else {}
+    b = k.get(machine())
+    return b if isinstance(b, dict) else {}
+
+
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -236,12 +256,14 @@ def check(source: str | None = None, *, system: bool = False) -> dict:
         out["domains"]["veloguard"] = {
             "current": local_veloguard_version(), "latest": lat_v, "update_available": False,
             "note": "the signed manifest names no release commit yet"}
-    cur_k, lat_k = local_kernel_version(), m.get("kernel", {}).get("version")
+    cur_k, lat_k = local_kernel_version(), kernel_block(m).get("version")
     out["domains"]["kernel"] = {
         "current": cur_k, "latest": lat_k,
         "update_available": bool(lat_k) and (
             not _older_than_running(str(lat_k)) if cur_k == "none"
             else _vercmp(str(lat_k), cur_k) > 0)}
+    if not lat_k and m.get("kernel"):
+        out["domains"]["kernel"]["note"] = f"the signed manifest has no VeloGuard kernel for {machine()}"
     if system:
         try:
             n = len(pending_packages())
@@ -1012,7 +1034,7 @@ def apply_kernel(source: str | None = None, build: bool = False,
     """Fetch the target upstream tag, re-merge our fragments, olddefconfig, build.
     Upstream integrity comes from git (and optionally `git verify-tag`)."""
     m = load_manifest(source)
-    k = m.get("kernel", {})
+    k = kernel_block(m)
     tag = k.get("tag") or k.get("base_tag")      # build-recipe emits base_tag
     if not tag:
         raise UpdateError("manifest has no kernel tag")
@@ -1069,6 +1091,10 @@ def _kernel_artifacts(k: dict) -> list[dict]:
         items.append({"package": h.get("package"), "artifact": h.get("artifact"),
                       "sha256": h.get("sha256")})
     for it in items:
+        built_for = re.search(r"-(x86_64|aarch64|any)\.pkg\.tar", str(it["package"] or ""))
+        if built_for and built_for.group(1) not in (machine(), "any"):
+            raise NotOffered(f"{it['package']} is a {built_for.group(1)} package and this machine is "
+                             f"{machine()} — refused (a manifest filed under the wrong architecture)")
         if not (it["package"] and it["artifact"] and it["sha256"]):
             raise NotOffered("manifest kernel block has no prebuilt artifact/sha256/"
                               "package — the prebuilt channel isn't published yet")
@@ -1085,7 +1111,9 @@ def stage_kernel(source: str | None = None, dry_run: bool = True) -> str:
     Does NOT arm the reboot — that's the user's opt-in at restart (the
     checkbox → arm_reboot_update())."""
     m = load_manifest(source)                       # verifies the signature first
-    k = m.get("kernel", {})
+    k = kernel_block(m)
+    if not k:
+        raise NotOffered(f"the signed manifest has no VeloGuard kernel for {machine()}")
     ver = str(k.get("version") or "")
     items = _kernel_artifacts(k)
     cur = local_kernel_version()

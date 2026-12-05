@@ -87,7 +87,8 @@ both from `main` (`iso/build.sh`, `FLAVOUR=regular|vm|all`) and boot-test.
 
 ## 5. ARM (aarch64) port
 
-**Status: not started in code.** Decided target: one generic **UEFI aarch64
+**Status: the kernel channel is per-architecture (done, below); the build
+is not started.** Decided target: one generic **UEFI aarch64
 ISO** per flavour (Apple Silicon VMs — UTM/Parallels/VMware Fusion — Ampere,
 Snapdragon X; testable in `qemu-system-aarch64 -M virt` with AAVMF firmware);
 Raspberry Pi images and Asahi are separate, later targets. Land it as small
@@ -121,11 +122,14 @@ in both PKGBUILDs). VM flavour (`iso/flavours/vm/packages.add`):
   `kernel/build-recipe.sh` (package names `-x86_64.pkg.tar.zst`),
   `veloguard/guardd/updater.py` (≈ line 1029, `x86_64_defconfig` in the
   build-from-source path), `.github/workflows/build-kernel.yml` (x86 runner).
-- **The kernel channel must become per-arch before any ARM machine updates:**
-  `manifest.json`'s `kernel` block is x86_64 only. Add a per-arch key (e.g.
-  `"kernel": {"x86_64": {…}, "aarch64": {…}}` with the old shape still read as
-  x86_64) and have `updater.check()` pick `os.uname().machine` and never offer
-  another arch's package.
+- ~~The kernel channel must become per-arch before any ARM machine updates~~
+  **done**: `updater.kernel_block()` picks this machine's block from
+  `"kernel": {"x86_64": {…}, "aarch64": {…}}` (a single old-style block reads
+  as x86_64), `check`/`stage_kernel`/`apply_kernel` use it, and a package whose
+  file name names another architecture is refused (`_kernel_artifacts`).
+  Tests: `tests/test_upkeep.py::KernelForThisArchOnly`; format in
+  `veloguard/keys/SIGNING.md`. Still x86-only: the build-from-source path's
+  `x86_64_defconfig` (`apply_kernel`).
 - Firmware/microcode: `veloguard/provision/install-firmware-codecs.sh`
   (`intel-ucode amd-ucode`), `calamares-target-cleanup.sh` (removes x86 bits —
   harmless on ARM but check the list).
@@ -190,6 +194,12 @@ from `veloguard/`; pytest-style). Ruff: ~62 findings predate this work in
   dropped `affectsInputRegion` (see `addCardChrome()` in `extension.js`).
   Changing the extension needs a logout; on the live VM ISO, GDM autologins
   again only after `loginctl terminate-user veloguard` + `systemctl restart gdm`.
+- **Voice — any local TTS**: `VELOGUARD_TTS=cmd` + `VELOGUARD_TTS_CMD`
+  (`{text}`, `{wav}`, or stdin; never a shell; `guardd/voice.py`
+  `tts_command`/`_speak_cmd`). It replaces stand-in binaries such as a fake
+  `~/.local/bin/indextts2` that execs another TTS — delete those once it's
+  deployed. Configure it with `systemctl --user edit veloguard-voice`
+  (`veloguard/README.md`).
 - **Unmerged configs**: `veloguard update status` and the agent's
   `system_state` list `.vgnew` files until merged or deleted
   (`updater.pending_merges()`).
