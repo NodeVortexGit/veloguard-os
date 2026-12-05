@@ -278,17 +278,22 @@ class Mic:
 _PHRASE_RE = re.compile(r"^[A-Za-z][A-Za-z' ]{1,40}$")
 
 
+class WakePhraseError(ValueError):
+    """The wake phrase is one the spotter can't listen for — and only that:
+    any other trouble loading the engines isn't the phrase's fault."""
+
+
 def wake_tokens(phrase: str, kws_dir: Path) -> list[str]:
     """The wake phrase as the spotter's BPE tokens (no pinyin dependency)."""
     if not _PHRASE_RE.match(phrase.strip()):
-        raise ValueError(f"wake phrase {phrase!r}: letters and spaces only")
+        raise WakePhraseError(f"wake phrase {phrase!r}: letters and spaces only")
     import sentencepiece as spm
     vocab = {l.split()[0] for l in (kws_dir / "tokens.txt").read_text().splitlines() if l.strip()}
     toks = spm.SentencePieceProcessor(model_file=str(kws_dir / "bpe.model")).encode(
         phrase.strip().upper(), out_type=str)
     missing = [t for t in toks if t not in vocab]
     if missing:
-        raise ValueError(f"wake phrase {phrase!r}: the spotter can't spell {missing}")
+        raise WakePhraseError(f"wake phrase {phrase!r}: the spotter can't spell {missing}")
     return toks
 
 
@@ -740,25 +745,50 @@ def np_concat(parts):
 
 # --- entry points (guardd voice …) -------------------------------------------
 
+def load_engines(models: Path):
+    """(engines, problem): listening for the person's phrase — or, when the
+    spotter can't spell it, for the built-in one (there's nothing else it could
+    spot), with why. Each start tries the person's phrase again."""
+    global _wake_fallback
+    _wake_fallback = None
+    try:
+        return Engines(models, WAKE_WORD()), None
+    except WakePhraseError as e:
+        _wake_fallback = DEFAULT_WAKE
+        return Engines(models, DEFAULT_WAKE), str(e)
+
+
+def tell_wake_problem(problem: str) -> None:
+    """On screen, not only in the journal: whoever picked the phrase would
+    otherwise just find it never wakes anything."""
+    if not shutil.which("notify-send"):
+        return
+    try:
+        subprocess.run(["notify-send", "-a", "VeloGuard", "-i", "audio-input-microphone",
+                        "Hey Guard can't listen for your wake phrase",
+                        (f"{problem}. Until you pick another (veloguard setup), say "
+                         f"“{DEFAULT_WAKE.title()}”.")],
+                       capture_output=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def run(once: bool = False, inputs: list[str] | None = None, fast: bool = False,
         terminal: bool | None = None, answer: bool = True) -> int:
     """The daemon (veloguard-voice.service runs this) — or, with inputs, a
     test run over WAV files that prints its events."""
-    global _wake_fallback
-    models = models_dir()
     try:
-        try:
-            engines = Engines(models, WAKE_WORD())
-        except ValueError as e:              # a phrase the spotter can't spell: keep listening
-            print(f"voice: {e} — listening for '{DEFAULT_WAKE}' instead "
-                  "(pick another phrase: veloguard setup)", file=sys.stderr)
-            _wake_fallback = DEFAULT_WAKE
-            engines = Engines(models, DEFAULT_WAKE)
+        engines, problem = load_engines(models_dir())
     except (ImportError, StopIteration, OSError, ValueError) as e:
         print(f"voice: engines not ready ({e}) — run: sudo /opt/veloguard/provision/install-voice.sh",
               file=sys.stderr)
         return 2
     term = bool(inputs) if terminal is None else terminal
+    if problem:
+        print(f"voice: {problem} — listening for '{DEFAULT_WAKE}' instead "
+              "(pick another phrase: veloguard setup)", file=sys.stderr)
+        if not term:
+            tell_wake_problem(problem)
     bus = TermBus() if term else Bus()
     mic = Mic(inputs, fast)
     a = Assistant(bus, engines, VoiceID(), mic, answer=answer)

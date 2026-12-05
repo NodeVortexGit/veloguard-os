@@ -58,7 +58,11 @@ veloguard-agent "raise the VPN and block 203.0.113.10"
 ## VeloGuard's plugin inside each agent
 
 Every agent gets VeloGuard's own plugin (`veloguard-agent connect`, also run by
-the installer), so the guard rides along however you open it:
+the installer), so the guard rides along however you open it. Each agent keeps
+its own copy, so after an update the agents connected here are connected again
+(`veloguard-agent-connect --refresh`: right after `veloguard update`, and at the
+start of your session) — only when what's shipped changed, and only those:
+
 
 | Agent | What goes in | The check before shell / file edits |
 |---|---|---|

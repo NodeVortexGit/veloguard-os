@@ -182,6 +182,12 @@ def _guard() -> dict:
     g["vpn_links"] = [{"name": l.get("ifname"), "kind": l.get("linkinfo", {}).get("info_kind"),
                        "state": l.get("operstate")} for l in links
                       if l.get("linkinfo", {}).get("info_kind") in ("wireguard", "tun")]
+    # an update's version of a config file you edited, not merged yet (.vgnew)
+    try:
+        from . import updater
+        g["config_updates_waiting"] = updater.pending_merges()
+    except Exception:  # noqa: BLE001 — a report, never a reason to fail it
+        g["config_updates_waiting"] = None
     return g
 
 

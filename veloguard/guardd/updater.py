@@ -727,11 +727,16 @@ def _after_deploy() -> list[str]:
             for unit in ("veloguard-firewall.service", "veloguard-honeypot.service"):
                 if f"etc/systemd/system/{unit}" in changed:
                     run("systemctl", "try-restart", unit)
-        if has("etc/systemd/user/"):                   # everyone's user manager
+        if has("etc/systemd/user/") or has("usr/share/veloguard/agents/"):   # everyone's user manager
             users = subprocess.run(["loginctl", "list-users", "--no-legend"], capture_output=True,
                                    text=True).stdout
-            for who in {line.split()[1] for line in users.splitlines() if len(line.split()) > 1}:
-                run("systemctl", "--user", "-M", f"{who}@", "daemon-reload")
+            for who in sorted({line.split()[1] for line in users.splitlines() if len(line.split()) > 1}):
+                if has("etc/systemd/user/"):
+                    run("systemctl", "--user", "-M", f"{who}@", "daemon-reload")
+                # their agents keep a copy of the plugin: the new one, now (not at next login)
+                if has("usr/share/veloguard/agents/"):
+                    run("systemctl", "--user", "-M", f"{who}@", "start", "--no-block",
+                        "veloguard-agent-refresh.service")
         if has("etc/tmpfiles.d/"):
             run("systemd-tmpfiles", "--create")
         if has("etc/udev/rules.d/"):
@@ -780,6 +785,18 @@ def rollback_veloguard() -> str:
                       "(packages pacman upgraded stay upgraded — pacman has no undo)"])
 
 
+def pending_merges() -> list[str]:
+    """Your config files that an update left its own version beside (.vgnew,
+    pacman's rule), not merged yet: kept on the list until they are — a
+    release's policy you never take in is worth more than the deploy's one
+    note. From the deployed release's own file list: nothing is scanned."""
+    try:
+        files = json.loads((UPGRADE_STATE / "manifest.json").read_text())["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return sorted(f"/{rel}" for rel in files if (ROOT / f"{rel}.vgnew").is_file())
+
+
 def update_status() -> str:
     """What this system runs: VeloGuard's commit and last update, a staged kernel."""
     lines = []
@@ -802,6 +819,11 @@ def update_status() -> str:
                      "undo: veloguard-update rollback")
     except (OSError, ValueError, KeyError, TypeError):
         pass
+    waiting = pending_merges()
+    if waiting:
+        lines.append(f"  {len(waiting)} of your config file(s) have an update waiting beside them — "
+                     "compare, take what you want, then delete the .vgnew:")
+        lines += [f"    diff -u {p} {p}.vgnew" for p in waiting]
     if flavour() != "regular":
         lines.append(f"  the {flavour()} flavour (iso/flavours/{flavour()}): updates keep it")
     cfg = settings()

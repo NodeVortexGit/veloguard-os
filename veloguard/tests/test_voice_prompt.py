@@ -256,8 +256,8 @@ class Voice(unittest.TestCase):
 
         def engines(models, phrase):
             made.append(phrase)
-            if phrase != voice.DEFAULT_WAKE:
-                raise ValueError(f"wake phrase {phrase!r}: letters and spaces only")
+            if phrase != voice.DEFAULT_WAKE:      # what wake_tokens raises (only that falls back)
+                raise voice.WakePhraseError(f"wake phrase {phrase!r}: letters and spaces only")
             return FakeEngines()
 
         class Mic:

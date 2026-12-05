@@ -136,14 +136,25 @@ def _setup_snn() -> None:
     print("    (model code pending: intents will say so until it lands in guardd/snn.py)")
 
 
+def _unknown_claude_model(model: str) -> str | None:
+    """The API's no for a Claude model id, asked when it's set rather than at
+    the first question (None: it has it — or there's no telling: offline, no key)."""
+    from .ai_adapter import ClaudeAdapter
+    return ClaudeAdapter(model=model, api_key=state.get_key("claude")).check_model()
+
+
 def _setup_claude() -> None:
     print("\n  Claude (Anthropic API) — most capable brain. Only the intent/"
           "prompt leaves the box; the key is stored chmod 600 and never logged.")
     key = _ask("  API key (blank keeps existing / uses $ANTHROPIC_API_KEY)")
     if key:
         state.set_key("claude", key)
-    model = _ask("  model", state.model_for("claude"))
-    if model:
+    old = state.model_for("claude")
+    model = _ask("  model", old)
+    problem = _unknown_claude_model(model) if model and model != old else None
+    if problem:
+        print(f"  ✗ {problem} — keeping '{old}'")
+    elif model:
         state.set_model("claude", model)
     state.set_active("claude")
     record({"control": "setup", "plane": "claude",
@@ -234,6 +245,12 @@ def _setup_voice() -> None:
         print(f"  ✗ {e} — keeping '{old}'")
         ww = old
     memory.set_pref("wake_word", ww)
+    if ww != old:                     # a listener that's running reads the phrase as it starts
+        try:
+            subprocess.run(["systemctl", "--user", "try-restart", "veloguard-voice.service"],
+                           capture_output=True, timeout=30, check=False)
+        except (OSError, subprocess.SubprocessError):
+            pass
     if not (models / "kws").is_dir() or not shutil.which("veloguard-voice"):
         print(f"  wake phrase: '{ww}'. The voice engines aren't installed yet:"
               "\n    sudo /opt/veloguard/provision/install-voice.sh   then: veloguard-voice on")
@@ -1294,6 +1311,10 @@ def _control(argv: list[str]) -> int:
             print(f"unknown provider {provider!r} "
                   f"(choices: {', '.join(state.providers())})", file=sys.stderr)
             return 2
+        problem = _unknown_claude_model(rest[1]) if provider == "claude" and len(rest) > 1 else None
+        if problem:
+            print(f"not switched: {problem}", file=sys.stderr)
+            return 2
         state.set_active(provider)
         msg = f"active AI plane → {provider}"
         if len(rest) > 1:
@@ -1331,6 +1352,12 @@ def _control(argv: list[str]) -> int:
         if provider not in state.providers() or provider == "mock":
             print(f"cannot set a model for {provider!r}", file=sys.stderr)
             return 2
+        if provider == "claude":            # asked now, not at the first question
+            problem = _unknown_claude_model(model)
+            if problem:
+                print(f"not set: {problem}", file=sys.stderr)
+                record({"control": "model", "provider": provider, "model": model, "result": "unknown model"})
+                return 2
         state.set_model(provider, model)
         print(f"{provider} model → {model}")
         record({"control": "model", "provider": provider,

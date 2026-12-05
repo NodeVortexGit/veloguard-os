@@ -25,9 +25,21 @@ if [ "$kind" = incident ]; then
 else
   urgency=normal; btn="Ask an AI agent…"; ask=(--text "$title${body:+: $body}")
 fi
+# It asks the person, so it waits as long as the Approve / Deny dialog does:
+# 2 minutes (critical ones never expire by themselves in most notification
+# daemons, and an unbounded --wait stayed alive for days). No answer: nothing
+# happens, and the balloon is left as a plain note — no dead buttons.
 (
-  act="$(notify-send -a VeloGuard -u "$urgency" -t 20000 --wait \
+  out="$(timeout 120 notify-send -a VeloGuard -u "$urgency" -p -t 120000 --wait \
            -A "default=Ask my default agent" -A "pick=$btn" "$title" "$body" 2>/dev/null)"
+  rc=$?
+  nid="$(printf '%s\n' "$out" | sed -n '1{/^[0-9][0-9]*$/p;}')"
+  act="$(printf '%s\n' "$out" | sed -n '2p')"
+  if [ "$rc" -eq 124 ]; then
+    [ -n "$nid" ] && notify-send -a VeloGuard -u low -r "$nid" "$title" \
+      "${body:+$body — }no answer in 2 minutes, so nothing was done." 2>/dev/null
+    exit 0
+  fi
   case "$act" in
     default) exec veloguard-agent ask --to default "${ask[@]}" ;;
     pick)    exec veloguard-agent ask "${ask[@]}" ;;

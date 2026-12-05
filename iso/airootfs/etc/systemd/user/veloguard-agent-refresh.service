@@ -1,0 +1,17 @@
+[Unit]
+Description=VeloGuard: your AI agents get the VeloGuard plugin an update shipped
+Documentation=file:///opt/veloguard/README.md
+# Each agent keeps its own copy of the plugin (skill, MCP tools, the check):
+# after an update, the agents connected here are connected again — only when
+# what's shipped changed, so most logins this does nothing. A person's session
+# only, as with the watch.
+ConditionUser=!@system
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/veloguard-agent-connect --refresh
+Nice=10
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

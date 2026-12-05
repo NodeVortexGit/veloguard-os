@@ -198,7 +198,11 @@ Nothing above waits to be asked any more:
   data; a virus sample is first **detonated in the Firecracker micro-VM** (no
   network) and what it did goes into the report. The notification carries the
   verdict and the buttons (Kill it / Let it run, Delete / Restore, Open report,
-  Investigate). 8 reports an hour, 40 a day, one per attacker IP per 12 h.
+  Investigate) for 2 minutes, like the Approve / Deny dialog: no answer, nothing
+  is done (what was frozen stays frozen, quarantined stays quarantined), the
+  balloon stays as a plain note, and you decide later with your agent
+  (`veloguard-agent ask --incident ID`). 8 reports an hour, 40 a day, one per
+  attacker IP per 12 h.
 
 `veloguard watch status` · `veloguard detonate FILE` · reports in
 `~/.local/share/veloguard/reports`.
@@ -239,6 +243,8 @@ Opt-in, per person, and entirely local on the CPU (`guardd/voice.py`, the
 
 ```bash
 veloguard-voice on            # listen for the wake phrase (and at every login)
+                              # (a phrase it can't listen for: it says so on screen and
+                              # answers to "Hey Guard" until you pick another in setup)
 veloguard-voice setup         # Voice ID, in the pop-up
 veloguard-voice listen        # ask without the wake phrase
 veloguard-voice toggle        # what the bar's Hey Guard button does: the card out, or back in
@@ -306,9 +312,11 @@ Without a terminal (an agent, a script) `apply` only previews until it gets
 - **Nobody's data or choices** (`provision/sysdeploy.py`, pacman's rules):
   `/home`, `/root`, the guard's state, the AI venv and voice models are never
   written; a config file you edited stays as it is and the new one lands beside
-  it as `.vgnew`; VeloGuard's own code you edited is replaced, your copy kept in
-  the backup; units are enabled only when they are new, and what you enabled or
-  disabled stays so; a file a release drops is removed only if untouched.
+  it as `.vgnew` (`veloguard update status` keeps listing it, and your agent sees
+  it in `system_state`, until you merge it or delete the `.vgnew`); VeloGuard's
+  own code you edited is replaced, your copy kept in the backup; units are
+  enabled only when they are new, and what you enabled or disabled stays so; a
+  file a release drops is removed only if untouched.
 - **The guard's self-check keeps up** (`veloguard integrity`, every 6 h): an
   update re-seals its baseline for what the update explains — a guard file that
   is now exactly the release's, our `.vgnew` beside your edited config, a file

@@ -326,19 +326,71 @@ def session_env() -> dict:
     return env
 
 
-def notify(title: str, body: str, actions: list[tuple[str, str]] = (), urgency: str = "normal",
-           replace: int | None = None, on_action=None) -> int | None:
-    """A notification; with actions, `on_action(name)` runs when one is clicked."""
-    if not shutil.which("notify-send"):
-        return None
+# A notification with actions asks the person, like the Approve / Deny dialog
+# (veloguard-elevate): it waits as long as that does, and no answer is the same
+# as there: nothing is done. (It used to wait forever: a notify-send per
+# unanswered incident, alive in the guard's cgroup for days.)
+ACTION_TTL = 120
+
+
+def action_argv(title: str, body: str, actions, urgency: str, replace: int | None) -> list[str]:
     argv = ["notify-send", "-a", "VeloGuard", "-u", urgency, "-p", "-i", "security-high"]
     if replace:
         argv += ["-r", str(replace)]
     for k, v in actions:
         argv += ["-A", f"{k}={v}"]
     if actions:
-        argv += ["--wait", "-t", "0"]
-    argv += [title, body]
+        argv += ["--wait", "-t", str(int(ACTION_TTL * 1000))]
+    return argv + [title, body]
+
+
+def await_action(argv: list[str], title: str, body: str, on_action, later: str = "") -> None:
+    """Wait (up to ACTION_TTL) for an action on the notification `argv` shows.
+    No answer in time: the balloon is left as a plain note saying nothing was
+    done (and `later`: how to still decide) — critical ones don't expire by
+    themselves — and nothing waits on."""
+    try:
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, text=True, env=session_env())
+    except OSError:
+        return
+    try:
+        out, _ = p.communicate(timeout=ACTION_TTL)
+        expired = False
+    except subprocess.TimeoutExpired:
+        p.kill()
+        out, _ = p.communicate()
+        expired = True
+    lines = [l.strip() for l in (out or "").splitlines()]
+    if expired:
+        nid = next((l for l in lines if l.isdigit()), None)
+        if nid:
+            minutes = max(1, round(ACTION_TTL / 60))
+            try:
+                subprocess.run(["notify-send", "-a", "VeloGuard", "-u", "low", "-i", "security-high",
+                                "-r", nid, title,
+                                (f"{body}\n\nNo answer in {minutes} minute{'s' if minutes > 1 else ''}: "
+                                 f"nothing was done. {later or 'It is still in veloguard incidents.'}")],
+                               capture_output=True, timeout=10, env=session_env(), check=False)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        log(f"no answer to “{title}” in {ACTION_TTL} s — nothing done")
+        return
+    act = next((l for l in lines if l and not l.isdigit()), None)
+    if act and on_action:
+        try:
+            on_action(act)
+        except Exception as e:  # noqa: BLE001
+            log(f"action {act} failed: {e}")
+
+
+def notify(title: str, body: str, actions: list[tuple[str, str]] = (), urgency: str = "normal",
+           replace: int | None = None, on_action=None, later: str = "") -> int | None:
+    """A notification; with actions, `on_action(name)` runs when one is clicked
+    (within ACTION_TTL — after that, nothing is done; `later` says how to
+    still decide)."""
+    if not shutil.which("notify-send"):
+        return None
+    argv = action_argv(title, body, actions, urgency, replace)
     if not actions:
         try:
             out = subprocess.run(argv, capture_output=True, text=True, timeout=10,
@@ -346,21 +398,7 @@ def notify(title: str, body: str, actions: list[tuple[str, str]] = (), urgency: 
             return int(out[0]) if out and out[0].isdigit() else None
         except (OSError, subprocess.SubprocessError):
             return None
-
-    def wait() -> None:
-        try:
-            p = subprocess.Popen(argv, stdout=subprocess.PIPE, text=True, env=session_env())
-            lines = [l.strip() for l in p.stdout]
-            p.wait()
-        except OSError:
-            return
-        act = next((l for l in lines if l and not l.isdigit()), None)
-        if act and on_action:
-            try:
-                on_action(act)
-            except Exception as e:  # noqa: BLE001
-                log(f"action {act} failed: {e}")
-    threading.Thread(target=wait, daemon=True).start()
+    threading.Thread(target=await_action, args=(argv, title, body, on_action, later), daemon=True).start()
     return None
 
 
@@ -562,9 +600,11 @@ class Responder:
         title = {"virus": f"Virus quarantined: {d.get('file', '')}",
                  "process": f"Frozen: {d.get('comm') or d.get('exe', '')}",
                  "honeypot": f"Attack caught: {inc.get('title', '')}"}.get(kind, inc.get("title", "VeloGuard"))
+        held = {"process": "It stays frozen", "virus": "It stays quarantined"}.get(kind, "It is in veloguard incidents")
         notify(title, body, acts, "critical" if (bad or kind in ("virus", "process")) else "normal",
                replace=self.pending.pop(inc["id"], None),
-               on_action=lambda a: self.act(inc, a, path))
+               on_action=lambda a: self.act(inc, a, path),
+               later=esc(f"{held}; decide later with your agent: veloguard-agent ask --incident {inc['id']}"))
 
     def quiet(self, inc: dict, why: str) -> None:
         """Over the limit: a plain notification, at most one per 10 minutes."""

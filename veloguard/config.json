@@ -1,6 +1,6 @@
 {
-  "_comment": "The AI plane. mock/snn are fully local; claude/ollama are opt-in reasoning brains.",
-  "_choices": "mock (offline keywords) | snn (local spiking neural net) | claude (Anthropic API, needs key) | ollama (local model via Ollama)",
-  "_note": "No matter the brain, every action is typed, IP-sanitized, policy-gated, consent-gated and audited before the kernel. Select at runtime: guardd use <plane>.",
+  "_comment": "The AI plane's factory default. mock/snn are fully local; claude/ollama are opt-in reasoning brains; an installed AI agent can be the brain too, through its plugin.",
+  "_choices": "mock (offline keywords) | snn (local spiking neural net) | claude (Anthropic API, needs key) | ollama (local model via Ollama) | an agent plugin from /usr/share/veloguard/agents/plugins: claude-code | codex | hermes | kimi | openclaw (guardd providers lists what's installed)",
+  "_note": "This is only the default: what runs is chosen with `veloguard setup` or `guardd use <plane>` and kept per person in ~/.config/veloguard/state.json, which wins over this file. No matter the brain, every action is typed, IP-sanitized, policy-gated, consent-gated and audited before the kernel.",
   "adapter": "mock"
 }
