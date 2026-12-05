@@ -644,5 +644,25 @@ class IsoBuildFromAFreshClone(unittest.TestCase):
         self.assertNotIn('mkdir -p "$WORK"', sh)
 
 
+
+class SandboxTiersAreSaid(unittest.TestCase):
+    """A machine says which sandbox tiers it has — a Pi 5 may have no micro-VM
+    (Firecracker, KVM) — in system_state, before any sandbox_run fails."""
+
+    def test_system_state_names_a_missing_tier_and_why(self):
+        from guardd import microvm, osstate
+        with mock.patch.object(osstate, "_run", return_value=(1, "")), \
+             mock.patch.object(osstate, "_json", return_value=[]), \
+             mock.patch.object(microvm, "ready", return_value=(False, "no access to /dev/kvm")), \
+             mock.patch.object(osstate.shutil, "which", side_effect=lambda b: "/usr/bin/bwrap" if b == "bwrap" else None):
+            g = osstate._guard()
+        self.assertEqual(g["sandbox"], {"namespaces": True, "microvm": False,
+                                        "microvm_missing": "no access to /dev/kvm"})
+        with mock.patch.object(osstate, "_run", return_value=(1, "")), \
+             mock.patch.object(osstate, "_json", return_value=[]), \
+             mock.patch.object(microvm, "ready", return_value=(True, "ready")):
+            self.assertTrue(osstate._guard()["sandbox"]["microvm"])
+
+
 if __name__ == "__main__":
     unittest.main()

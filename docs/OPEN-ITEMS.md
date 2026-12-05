@@ -117,11 +117,44 @@ both from `main` (`iso/build.sh`, `FLAVOUR=regular|vm|all`) and boot-test.
 ## 5. ARM (aarch64) port
 
 **Status: the kernel channel is per-architecture (done, below); the build
-is not started.** Decided target: one generic **UEFI aarch64
-ISO** per flavour (Apple Silicon VMs — UTM/Parallels/VMware Fusion — Ampere,
-Snapdragon X; testable in `qemu-system-aarch64 -M virt` with AAVMF firmware);
-Raspberry Pi images and Asahi are separate, later targets. Land it as small
-PRs, each leaving `main` building.
+is not started.** Land it as small PRs, each leaving `main` building.
+
+**First target (changed 2026-12-05): a headless Raspberry Pi 5 (8 GB) server**
+— the owner's: the guard's agent (Hermes, cloud brain), Home Assistant in
+Docker, the voice stack. **No desktop**: no compositor, Waydroid, rices, bars or
+the Hey Guard card — all of that is dead weight there. So the first ARM slices
+are the *server path*, in this order:
+
+1. guardd (`veloguard/guardd/`, pure Python), its policy and polkit rules, the
+   firewall and honeypot units;
+2. the Rust helpers (`rust/`: `veloguard-check`, `-integrity`, `-mcp-rs`, `ask`)
+   built for `aarch64-unknown-linux-gnu`;
+3. the integrity baseline (`veloguard integrity update` on first boot);
+4. agent plugin connect (`desktop/bin/veloguard-agent-connect`) and the agent
+   sandbox (bwrap);
+5. the voice daemon (sherpa-onnx, faster-whisper and Piper all ship aarch64
+   wheels — `veloguard/provision/install-voice.sh` still to check on the Pi).
+
+The Pi 5 boots through its own firmware (no UEFI by default): an SD/NVMe image
+with Arch Linux ARM's Raspberry Pi kernel, not the generic UEFI ISO. A
+server-only install path (no `iso/packages.extra` desktop list, no Calamares)
+is the shape — probably `iso/install-tree.sh` with a "server" flavour over an
+Arch Linux ARM rootfs. The generic **UEFI aarch64 ISO** (Apple Silicon VMs,
+Ampere, Snapdragon X; testable in `qemu-system-aarch64 -M virt` with AAVMF)
+comes after.
+
+Two things the Pi will hit (reported by the owner's agent from its own box):
+- **The micro-VM tier may not exist there.** Firecracker is built for aarch64
+  (Arch Linux ARM ships it), but whether it runs on the Pi 5 — its KVM, its
+  GIC-400 interrupt controller — has to be tried on the device. Either way a
+  machine should *say* which sandbox tiers it lacks (`system_state` now lists
+  them: `sandbox.microvm`), not fail at call time.
+- **The agent runs in bwrap with only its launcher bound** (plugin manifests,
+  e.g. `desktop/agents/plugins/hermes.json` `home.ro: ["~/.local/bin/hermes"]`):
+  a launcher that is a wrapper exec'ing a *sibling* binary dies with exit 127
+  inside the sandbox. Either launchers must be self-contained, or the sandbox
+  should bind what a launcher script execs (or its resolved target, for a
+  symlink) — decide before the Pi.
 
 **Already there:** kernel config fragments validated on arm64 (README: 72
 symbols), `veloguard/bin/veloguard-kernel-sync --arch arm64`, Firecracker image

@@ -155,7 +155,9 @@ TOOLS: list[dict] = [
     {"name": "system_state", "kind": "read", "mutating": False,
      "description": "The machine at a glance: OS, kernel, uptime, load, CPU busy %, memory and "
                     "swap, pressure stalls (why it feels frozen), disks, temperatures, battery, "
-                    "top CPU/memory processes, failed units, the guard's own state.",
+                    "top CPU/memory processes, failed units, the guard's own state (incl. which "
+                    "sandbox tiers this machine has — no micro-VM says why — and config "
+                    "updates waiting to be merged).",
      "params": {}, "required": []},
     {"name": "network_state", "kind": "read", "mutating": False,
      "description": "Interfaces and addresses, default routes, DNS, Wi-Fi, devices, listening "
