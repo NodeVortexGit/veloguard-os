@@ -77,10 +77,14 @@ line. **Fixed** by `ee46998` (2026-11-29 19:49 UTC); the VM ISO was built at
 laptop is unaffected).
 **Ruled out:** a port clash (decoys are 2222/2323/2121/8080, not 22),
 `veloguard-honeypot-net` (always exits 0), its exec bit, the `ExecStart` path.
-**Optional hardening:** `LogsDirectory=veloguard` and `StateDirectory=veloguard`
-with `StateDirectoryMode=0711` (the tmpfiles mode — systemd would otherwise
-re-chmod `/var/lib/veloguard` to 0755), dropping both from `ReadWritePaths=`,
-so the unit never depends on tmpfiles again.
+**Optional hardening, carefully:** `LogsDirectory=veloguard` (dropping
+`/var/log/veloguard` from `ReadWritePaths=`) would make the unit create its log
+directory itself. **Not `StateDirectory=veloguard`**: when an existing state
+directory's owner/group doesn't match the service's, systemd re-owns it
+*recursively* — root:root here — which would reset `/var/lib/veloguard/incidents`
+(root:wheel 0750, `iso/airootfs/etc/tmpfiles.d/veloguard.conf`) and lock wheel
+users out of the incidents. The tmpfiles line (`ee46998`) already fixes the
+actual failure, so this is optional.
 
 ## 4. Both ISOs are stale
 
