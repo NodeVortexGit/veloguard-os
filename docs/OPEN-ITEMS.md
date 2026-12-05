@@ -9,7 +9,7 @@ symptom, what's already ruled out, and the next step.
 Contents: [Release 0.1.1](#1-release-011--only-the-signature-is-left) ·
 [Hey Guard on i3 / Xfce](#2-hey-guard-card-on-i3-and-xfce--verified-2026-12-05) ·
 [Honeypot on the VM ISO](#3-honeypot-fails-on-the-nov-29-vm-iso--fixed-iso-is-stale) ·
-[ISOs](#4-isos--regular-rebuilt-and-boot-tested-2026-12-05-vm-flavour-stale) · [ARM port](#5-arm-aarch64-port) ·
+[ISOs](#4-isos--both-rebuilt-and-boot-tested-2026-12-05) · [ARM port](#5-arm-aarch64-port) ·
 [Tests that fail as root](#6-three-tests-fail-when-run-as-root-in-a-container) ·
 [Smaller things](#7-smaller-things-worth-knowing) · [Testing notes](#8-how-things-were-tested-and-how-to-test-again)
 
@@ -86,7 +86,7 @@ directory's owner/group doesn't match the service's, systemd re-owns it
 users out of the incidents. The tmpfiles line (`ee46998`) already fixes the
 actual failure, so this is optional.
 
-## 4. ISOs — regular rebuilt and boot-tested (2026-12-05), VM flavour stale
+## 4. ISOs — both rebuilt and boot-tested (2026-12-05)
 
 **Regular ISO rebuilt** from `9cf93b6` (`veloguardos-2026.12.05-x86_64.iso`,
 2.8 GB; built in the scratch Arch chroot — not published anywhere: rebuild with
@@ -102,6 +102,15 @@ systems inherit it (`calamares-target-cleanup.sh` doesn't drop it) — where NTP
 is blocked, timers (clamav-freshclam-once, man-db, shadow,
 archlinux-keyring-wkd-sync) wait forever and `systemctl is-system-running`
 stays "starting". Services run; decide whether to keep it.
+
+**VM flavour rebuilt** from `cc9cb79` (`veloguardos-vm-2026.12.05-x86_64.iso`,
+2.3 GB, same place) and boot-tested to the GNOME live session: honeypot active,
+0 restarts, no NAMESPACE errors; the VeloGuard extension loads with no errors
+and answers on D-Bus (the GNOME 51 fix holds on a fresh disc); the card hangs
+from the top bar under the shield; agent refresh enabled and ran. Seen and
+harmless here: `xdg-desktop-portal(-gnome)` time out once under emulation
+("Failed to open service channel Wayland connection … Timeout was reached")
+and come up on systemd's retry.
 
 The notes below are about the Nov 29 discs:
 
