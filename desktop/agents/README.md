@@ -61,7 +61,9 @@ Every agent gets VeloGuard's own plugin (`veloguard-agent connect`, also run by
 the installer), so the guard rides along however you open it. Each agent keeps
 its own copy, so after an update the agents connected here are connected again
 (`veloguard-agent-connect --refresh`: right after `veloguard update`, and at the
-start of your session) — only when what's shipped changed, and only those:
+start of your session, off its critical path) — only when what's shipped
+changed, and only those. Each agent gets 60 s (`VELOGUARD_CONNECT_TIMEOUT`): one
+whose CLI never answers is skipped, and the others are connected all the same:
 
 
 | Agent | What goes in | The check before shell / file edits |

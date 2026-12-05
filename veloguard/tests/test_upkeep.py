@@ -235,14 +235,51 @@ class AgentPluginsFollowUpdates(unittest.TestCase):
             for p in [d, *d.rglob("*")]:
                 os.chown(p, 65534, 65534)
 
-    def connect(self, *args):
+    def connect(self, *args, ok=True, **extra):
         env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "FAKE_LOG": str(self.log),
-               "VELOGUARD_AGENTS_SHARE": str(self.share), "LC_ALL": "C"}
+               "VELOGUARD_AGENTS_SHARE": str(self.share), "LC_ALL": "C", **extra}
         pre = ["setpriv", "--reuid=65534", "--regid=65534", "--clear-groups", "--"] if os.geteuid() == 0 else []
         r = subprocess.run([*pre, "bash", str(CONNECT), *args], env=env, capture_output=True, text=True,
                            timeout=60, check=False)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        if ok:
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r
+
+    def hang(self, name):
+        """An agent CLI that never answers (what blocked a bare connect for over a minute)."""
+        (self.bin / name).write_text('#!/bin/sh\necho $$ >> "$FAKE_LOG.pids"\nexec sleep 300\n')
+        (self.bin / name).chmod(0o755)
+        if os.geteuid() == 0:
+            os.chown(self.bin / name, 65534, 65534)
+
+    def test_an_agent_that_hangs_holds_up_nothing_else(self):
+        self.hang("codex")
+        t0 = time.monotonic()
+        r = self.connect("codex", "hermes", ok=False, VELOGUARD_CONNECT_TIMEOUT="2")
+        took = time.monotonic() - t0
+        self.assertLess(took, 20, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("codex: no answer", r.stderr)
+        self.assertIn("hermes: VeloGuard plugin connected", r.stdout)
+        self.assertEqual(list(self.connected()), ["hermes"])
+        self.assertNothingLeftRunning()
+
+    def assertNothingLeftRunning(self):
+        # the hung CLI went with its timeout — no orphan left behind, waiting
+        pids = [int(p) for p in Path(f"{self.log}.pids").read_text().split()]
+        self.assertTrue(pids)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and any(Path(f"/proc/{p}").exists() for p in pids):
+            time.sleep(0.1)
+        self.assertFalse([p for p in pids if Path(f"/proc/{p}").exists()])
+
+    def test_the_first_refresh_looks_without_hanging_either(self):
+        self.hang("claude")                                            # `claude plugin list` never ends
+        t0 = time.monotonic()
+        self.connect("--refresh", VELOGUARD_CONNECT_TIMEOUT="2")
+        self.assertLess(time.monotonic() - t0, 20)
+        self.assertEqual(list(self.connected()), ["hermes"])            # claude: couldn't tell, not listed
+        self.assertNothingLeftRunning()
 
     def skill(self):
         return (self.home / ".hermes/plugins/veloguard/skills/veloguard-guard/SKILL.md").read_text()
@@ -305,6 +342,10 @@ class AgentPluginsFollowUpdates(unittest.TestCase):
         unit = (REPO / "iso/airootfs/etc/systemd/user/veloguard-agent-refresh.service").read_text()
         self.assertIn("ExecStart=/usr/local/bin/veloguard-agent-connect --refresh", unit)
         self.assertIn("ConditionUser=!@system", unit)
+        # never on the login path: a oneshot holds default.target until it's done
+        self.assertNotIn("Type=oneshot", unit)
+        self.assertIn("Type=exec", unit)
+        self.assertIn("RuntimeMaxSec=", unit)
         link = REPO / "iso/airootfs/etc/systemd/user/default.target.wants/veloguard-agent-refresh.service"
         self.assertTrue(link.is_symlink())
         from guardd import updater

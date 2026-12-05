@@ -8,10 +8,13 @@ Documentation=file:///opt/veloguard/README.md
 ConditionUser=!@system
 
 [Service]
-Type=oneshot
+# Off the login path: exec (not oneshot) lets default.target be reached at
+# once; each agent's connection has its own bound in the script, and the whole
+# run this one.
+Type=exec
 ExecStart=/usr/local/bin/veloguard-agent-connect --refresh
 Nice=10
-TimeoutStartSec=300
+RuntimeMaxSec=900
 
 [Install]
 WantedBy=default.target

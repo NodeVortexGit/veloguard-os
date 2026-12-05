@@ -36,6 +36,10 @@ SHARE="${VELOGUARD_AGENTS_SHARE:-/usr/share/veloguard/agents}"
 STATE="${XDG_DATA_HOME:-$HOME/.local/share}/veloguard"
 STAGE="$STATE/agent-plugin"            # symlinks resolved
 CONNECTED="$STATE/agents-connected"    # "AGENT DIGEST": connected here, with what was shipped then
+# Each agent is connected in a process of its own, given this long: an agent's
+# CLI that never answers (a login prompt, the network) costs that much, and the
+# other agents are connected all the same. Its checks have the same bound.
+PER_AGENT="${VELOGUARD_CONNECT_TIMEOUT:-60}"
 HOOK="python3 -I $STAGE/veloguard/hooks/guard_hook.py"
 export PATH="$HOME/.local/bin:$PATH"
 say()  { printf '\033[1;36m[veloguard]\033[0m %s\n' "$*"; }
@@ -146,16 +150,23 @@ shipped() {   # a digest of everything shipped for the agents
      | xargs -0 -r sha256sum) | sha256sum | cut -d' ' -f1
 }
 
+bounded() { timeout -k 5 "$PER_AGENT" "$@" </dev/null 2>/dev/null; }
+
 connected_before() {   # (connected before there was a list) its plugin is there
   case "$1" in
     hermes)      [ -d "${HERMES_HOME:-$HOME/.hermes}/plugins/veloguard" ] ;;
     kimi)        [ -d "${KIMI_CODE_HOME:-$HOME/.kimi-code}/skills/veloguard-guard" ] ;;
-    claude-code) have claude && claude plugin list 2>/dev/null | grep -q 'veloguard@veloguard' ;;
-    codex)       have codex && codex plugin list 2>/dev/null | grep -qi 'veloguard' ;;
-    openclaw)    have openclaw && openclaw plugins list 2>/dev/null | grep -qi 'veloguard' ;;
+    claude-code) have claude && bounded claude plugin list | grep -q 'veloguard@veloguard' ;;
+    codex)       have codex && bounded codex plugin list | grep -qi 'veloguard' ;;
+    openclaw)    have openclaw && bounded openclaw plugins list | grep -qi 'veloguard' ;;
     *)           return 1 ;;
   esac
 }
+
+if [ "${1:-}" = "--one" ]; then        # (internal) one agent, in its own process: the caller bounds it
+  case "${2:-}" in claude-code|codex|hermes|openclaw|kimi) "connect_$2"; exit $? ;; esac
+  exit 1
+fi
 
 now="$(shipped)"
 if [ "${1:-}" = "--refresh" ]; then
@@ -176,10 +187,12 @@ stage
 rc=0; ok=()
 for a in "${want[@]}"; do
   case "$a" in claude-code|codex|hermes|openclaw|kimi) ;; *) warn "unknown agent '$a'"; rc=1; continue ;; esac
-  "connect_$a"; r=$?
+  [ -t 1 ] && say "$a: connecting…"
+  timeout -k 5 "$PER_AGENT" bash "${BASH_SOURCE[0]}" --one "$a" </dev/null; r=$?
   case "$r" in
     0) say "$a: VeloGuard plugin connected"; ok+=("$a") ;;
     2) say "$a: not installed — skipped" ;;
+    124|137) warn "$a: no answer from its CLI in ${PER_AGENT} s — skipped (later: veloguard-agent connect $a)"; rc=1 ;;
     *) warn "$a: couldn't connect the VeloGuard plugin (try: veloguard-agent connect $a)"; rc=1 ;;
   esac
 done
