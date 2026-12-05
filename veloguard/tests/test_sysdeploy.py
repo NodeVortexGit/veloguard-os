@@ -351,5 +351,6 @@ class AgentsAndTheUpdater(unittest.TestCase):
                     "cd /opt/veloguard && sudo python3 -m guardd integrity update"):
             self.assertEqual(cmdguard.check(cmd)[0], "deny", cmd)
         for cmd in ("veloguard integrity check", "sudo veloguard integrity check",
+                    "sudo veloguard integrity reseal",          # only the release's own files
                     "sudo /opt/veloguard/bin/veloguard-integrity check", "veloguard incidents --latest"):
             self.assertEqual(cmdguard.check(cmd)[0], "allow", cmd)

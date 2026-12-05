@@ -912,10 +912,24 @@ def _run_safe(rest: list[str]) -> int:
 # ===========================================================================
 
 def _integrity(rest: list[str]) -> int:
-    """guardd integrity update | check — the guard checks its own files.
+    """guardd integrity check | update | reseal — the guard checks its own files.
     The Rust check (rust/src/integrity.rs: covers hidden plugin files too, and
-    never loses a finding) runs when installed root-owned; this is the fallback."""
+    never loses a finding) runs when installed root-owned; this is the fallback.
+    `reseal` (here, not in Rust: it needs the updater's record) re-seals only
+    the files that are exactly what the deployed release put there."""
     from . import incident, integrity
+    if rest and rest[0] == "reseal":
+        if os.geteuid() != 0:
+            print("integrity needs root (the baseline is root-only)", file=sys.stderr)
+            return 2
+        from . import updater
+        try:
+            with updater.Lock():
+                print("\n".join(updater.reseal_to_release()))
+        except updater.UpdateError as e:
+            print(f"integrity reseal: {e}", file=sys.stderr)
+            return 1
+        return 0
     rs = integrity.rust_helper()
     if rs:
         try:

@@ -798,6 +798,26 @@ if [ -f "$S/conf/extra.txt" ]; then cp "$S/conf/extra.txt" "$R/opt/veloguard/ext
         self.assertIn("integrity: re-sealed 3 guard file(s)", out)
         self.assertEqual(self.findings(), {"changed": [], "added": [], "removed": []})
 
+    def test_reseal_after_an_older_updaters_update(self):
+        """`veloguard integrity reseal`: what's exactly the release's, sealed;
+        the rest still reported; the last update's rollback record untouched."""
+        self.deploy(self.A)
+        integrity.update()
+        (self.root / "opt/veloguard/evil.py").write_text("import os\n")
+        with mock.patch.object(updater, "_reseal_integrity", return_value=[]):
+            self.deploy(self.B)                                      # an updater from before
+        self.assertEqual(len(self.findings()["changed"]) + len(self.findings()["added"]), 4)
+        out = "\n".join(updater.reseal_to_release())
+        self.assertIn("re-sealed 3 guard file(s) — exactly the deployed release's", out)
+        self.assertIn("1 guard file(s) differ", out)
+        self.assertEqual(self.findings(), {"changed": [], "added": ["opt/veloguard/evil.py"], "removed": []})
+        self.assertEqual(list((updater.UPGRADE_STATE / "backups").glob("*/integrity.json")), [])
+        from guardd import __main__ as cli                          # sudo veloguard integrity reseal
+        out = io.StringIO()
+        with mock.patch.object(updater.os, "geteuid", return_value=0), contextlib.redirect_stdout(out):
+            self.assertEqual(cli._integrity(["reseal"]), 0)
+        self.assertIn("already expects", out.getvalue())
+
     def test_the_rust_check_is_asked_for_its_view(self):
         helper = self.d / "veloguard-integrity"
         helper.write_text('#!/bin/sh\n[ "$1" = check ] && [ ! -e "$VELOGUARD_BASELINE" ] || exit 9\n'

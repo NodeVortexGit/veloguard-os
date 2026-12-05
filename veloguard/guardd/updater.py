@@ -588,7 +588,22 @@ def _as_digest(entry: object) -> str | None:
     return None
 
 
-def _reseal_integrity(before: set[str], rollback: dict | None = None) -> list[str]:
+def reseal_to_release() -> list[str]:
+    """`veloguard integrity reseal`: re-seal the guard's files that are exactly
+    what the deployed release put there — after an update by an updater from
+    before re-sealing, say. Anything else stays reported."""
+    files = _release_files()
+    if not files:
+        return ["no VeloGuard update on record — nothing to compare the guard's files with"]
+    if integrity.baseline() is None:
+        return ["no baseline yet — the next check takes one"]
+    out = _reseal_integrity(set(files), keep=False)
+    if not any(line.lstrip().startswith("integrity: re-sealed") for line in out):
+        out.insert(0, "the baseline already expects the deployed release's files")
+    return out
+
+
+def _reseal_integrity(before: set[str], rollback: dict | None = None, *, keep: bool = True) -> list[str]:
     """The guard's integrity baseline after a deploy or a rollback. Sealed as
     they are now: a guard file that is exactly what the deployed release put
     there (whichever update put it there), our own .vgnew beside an edited
@@ -614,7 +629,7 @@ def _reseal_integrity(before: set[str], rollback: dict | None = None) -> list[st
         return rel in before and rel not in after    # gone from the release, and gone
 
     try:
-        if rollback is None and integrity.BASELINE.is_file():   # what a rollback puts back
+        if keep and rollback is None and integrity.BASELINE.is_file():   # what a rollback puts back
             run = json.loads((UPGRADE_STATE / "last-run.json").read_text())
             kept = UPGRADE_STATE / run["backup"] / "integrity.json"
             shutil.copyfile(integrity.BASELINE, kept)
@@ -631,7 +646,8 @@ def _reseal_integrity(before: set[str], rollback: dict | None = None) -> list[st
                       "still": res["still"][:500], "result": "ok"})
     out = []
     if res["sealed"]:
-        what = "what the update put there" if rollback is None else "what the rollback put back"
+        what = ("what the rollback put back" if rollback is not None else
+                "what the update put there" if keep else "exactly the deployed release's")
         out.append(f"  integrity: re-sealed {len(res['sealed'])} guard file(s) — {what}")
     if res["still"]:
         out.append(f"  ! integrity: {len(res['still'])} guard file(s) differ from the baseline and no "

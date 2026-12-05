@@ -313,7 +313,9 @@ Without a terminal (an agent, a script) `apply` only previews until it gets
   is now exactly the release's, our `.vgnew` beside your edited config, a file
   the release took away (after `rollback`: what it put back). Any other change
   keeps the old expectation and is still reported, so an update never blesses an
-  edit nobody made through it. To accept changes of your own:
+  edit nobody made through it. After an update by an older updater (one that
+  didn't re-seal yet): `sudo veloguard integrity reseal` seals what is exactly
+  the deployed release's, nothing else. To accept changes of your own:
   `sudo veloguard integrity check` (what differs), then
   `sudo veloguard integrity update` — yours to run: agents are refused it.
 - **system — `pacman -Syu` first** (a new VeloGuard may need new packages), with
