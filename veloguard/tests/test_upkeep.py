@@ -607,5 +607,28 @@ class KernelForThisArchOnly(unittest.TestCase):
         self.assertIn("x86_64", str(cm.exception))
 
 
+
+class SessionStartWithoutJournal(unittest.TestCase):
+    """veloguard-session-start starts the bar and the shell through
+    systemd-cat (their output in the journal). Where the journal can't be
+    reached (a container, a chroot, journald restarting) systemd-cat exits
+    before running anything — and nothing of the desktop started. Then:
+    straight, without the journal."""
+
+    def test_no_journal_still_starts_the_program(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            fake = d / "systemd-cat"
+            fake.write_text("#!/bin/sh\necho 'Failed to create stream fd' >&2\nexit 1\n")
+            fake.chmod(0o755)
+            env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}",
+                   "VELOGUARD_JOURNAL_SOCKET": str(d / "no-journal")}
+            r = subprocess.run([str(REPO / "desktop/bin/veloguard-session-start"), "sh", "-c",
+                                f"echo ran > {d / 'ran'}"], env=env, capture_output=True, text=True,
+                               timeout=30, check=False)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue((d / "ran").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

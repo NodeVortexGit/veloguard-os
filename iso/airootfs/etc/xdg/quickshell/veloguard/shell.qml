@@ -25,6 +25,14 @@ import Quickshell.Services.Mpris
 
 ShellRoot {
     id: root
+    // No "Config reloaded" toast after an update changes these files: it's a
+    // developer's note, and on X11 it's a panel that takes its height from the
+    // bar's side while it's up — the Hey Guard card measured the bar then and
+    // hung 72 px too low. (A reload that fails still says so.)
+    Connections {
+        target: Quickshell
+        function onReloadCompleted() { Quickshell.inhibitReloadPopup() }
+    }
     property bool open: false
     property bool usageOnly: false
     // Hyprland closes the panel on a click elsewhere (focus grab); elsewhere
