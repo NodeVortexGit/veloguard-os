@@ -1,7 +1,7 @@
 {
   "veloguard": {
     "version": "0.1.1",
-    "commit": "8186b06fd5598e8e46aa0552fa18c0ae46d707ec"
+    "commit": "e130c046a7b11b4a2e0caf1cd113300570225fb3"
   },
   "kernel": {
     "version": "7.0",

@@ -1,0 +1,94 @@
+# Boot-testing an ISO (`iso/test/`)
+
+The harness every ISO check in `docs/OPEN-ITEMS.md` used (2026-11-21 → 12-05),
+taken out of a scratch directory so the settings survive. Host needs:
+`qemu-system-x86_64` (≥ 7.1 for PNG screenshots, else ImageMagick), UEFI
+firmware (`ovmf` / `edk2-ovmf`), Python 3.
+
+```bash
+export VM_DIR=/tmp/vg-vm                       # sockets, NVRAM, screenshots
+iso/test/boot.sh out/veloguardos-vm-*.iso > /tmp/vg-vm.log 2>&1 &   # uefi (default) or bios
+iso/test/shot.py boot-menu                     # → $VM_DIR/boot-menu.png
+iso/test/qga.py wait                           # until the guest agent answers (≤ 900 s)
+iso/test/qga.py sh 'systemctl --failed --no-legend'    # any command, as root
+iso/test/qga.py guest-shutdown                 # power off (or: kill "$(cat $VM_DIR/qemu.pid)")
+```
+
+What `boot.sh` sets, and why: q35; 4 vCPUs, 6 GiB (GNOME on the VM disc
+wants it); the ISO on an IDE CD-ROM with `bootindex=0`, so it boots through its
+own loader — systemd-boot under OVMF, syslinux under `bios` (archiso
+releng's `bootmodes`) — like a user's VM;
+`virtio-vga` at 1280×800 (rendering is Mesa llvmpipe: *Accelerated: no*);
+`usb-tablet` for absolute clicks; a virtio-serial port for the QEMU guest agent
+(both discs run `qemu-guest-agent` — it's how every check talks to the guest)
+and a `qemu-vdagent` (SPICE) port for `spice-vdagentd`; serial, HMP monitor
+and QMP on UNIX sockets; a fresh copy of the OVMF NVRAM each boot. Without
+`/dev/kvm` it emulates (TCG, `-cpu Nehalem`); with it, `-accel kvm -cpu host`
+(not exercised here: no KVM in the container these checks ran in).
+
+**Under TCG, expect** (4 host cores, a build sharing them): the guest agent
+answers ~3 min after power-on (198 s measured); GNOME needs ~7 more to draw. A compositor runs a second or more behind the app, so
+Quickshell's 340 ms slide shows as several seconds — film motion with a 10×
+slower debug copy of `VoicePopup.qml`. `xdg-desktop-portal(-gnome)` time out
+once (*Failed to open service channel Wayland connection … Timeout was
+reached*) and come up on systemd's retry; `systemd-time-wait-sync` keeps
+`systemctl is-system-running` at *starting* where NTP is blocked — both the
+emulator/network, not the disc. The one failed unit on a healthy live disc is
+`systemd-loop@…sr0`.
+
+**Into the live session** (user `veloguard`, uid 1000, autologin — SDDM →
+Hyprland on the regular disc, GDM → GNOME on the VM disc):
+
+```bash
+# GNOME: wait for the shell, then ask it
+iso/test/qga.py sh 'journalctl -b -o cat _COMM=gnome-shell | grep -q "GNOME Shell started"'
+iso/test/qga.py sh 'sudo -u veloguard env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus gnome-extensions info veloguard@veloguardos'
+# Hyprland: hyprctl needs the instance signature
+iso/test/qga.py sh 'S=$(basename "$(ls -d /run/user/1000/hypr/*/ | head -1)"); sudo -u veloguard env XDG_RUNTIME_DIR=/run/user/1000 HYPRLAND_INSTANCE_SIGNATURE=$S hyprctl layers'
+```
+
+Changing the GNOME extension needs a new session: `loginctl terminate-user
+veloguard` **then** `systemctl restart gdm` (restarting GDM alone a second
+time lands on the greeter, not the autologin).
+
+The checks the 2026-12-05 discs passed: `systemctl --failed` (only the `sr0`
+loop unit); `veloguard-honeypot` active with `NRestarts=0` and no
+`226/NAMESPACE` in its journal; `/var/log/veloguard` present at boot;
+`veloguard-agent-refresh.service` enabled and run at login; no Quickshell
+*"built against Qt …"* warning in the user journal; on GNOME, the extension
+*ACTIVE* with nothing from it in the shell's journal; the card hanging flush
+from the bar (screenshot).
+
+Other helpers: `click.py X Y [left|right|middle]` / `click.py move X Y`
+(screen pixels), `key.py ret` / `key.py meta_l-ret` (HMP `sendkey` names).
+Find QEMU with `pgrep qemu-system` — `pgrep -x qemu-system-x86_64` never
+matches (process names stop at 15 characters).
+
+## Building the ISO without Arch (a container)
+
+`iso/build.sh` needs an Arch userland (`mkarchiso`). On another distro: unpack
+`archlinux-bootstrap-x86_64.tar.zst` (from an Arch mirror's `iso/latest/`),
+`pacman-key --init && pacman-key --populate archlinux` and `pacman -S
+archiso` inside it, then build in a chroot with `proc`, `sys`, `dev` (bind) and
+a tmpfs `run` mounted, from a clean environment:
+
+```bash
+chroot "$ROOT" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/bin HOME=/root LANG=C.UTF-8 \
+  bash -c 'cd /root/veloguard-os && OUT=/root/out WORK=/root/work-vm PROFILE=/root/profile-vm bash iso/build.sh vm'
+```
+
+Behind a TLS-intercepting proxy, pass `HTTPS_PROXY`/`https_proxy`/`http_proxy`
+through `env -i` and add the proxy's CA inside the root (`trust anchor --store
+ca.crt`); never turn verification off. One flavour is ~2.3–2.8 GB out, plus
+several GB of `WORK` (the unpacked root); keep `WORK` per flavour.
+
+## The X11 rices without a VM (i3, Xfce)
+
+The card on i3/Xfce was verified in the same Arch root with `xorg-server-xvfb
+i3-wm polybar xfce4 xfce4-genmon-plugin quickshell imagemagick xdotool`:
+`Xvfb :9 -screen 0 1280x800x24 &`, then the rice's own startup on `DISPLAY=:9`
+(i3 with `desktop/defaults/i3/config` → `veloguard-desktop-autostart`; Xfce
+with the panel layout `veloguard-desktop-setup` writes), `veloguard-voice
+demo`, `qs -c veloguard ipc call voice setup`, screenshots with `import
+-window root`. Stop a session by matching `/proc/PID/root` against the root,
+never with `pkill -f` patterns (they match the shell running them).
