@@ -26,8 +26,11 @@ manifest names no release commit yet"* (`NotOffered` in
 `veloguard/guardd/updater.py`, `fetch_release`). The prepared manifest names
 **`d588d14`** — the owner's choice on 2026-12-06: `e130c04` (PR #20) plus the
 new wallpaper, the only difference an installed machine sees (not `8186b06`:
-machines installed from the 2026-12-05 ISOs would refuse it, §4). The signing
-needs the offline key, which isn't on the laptop (only the public key is). Why, the exact
+machines installed from the 2026-12-05 ISOs would refuse it, §4). Signing needs
+the private release key, made on the owner's laptop (their only machine) on
+2026-11-29, passphrase-protected (`9ea0829`); a search by its usual file name
+found only the public key — find it by content, or replace it if it's gone (the
+release doc's *Finding the key*). Why, the exact
 commands, the checklist and a dry run from every known install point are in
 [`docs/release/0.1.1.md`](release/0.1.1.md). Not done on purpose: the
 manifest in the repo isn't changed and nothing is signed — an unsigned
