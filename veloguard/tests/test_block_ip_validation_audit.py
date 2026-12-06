@@ -1,15 +1,26 @@
 """Audit block_ip validation and protected-range policy behavior.
 
 These tests describe the required behavior for block_ip and unblock_ip.
+
+A unittest.TestCase (pytest runs it too): written pytest-style, importing
+`veloguard.guardd`, it never loaded under `python3 -m unittest discover -s
+tests` — an import error in every run, and 28 security cases that never ran.
 """
 
+import os
+import sys
+import tempfile
+import unittest
 from copy import deepcopy
+from pathlib import Path
 
-import pytest
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("VELOGUARD_STATE", tempfile.mkdtemp(prefix="vg-test-"))
+os.environ.setdefault("VELOGUARD_AUDIT_LOG", os.path.join(os.environ["VELOGUARD_STATE"], "audit.log"))
+os.environ["VELOGUARD_NO_ASK"] = "1"
 
-from veloguard.guardd.actions import Action, ActionType
-from veloguard.guardd.policy import DEFAULT_POLICY, PolicyEngine, Verdict
-
+from guardd.actions import Action, ActionType
+from guardd.policy import DEFAULT_POLICY, PolicyEngine, Verdict
 
 DENY_ADDRESSES = [
     "127.0.0.1",
@@ -65,21 +76,27 @@ def ip_action_verdict(ip: str, action_type: ActionType = ActionType.BLOCK_IP) ->
     return PolicyEngine(policy).evaluate(action).verdict
 
 
-@pytest.mark.parametrize("ip", DENY_ADDRESSES)
-def test_block_ip_denies_protected_addresses(ip):
-    assert ip_action_verdict(ip) is Verdict.DENY
+class BlockIpValidationAudit(unittest.TestCase):
+    def test_block_ip_denies_protected_addresses(self):
+        for ip in DENY_ADDRESSES:
+            with self.subTest(ip=ip):
+                self.assertIs(ip_action_verdict(ip), Verdict.DENY)
+
+    def test_block_ip_allows_public_addresses(self):
+        for ip in ALLOW_ADDRESSES:
+            with self.subTest(ip=ip):
+                self.assertIs(ip_action_verdict(ip), Verdict.ALLOW)
+
+    def test_block_ip_malformed_input_fails_closed(self):
+        for ip in MALFORMED_ADDRESSES:
+            with self.subTest(ip=ip):
+                self.assertIs(ip_action_verdict(ip), Verdict.DENY)
+
+    def test_unblock_ip_denies_protected_localhost(self):
+        for ip in ("127.0.0.1", "::ffff:127.0.0.1"):
+            with self.subTest(ip=ip):
+                self.assertIs(ip_action_verdict(ip, ActionType.UNBLOCK_IP), Verdict.DENY)
 
 
-@pytest.mark.parametrize("ip", ALLOW_ADDRESSES)
-def test_block_ip_allows_public_addresses(ip):
-    assert ip_action_verdict(ip) is Verdict.ALLOW
-
-
-@pytest.mark.parametrize("ip", MALFORMED_ADDRESSES)
-def test_block_ip_malformed_input_fails_closed(ip):
-    assert ip_action_verdict(ip) is Verdict.DENY
-
-
-@pytest.mark.parametrize("ip", ["127.0.0.1", "::ffff:127.0.0.1"])
-def test_unblock_ip_denies_protected_localhost(ip):
-    assert ip_action_verdict(ip, ActionType.UNBLOCK_IP) is Verdict.DENY
+if __name__ == "__main__":
+    unittest.main()

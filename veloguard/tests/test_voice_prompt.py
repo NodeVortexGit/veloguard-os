@@ -83,7 +83,16 @@ class OwnerPrompt(unittest.TestCase):
         (home / ".claude").mkdir()
         (home / ".claude/CLAUDE.md").write_text("# mine\n")
         owner_prompt.put("Be brief.")
-        with mock.patch.dict(os.environ, {"HERMES_HOME": str(home / "elsewhere")}):
+
+        def find_bin_in_home(plugin, h):      # not /usr/bin/codex etc. of the machine
+            for p in plugin.bin_paths:      # running the tests (VeloGuard installs codex)
+                q = plugin._expand(p, h)
+                if q.startswith(str(home)) and os.path.isfile(q) and os.access(q, os.X_OK):
+                    return q
+            return None
+
+        with mock.patch.dict(os.environ, {"HERMES_HOME": str(home / "elsewhere")}), \
+             mock.patch.object(agent_plugins.Plugin, "find_bin", find_bin_in_home):
             lines = owner_prompt.sync(home=str(home))
             self.assertEqual(len(lines), 2, lines)
             self.assertIn("Be brief.", (home / ".claude/CLAUDE.md").read_text())
