@@ -15,12 +15,17 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 OUT="${OUT:-$REPO/out}"
 FRAG="$REPO/veloguard/kernel"
-RELEASE_BASE="${RELEASE_BASE:-https://github.com/NodeVortexGit/veloguard-os/releases/latest/download}"
 
 BASE="$(tr -d ' \t\n\r' < "$HERE/BASE")"     # e.g. v7.3.3
 [[ $BASE =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || {
   echo "kernel/BASE must be a release tag like v7.3 or v7.3.3 (got '$BASE')" >&2; exit 1; }
 KVER="${BASE#v}"                              # 7.3.3
+# The packages go to the Release tagged kernel-$BASE (kernel-v7.0 was the
+# first), and the signed manifest names THAT tag — never releases/latest:
+# "latest" moves with every release published (the next kernel, an ISO), and a
+# signed URL that moves 404s for every machine still to fetch it.
+RELEASE_TAG="kernel-${BASE}"
+RELEASE_BASE="${RELEASE_BASE:-https://github.com/NodeVortexGit/veloguard-os/releases/download/${RELEASE_TAG}}"
 # Point releases (vX.Y.Z — where every security backport lands) exist only in
 # the stable tree; torvalds/linux carries just mainline vX.Y. Mirrors on
 # GitHub so CI never depends on kernel.org git hosting.
@@ -93,4 +98,4 @@ cat > "$OUT/kernel-manifest.json" <<EOF
 }
 EOF
 echo "==> wrote  : $OUT/kernel-manifest.json"
-echo "==> next   : publish both packages to a Release, fold kernel-manifest.json into manifest.json, sign (offline key)"
+echo "==> next   : publish both packages to the Release tagged ${RELEASE_TAG} (the URLs above name it), fold kernel-manifest.json into manifest.json, sign (offline key)"

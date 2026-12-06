@@ -48,7 +48,9 @@ agent. It works on the *delta* in this repo; it never commits kernel source.
 
 4. **Hand off to the human for the trust step.** CI emits both packages and
    `out/kernel-manifest.json` (real sha256s, including the `headers` sub-block).
-   Publish **both** packages to the Release, fold the block into `manifest.json`,
+   Publish **both** packages to the Release tagged **`kernel-<BASE>`** (e.g.
+   `kernel-v7.3.4`) — the block's URLs name that tag, so any other tag breaks the
+   download; never point a signed URL at `releases/latest`. Fold the block into `manifest.json`,
    then **sign with the offline release key** (`keys/SIGNING.md`) and push. The
    agent must **not** hold the signing key.
 

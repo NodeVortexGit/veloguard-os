@@ -26,8 +26,11 @@ manifest names no release commit yet"* (`NotOffered` in
 `veloguard/guardd/updater.py`, `fetch_release`). The prepared manifest names
 **`d588d14`** — the owner's choice on 2026-12-06: `e130c04` (PR #20) plus the
 new wallpaper, the only difference an installed machine sees (not `8186b06`:
-machines installed from the 2026-12-05 ISOs would refuse it, §4). The signing
-needs the offline key, which isn't on the laptop (only the public key is). Why, the exact
+machines installed from the 2026-12-05 ISOs would refuse it, §4). Signing needs
+the private release key, made on the owner's laptop (their only machine) on
+2026-11-29, passphrase-protected (`9ea0829`); a search by its usual file name
+found only the public key — find it by content, or replace it if it's gone (the
+release doc's *Finding the key*). Why, the exact
 commands, the checklist and a dry run from every known install point are in
 [`docs/release/0.1.1.md`](release/0.1.1.md). Not done on purpose: the
 manifest in the repo isn't changed and nothing is signed — an unsigned
@@ -265,18 +268,15 @@ from `veloguard/`; pytest-style). Ruff: ~62 findings predate this work in
 
 ## 7. Smaller things worth knowing
 
-- **Kernel artifact URLs use `releases/latest/download/…`** (manifest
-  `kernel.artifact`, under `IVELINYTBG1/veloguard-os`). The sha256 pins the
-  content, but once a newer release is published *latest* no longer has the
-  7.0 file and the pinned URL 404s. This repo's only release, `kernel-v7.0`,
-  holds that file; if `IVELINYTBG1/veloguard-os` is this repo's old name,
-  **pushing a `v*` tag breaks it**: `build-iso.yml` publishes a release for
-  the tag (`softprops/action-gh-release`, no `prerelease`/`make_latest`),
-  which becomes *latest* without the kernel. So no `v*` tag until the URL is
-  fixed — build ISOs locally (`iso/README.md`). The fix, in the next signed
-  manifest: the tag URL
-  `https://github.com/NodeVortexGit/veloguard-os/releases/download/kernel-v7.0/linux-veloguard-7.0-1-x86_64.pkg.tar.zst`
-  (checked 2026-12-06: 37 059 082 bytes, sha256 = the pin).
+- **Kernel URLs named `releases/latest/download/…`** — fixed 2026-12-06. The
+  sha256 pins the content, but *latest* moves with every release published (the
+  next kernel, an ISO from a `v*` tag — `build-iso.yml` publishes one), and the
+  pinned URL then 404s. `kernel/build-recipe.sh` wrote that URL into every
+  kernel block (`RELEASE_BASE`); it now writes the Release tag
+  (`releases/download/kernel-<BASE>/…`), and `kernel/AGENT.md` says to publish
+  to that tag. 0.1.1's manifest names `kernel-v7.0` (staging the 7.0 package
+  from it proven through `updater.stage_kernel`). The manifest live before 0.1.1
+  still says *latest* — no `v*` tag until 0.1.1 is signed.
 - **Agent plugin refresh** (`desktop/bin/veloguard-agent-connect --refresh`,
   `veloguard-agent-refresh.service`): a machine connected before the list
   existed is detected by each agent's plugin footprint; an agent whose CLI
@@ -371,6 +371,11 @@ matter:
 - **`iso/test/boot.sh` with KVM** (`-accel kvm -cpu host`) has never run: every
   boot here was TCG. `-cpu Nehalem` under TCG is inherited from the first
   harness (2026-11-21); `-cpu max` was never compared.
+- **No boot test before a kernel is signed.** `veloguard-kernel-sync` proves
+  a new `BASE` builds and that our config symbols survived, not that it boots.
+  Before signing a new kernel block, boot its package on an installed disk image
+  in a VM (`iso/test/boot.sh` with `DISK=`) and check `uname -r` and the guard's
+  units. Not written up as commands yet — nobody has run it.
 - **The installer's desktop previews**
   (`iso/airootfs/etc/calamares/branding/veloguardos/previews/*.jpg`, seven
   screenshots) still show the old wallpaper — retake them (their README says
