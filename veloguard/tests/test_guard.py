@@ -176,8 +176,35 @@ class StateDirModes(unittest.TestCase):
         self.assertEqual(d.stat().st_mode & 0o777, 0o700)
 
 
+_SYSBIN: Path | None = None
+
+
+def sysbin_without_vpn_apps() -> Path:
+    """/usr/bin (and /bin) as a test sees them: every tool except the real VPN
+    apps, so a machine with ProtonVPN or NordVPN installed tests like one
+    without — the stubs decide. Built once per run, symlinks only."""
+    global _SYSBIN
+    if _SYSBIN is None:
+        import atexit
+        import shutil
+        hide = {"protonvpn", "protonvpn-app", "nordvpn", "flatpak"}
+        d = Path(tempfile.mkdtemp(prefix="vg-sysbin-"))
+        atexit.register(shutil.rmtree, d, True)
+        for src in (Path("/usr/bin"), Path("/bin")):
+            if not src.is_dir():
+                continue
+            for p in src.iterdir():
+                if p.name not in hide and not (d / p.name).exists():
+                    with contextlib.suppress(OSError):
+                        (d / p.name).symlink_to(p)
+        _SYSBIN = d
+    return _SYSBIN
+
+
 class VpnHelperApps(unittest.TestCase):
-    """bin/veloguard-vpn's app backends, against stub provider CLIs."""
+    """bin/veloguard-vpn's app backends, against stub provider CLIs. The real
+    apps are hidden (sysbin_without_vpn_apps): on the owner's laptop
+    /usr/bin/protonvpn made "no app" tests see one — and run it."""
 
     HELPER = HERE.parent / "bin" / "veloguard-vpn"
 
@@ -198,7 +225,7 @@ class VpnHelperApps(unittest.TestCase):
         f.chmod(0o755)
 
     def run_vpn(self, *args):
-        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "PKEXEC_UID": str(os.getuid()),
+        env = {"PATH": f"{self.bin}:{sysbin_without_vpn_apps()}", "PKEXEC_UID": str(os.getuid()),
                "VELOGUARD_VPN_DEFAULT_APP": str(self.default_app), "HOME": str(self.d),
                "VELOGUARD_VPN_AUTO_MARK": str(self.d / "vpn-auto"),
                "VELOGUARD_WG_DIR": str(self.d / "wireguard")}
@@ -393,6 +420,10 @@ class VpnHelperApps(unittest.TestCase):
         self.assertFalse(self.default_app.exists())
 
     def test_stranded_long_name_is_renamed_once(self):
+        # The rename runs where the helper does in real use — as root, through
+        # pkexec — so it sits behind `id -u` = 0. Run as a user (the owner's
+        # agent on the laptop) it was skipped: tell the helper it is root.
+        self.stub("id", 'case "$1" in -u) echo 0;; *) exec /usr/bin/id "$@";; esac')
         self.wg_setup()
         (self.d / "wireguard" / "veloguard-imported.conf").write_text("[Interface]\n")
         self.run_vpn("status")
@@ -448,7 +479,10 @@ class DispatchEndToEnd(unittest.TestCase):
             run.assert_not_called()
 
     def test_failures_are_audited_not_raised(self):
-        r = self.call("sandbox_run", target="id", tier="vm")
+        # no isolation layer → sandbox_run refuses: a failure on every host (on
+        # the owner's laptop bwrap and Firecracker exist, and `id` just ran)
+        with mock.patch("guardd.vlayer.available_tiers", return_value=[]):
+            r = self.call("sandbox_run", target="id", tier="vm")
         self.assertFalse(r["ok"])
         lines = Path(os.environ["VELOGUARD_AUDIT_LOG"]).read_text().splitlines()
         self.assertTrue(any('"tool": "sandbox_run"' in ln for ln in lines))
@@ -1041,7 +1075,9 @@ class AgentPlugins(unittest.TestCase):
 
     def test_no_bwrap_means_no_brain(self):
         self.stub_agent("echo should-not-run")
-        with mock.patch("shutil.which", return_value=None):
+        # as a person (root first hands the brain to the desktop's user)
+        with mock.patch("shutil.which", return_value=None), \
+             mock.patch.object(self.ap.os, "geteuid", return_value=1000):
             with self.assertRaisesRegex(RuntimeError, "never run unsandboxed"):
                 self.run_as_home(lambda: self.ap.run_brain("stub", "sys", "user"))
 
@@ -1649,7 +1685,10 @@ class IncidentIds(unittest.TestCase):
 class IncidentHandOff(unittest.TestCase):
     def test_the_watch_announces_when_it_runs(self):
         from guardd import incident
+        # as a person: run as root, announce() first asks loginctl who is
+        # signed in — through the Popen mock below
         with mock.patch.object(incident, "responder_alive", return_value=True), \
+             mock.patch.object(incident.os, "geteuid", return_value=1000), \
              mock.patch.object(incident.os.path, "exists", return_value=True), \
              mock.patch.object(incident.subprocess, "Popen") as popen:
             incident.announce({"id": "x", "title": "t"})
@@ -1739,6 +1778,10 @@ class ElevateWrapper(unittest.TestCase):
         d = Path(tempfile.mkdtemp(prefix="vg-pkexec-"))
         (d / "pkexec").write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
         (d / "pkexec").chmod(0o755)
+        # the wrapper's path for a person; run as root it would just exec the
+        # command ("already root: nothing to ask") — so it is told it isn't
+        (d / "id").write_text('#!/bin/bash\n[ "$1" = -u ] && { echo 1000; exit 0; }\nexec /usr/bin/id "$@"\n')
+        (d / "id").chmod(0o755)
         wrapper = HERE.parent.parent / "desktop" / "bin" / "veloguard-elevate"
         return subprocess.run(["bash", str(wrapper), *args], capture_output=True, text=True, timeout=10,
                               env={"PATH": f"{d}:/usr/bin:/bin", "VELOGUARD_AGENT": "Codex"}).stdout.splitlines()
