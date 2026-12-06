@@ -77,6 +77,11 @@ Write it to a USB stick (this erases the stick):
 sudo dd if=out/veloguardos-*.iso of=/dev/sdX bs=4M status=progress oflag=sync
 ```
 
+Or several discs on one stick with [Ventoy](https://www.ventoy.net): copy the
+`.iso` files onto it and pick one at boot — VeloGuardOS boots that way
+(tested by the owner, 2026-12-06). Both discs are under 4 GiB, so any
+filesystem Ventoy offers holds them.
+
 ## The custom kernel (upgrade path)
 
 The ISO uses Arch's `linux` for a guaranteed-bootable base. To run the

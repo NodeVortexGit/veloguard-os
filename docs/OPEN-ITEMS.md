@@ -295,6 +295,14 @@ from `veloguard/`; pytest-style). Ruff: ~62 findings predate this work in
 - **Unmerged configs**: `veloguard update status` and the agent's
   `system_state` list `.vgnew` files until merged or deleted
   (`updater.pending_merges()`).
+- **Default wallpaper** (`iso/airootfs/usr/share/backgrounds/veloguard/default.png`,
+  changed 2026-12-06): the owner's new picture, 1672×941. The old one was
+  2752×1536, so this one is soft when scaled up on 1440p and 4K screens. A
+  higher-resolution export of the same picture drops in as is: same file name;
+  `iso/build.sh` generates the boot splash, the GDM logo and the installer art
+  from it, and the installer icon's crop is proportional. Installed systems
+  get it with the first signed release that contains it — not 0.1.1
+  (`e130c04`); discs built from `main` have it at once.
 
 ## 8. How things were tested (and how to test again)
 
@@ -357,6 +365,10 @@ matter:
 - **`iso/test/boot.sh` with KVM** (`-accel kvm -cpu host`) has never run: every
   boot here was TCG. `-cpu Nehalem` under TCG is inherited from the first
   harness (2026-11-21); `-cpu max` was never compared.
+- **The installer's desktop previews**
+  (`iso/airootfs/etc/calamares/branding/veloguardos/previews/*.jpg`, seven
+  screenshots) still show the old wallpaper — retake them (their README says
+  how).
 - Design calls left open: the X11 card's faint ghost (§2), the honeypot's
   `LogsDirectory=` (§3), the three tests that assume a non-root desktop user
   (§6), tag URLs for the next kernel manifest (§7).
