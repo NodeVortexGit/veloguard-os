@@ -46,7 +46,7 @@ Scope {
     // what the daemon told us
     property bool online: false
     property bool starting: false
-    property string wake: "hey akira"
+    property string wake: "hey guard"
     property bool voiceid: false
     property string brain: ""
     property int steps: 5
