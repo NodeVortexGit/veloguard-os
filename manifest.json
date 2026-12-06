@@ -1,14 +1,13 @@
 {
   "veloguard": {
-    "version": "0.1.0",
-    "artifact": "https://github.com/IVELINYTBG1/veloguard-os/releases/latest/download/veloguard.tar.gz",
-    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.1",
+    "commit": "d588d1468fe8861575e1e6a33d60e3820f3ac1d8"
   },
   "kernel": {
     "version": "7.0",
     "base_tag": "v7.0",
     "package": "linux-veloguard-7.0-1-x86_64.pkg.tar.zst",
-    "artifact": "https://github.com/IVELINYTBG1/veloguard-os/releases/latest/download/linux-veloguard-7.0-1-x86_64.pkg.tar.zst",
+    "artifact": "https://github.com/NodeVortexGit/veloguard-os/releases/download/kernel-v7.0/linux-veloguard-7.0-1-x86_64.pkg.tar.zst",
     "sha256": "92e8d35f07c8e97badfc8df902cd78fcc1591941287ebcfdc98333e05c949a46"
   }
 }
