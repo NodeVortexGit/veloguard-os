@@ -82,7 +82,11 @@ Or several discs on one stick with [Ventoy](https://www.ventoy.net): copy the
 (tested by the owner, 2026-12-06). Both discs are under 4 GiB, so any
 filesystem Ventoy offers holds them.
 
-## The custom kernel (upgrade path)
+## The custom kernel (retired)
+
+**Retired 2026-12-06** — the disc and every install run Arch's `linux`; see
+[`../kernel/README.md`](../kernel/README.md) for why and how to revive it. What
+follows is how it was meant to work.
 
 The ISO uses Arch's `linux` for a guaranteed-bootable base. To run the
 **VeloGuardOS kernel** (Linus's tree + `veloguard/kernel/*.config`), build it and

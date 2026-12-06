@@ -350,9 +350,11 @@ Without a terminal (an agent, a script) `apply` only previews until it gets
   root, a library check, `repo-add`). If pacman refuses, VeloGuard's files are
   left as they are. Looking (`check`, the preview) asks a copy of pacman's
   databases, so it never half-syncs the system.
-- **kernel** — the signed prebuilt `linux-veloguard` is staged and installs at a
-  restart you confirm; in a kernel tree, `--build` re-merges our fragments onto
-  the new upstream tag instead.
+- **kernel** — retired 2026-12-06: the signed manifest offers no VeloGuard
+  kernel, and `check` says the distribution's kernel stays (a machine still on
+  `linux-veloguard` is told to go back to `linux`). The machinery — a signed
+  prebuilt `linux-veloguard` staged for a restart you confirm, or `--build` in
+  a kernel tree — is still here if a kernel channel ever returns.
 - **A system installed before this updater** (its `veloguard-update` can't fetch
   from git yet) takes it once from a checkout: `git clone
   https://github.com/NodeVortexGit/veloguard-os && sudo

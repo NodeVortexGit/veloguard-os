@@ -144,7 +144,9 @@ both from `main` (`iso/build.sh`, `FLAVOUR=regular|vm|all`) and boot-test.
 ## 5. ARM (aarch64) port
 
 **Status: the kernel channel is per-architecture (done, below); the build
-is not started.** Land it as small PRs, each leaving `main` building.
+is not started.** The VeloGuard kernel channel itself is retired since
+2026-12-06 (`kernel/README.md`): the Pi runs Arch Linux ARM's own kernel, and the
+kernel items below only matter if the channel returns. Land it as small PRs, each leaving `main` building.
 
 **First target (changed 2026-12-05): a headless Raspberry Pi 5 (8 GB) server**
 — the owner's: the guard's agent (Hermes, cloud brain), Home Assistant in
@@ -276,7 +278,8 @@ from `veloguard/`; pytest-style). Ruff: ~62 findings predate this work in
   (`releases/download/kernel-<BASE>/…`), and `kernel/AGENT.md` says to publish
   to that tag. 0.1.1's manifest names `kernel-v7.0` (staging the 7.0 package
   from it proven through `updater.stage_kernel`). The manifest live before 0.1.1
-  still says *latest* — no `v*` tag until 0.1.1 is signed.
+  still says *latest* — no `v*` tag until 0.1.1 is signed. (Later that day the
+  kernel channel was retired altogether — §9.)
 - **Agent plugin refresh** (`desktop/bin/veloguard-agent-connect --refresh`,
   `veloguard-agent-refresh.service`): a machine connected before the list
   existed is detected by each agent's plugin footprint; an agent whose CLI
@@ -371,11 +374,14 @@ matter:
 - **`iso/test/boot.sh` with KVM** (`-accel kvm -cpu host`) has never run: every
   boot here was TCG. `-cpu Nehalem` under TCG is inherited from the first
   harness (2026-11-21); `-cpu max` was never compared.
-- **No boot test before a kernel is signed.** `veloguard-kernel-sync` proves
-  a new `BASE` builds and that our config symbols survived, not that it boots.
-  Before signing a new kernel block, boot its package on an installed disk image
-  in a VM (`iso/test/boot.sh` with `DISK=`) and check `uname -r` and the guard's
-  units. Not written up as commands yet — nobody has run it.
+- **The kernel channel is retired** (2026-12-06, the owner's call): Arch's
+  `linux` is the kernel — our config was 92% Arch's stock one, hardening
+  included (`kernel/README.md`). Until the kernel-less manifest is signed
+  (`docs/release/0.1.1.md`, *Later the same day*), the live one still offers the
+  end-of-life 7.0 — to a machine on Arch's long-term 6.18, for one, behind a
+  restart it has to confirm. Kernel CI now runs by hand only. If the channel
+  returns: boot-test every package before signing it (an installed disk image,
+  `iso/test/boot.sh` with `DISK=`) — that gate was never built.
 - **The installer's desktop previews**
   (`iso/airootfs/etc/calamares/branding/veloguardos/previews/*.jpg`, seven
   screenshots) still show the old wallpaper — retake them (their README says

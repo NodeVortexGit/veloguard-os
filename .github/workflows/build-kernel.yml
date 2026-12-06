@@ -2,15 +2,18 @@ name: Build VeloGuardOS kernel
 
 # Builds the prebuilt linux-veloguard package (upstream BASE tag + our config +
 # our patches) so the OS updater can ship it as an offline, apply-on-reboot
-# update. Fires when the kernel delta changes (the agent bumping kernel/BASE or
-# the config fragments), or by hand / on a release tag.
+# update.
+#
+# RETIRED 2026-12-06 (kernel/README.md): by hand only. It used to fire on every
+# push touching the kernel delta; to revive the channel, put this back under
+# `on:` —
+#   push:
+#     branches: ['**']          # branches only — a release tag must NOT trigger a
+#     paths:                    # rebuild (kernel builds aren't byte-reproducible;
+#       - 'kernel/**'           # a re-attach would clobber the released asset with
+#       - 'veloguard/kernel/**' # a different binary than the manifest pins)
 on:
   workflow_dispatch:
-  push:
-    branches: ['**']          # branches only — a release tag must NOT trigger a
-    paths:                    # rebuild (kernel builds aren't byte-reproducible;
-      - 'kernel/**'           # a re-attach would clobber the released asset with
-      - 'veloguard/kernel/**' # a different binary than the manifest pins)
 
 permissions:
   contents: write          # attach the package to a Release
