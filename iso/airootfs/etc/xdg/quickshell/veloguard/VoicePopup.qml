@@ -261,7 +261,7 @@ Scope {
         interval: 30000; running: v.view === "starting"
         onTriggered: {
             v.starting = false; v.pending = ""
-            v.note = "Hey Guard didn't start. Is voice installed? sudo /opt/veloguard/provision/install-voice.sh"
+            v.note = v.phrase + " didn't start. Is voice installed? sudo /opt/veloguard/provision/install-voice.sh"
             v.view = "error"
         }
     }
