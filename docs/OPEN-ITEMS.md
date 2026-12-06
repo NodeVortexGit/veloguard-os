@@ -12,7 +12,7 @@ Contents: [Release 0.1.1](#1-release-011--only-the-signature-is-left) ·
 [Hey Guard on i3 / Xfce](#2-hey-guard-card-on-i3-and-xfce--verified-2026-12-05) ·
 [Honeypot on the VM ISO](#3-honeypot-fails-on-the-nov-29-vm-iso--fixed-iso-is-stale) ·
 [ISOs](#4-isos--both-rebuilt-and-boot-tested-2026-12-05) · [ARM port](#5-arm-aarch64-port) ·
-[Tests that fail as root](#6-three-tests-fail-when-run-as-root-in-a-container) ·
+[Test suite](#6-the-test-suite--green-as-root-and-as-a-normal-user-2026-12-07) ·
 [Smaller things](#7-smaller-things-worth-knowing) · [Testing notes](#8-how-things-were-tested-and-how-to-test-again) ·
 [Leads not chased](#9-leads-not-chased)
 
@@ -241,30 +241,41 @@ signatures, never disable TLS checks. Cross-building from an x86_64 Arch
 chroot with binfmt is the fast path: scriptlets run emulated, `mksquashfs` and
 `grub-mkstandalone -O arm64-efi -d <root>/usr/lib/grub/arm64-efi` run native.
 
-## 6. Three tests fail when run as root in a container
+## 6. The test suite — green as root and as a normal user (2026-12-07)
 
-Same failures before and after every change on 2026-12-05; all three are the
-test environment (root, no logind), not the code under test:
+`cd veloguard && python3 -m unittest discover -s tests`: 252 tests pass as
+root (a container, CI) and as a normal user (the owner's agent on the laptop),
+and `cd rust && cargo test --release` passes 39. What used to fail, and why —
+every one the tests reading the machine they ran on, none the code:
 
-- `tests.test_guard.IncidentHandOff.test_the_watch_announces_when_it_runs`:
-  `ValueError: not enough values to unpack (expected 2, got 0)`. The test
-  patches `subprocess.Popen` module-wide; as root, `incident.announce()` takes
-  its `session_user()` branch (`guardd/agent_plugins.py`), whose
-  `subprocess.run(["loginctl", …])` hits that mock (`communicate()` returns
-  nothing). As a normal user the branch isn't taken and it passes.
-  `session_user()` itself handles "nobody logged in" (returns None) — checked.
-  Fix the test: patch `incident.os.geteuid` to 1000, or `session_user`.
-- `tests.test_guard.AgentPlugins.test_no_bwrap_means_no_brain`: expects
-  *"never run unsandboxed"*, gets *"Stub: nobody is signed in to a desktop
-  session — an agent brain runs as that user, never as root"* — the session
-  check runs before the bwrap check; the test assumes a desktop user.
-- `tests.test_guard.ElevateWrapper.test_reason_timeout_and_report_reach_the_helper`:
-  expects `/opt/veloguard/bin/veloguard-elevate-root` as argv[0], gets
-  `uid=0(root)…` — as root the wrapper takes another path.
+- **As root** (a container): `IncidentHandOff.test_the_watch_announces_when_it_runs`,
+  `AgentPlugins.test_no_bwrap_means_no_brain`, `ElevateWrapper.test_reason_timeout_and_report_reach_the_helper`
+  — the code takes its (correct) root branch: ask loginctl who's signed in, hand
+  the brain to that user, or just exec the command. The tests now say they run
+  as a person (`geteuid` → 1000, a stub `id -u`).
+- **As a normal user on the owner's laptop:**
+  - `VpnHelperApps.test_no_app_and_no_profile_is_code_2` — the real
+    `/usr/bin/protonvpn` counted as an installed app, and the test ran it. The
+    VPN tests now see `/usr/bin` without the VPN apps (`sysbin_without_vpn_apps`).
+  - `VpnHelperApps.test_stranded_long_name_is_renamed_once` — the one-time
+    rename runs only as root (as the helper does, via pkexec). It is told it is.
+  - `DispatchEndToEnd.test_failures_are_audited_not_raised` — it expected
+    `sandbox_run` to fail; the laptop has bwrap (and Firecracker), so `id` ran.
+    It now removes every isolation tier first.
+  - `OwnerPrompt.test_sync_reaches_installed_agents_only…` — `/usr/bin/codex`
+    (VeloGuard installs it) made Codex a third installed agent. Only the test's
+    own home counts now.
+- **Everywhere:** `test_block_ip_validation_audit.py` was pytest-style and
+  imported `veloguard.guardd`, so unittest couldn't load it — an error in every
+  run, and its 28 block-IP security cases (loopback, private and mapped ranges,
+  malformed input) never ran. It's a `TestCase` now; they all pass.
 
-Also: `tests/test_block_ip_validation_audit.py` imports `veloguard` as a
-package and has no unittest cases (it runs 0 tests under `python3 -m unittest`
-from `veloguard/`; pytest-style). Ruff: ~62 findings predate this work in
+Rule for new tests: never depend on what the host has — stub the tools (or
+hide them), pin `geteuid`/`id -u`, keep `HOME` and state in a temp dir. Note
+`discover -s tests -t .` fails on Python 3.13 (*Start directory is not
+importable*: `tests/` has no `__init__.py`); use `-s tests` alone.
+
+Ruff: ~62 findings predate this work in
 `guardd/{watch,voice,ai_adapter,osstate,updater,__main__}.py` (mostly
 `PLW1510`); code added since is clean.
 
@@ -346,8 +357,8 @@ agent.
 **Driving the voice UI** without a microphone: `veloguard-voice demo` (a
 stand-in daemon: `listen` acts out a question, `enroll` an enrollment).
 
-**Unit tests:** `cd veloguard && python3 -m unittest discover -s tests -t .`
-(249; as root in a container three fail — §6) and `cd rust && cargo test
+**Unit tests:** `cd veloguard && python3 -m unittest discover -s tests`
+(252, all pass as root and as a normal user — §6) and `cd rust && cargo test
 --release` (39). `ruff check`: the findings that predate 2026-12-05 are counted
 in §6; code added since is clean.
 
@@ -387,5 +398,4 @@ matter:
   screenshots) still show the old wallpaper — retake them (their README says
   how).
 - Design calls left open: the X11 card's faint ghost (§2), the honeypot's
-  `LogsDirectory=` (§3), the three tests that assume a non-root desktop user
-  (§6), tag URLs for the next kernel manifest (§7).
+  `LogsDirectory=` (§3).
