@@ -46,7 +46,7 @@ Scope {
     // what the daemon told us
     property bool online: false
     property bool starting: false
-    property string wake: "hey guard"
+    property string wake: "hey akira"
     property bool voiceid: false
     property string brain: ""
     property int steps: 5
@@ -261,7 +261,7 @@ Scope {
         interval: 30000; running: v.view === "starting"
         onTriggered: {
             v.starting = false; v.pending = ""
-            v.note = "Hey Guard didn't start. Is voice installed? sudo /opt/veloguard/provision/install-voice.sh"
+            v.note = v.phrase + " didn't start. Is voice installed? sudo /opt/veloguard/provision/install-voice.sh"
             v.view = "error"
         }
     }

@@ -239,7 +239,7 @@ ShellRoot {
                              onClicked: root.sh("veloguard-session dnd toggle") }
                     // voice: the wake phrase (right-click: ask now), Voice ID,
                     // and the microphone itself — off is off for everything
-                    Toggle { icon: "󰗋"; label: voice.starting && !voice.online ? "Starting…" : "Hey Guard"
+                    Toggle { icon: "󰗋"; label: voice.starting && !voice.online ? "Starting…" : voice.phrase
                              on: voice.online || voice.starting
                              onClicked: voice.online ? voice.turnOff() : voice.turnOn()
                              onSecondary: { root.open = false; voice.ask() } }
