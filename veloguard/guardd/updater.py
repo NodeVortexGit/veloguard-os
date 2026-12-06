@@ -264,6 +264,19 @@ def check(source: str | None = None, *, system: bool = False) -> dict:
             else _vercmp(str(lat_k), cur_k) > 0)}
     if not lat_k and m.get("kernel"):
         out["domains"]["kernel"]["note"] = f"the signed manifest has no VeloGuard kernel for {machine()}"
+    if not m.get("kernel"):
+        # No kernel in the signed manifest at all: the VeloGuard kernel channel
+        # is retired (2026-12-06) and the distribution's kernel is the one to
+        # run. Say that, instead of "none → None".
+        retired = {"latest": "not offered", "update_available": False}
+        if cur_k == "none":
+            retired.update(current=running_kernel_version() or "unknown",
+                           note="no VeloGuard kernel is offered — the distribution's kernel stays")
+        else:
+            retired.update(current=cur_k,
+                           note=(f"the VeloGuard kernel channel is retired — {cur_k} gets no more "
+                                 "fixes: boot the distribution's kernel (linux) and remove linux-veloguard"))
+        out["domains"]["kernel"] = retired
     if system:
         try:
             n = len(pending_packages())
@@ -1113,6 +1126,8 @@ def stage_kernel(source: str | None = None, dry_run: bool = True) -> str:
     m = load_manifest(source)                       # verifies the signature first
     k = kernel_block(m)
     if not k:
+        if not dry_run:       # nothing offered (any more): never install a stale stage
+            (KERNEL_STAGE / "pending.json").unlink(missing_ok=True)
         raise NotOffered(f"the signed manifest has no VeloGuard kernel for {machine()}")
     ver = str(k.get("version") or "")
     items = _kernel_artifacts(k)

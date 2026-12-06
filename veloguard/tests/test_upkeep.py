@@ -607,6 +607,50 @@ class KernelForThisArchOnly(unittest.TestCase):
         self.assertIn("x86_64", str(cm.exception))
 
 
+class KernelChannelRetired(unittest.TestCase):
+    """2026-12-06: the owner retired the VeloGuard kernel channel. Its config
+    was 92% Arch's stock one, hardening included, and a channel that lags is
+    worse than the distribution's kernel. The next signed manifest carries no
+    kernel block. Machines must read that as "keep your kernel": no update, a
+    plain note instead of "none → None", and never a stale staged kernel."""
+
+    def setUp(self):
+        from guardd import updater
+        self.u = updater
+
+    def kernel_line(self, installed):
+        with mock.patch.object(self.u, "load_manifest", return_value={"veloguard": {"version": "0.1.1"}}), \
+             mock.patch.object(self.u, "local_kernel_version", return_value=installed), \
+             mock.patch.object(self.u, "running_kernel_version", return_value="7.3.6"):
+            return self.u.check()["domains"]["kernel"]
+
+    def test_a_stock_kernel_is_told_it_stays(self):
+        k = self.kernel_line("none")
+        self.assertFalse(k["update_available"])
+        self.assertEqual((k["current"], k["latest"]), ("7.3.6", "not offered"))
+        self.assertIn("distribution's kernel stays", k["note"])
+
+    def test_a_veloguard_kernel_is_told_to_go(self):
+        k = self.kernel_line("7.0")
+        self.assertFalse(k["update_available"])
+        self.assertEqual(k["current"], "7.0")
+        self.assertIn("retired", k["note"])
+        self.assertIn("remove linux-veloguard", k["note"])
+
+    def test_a_stale_stage_is_dropped_not_installed(self):
+        with tempfile.TemporaryDirectory() as d:
+            stage = Path(d)
+            (stage / "pending.json").write_text('{"version": "7.0"}')
+            with mock.patch.object(self.u, "KERNEL_STAGE", stage), \
+                 mock.patch.object(self.u, "load_manifest", return_value={"veloguard": {}}):
+                with self.assertRaises(self.u.NotOffered):
+                    self.u.stage_kernel(dry_run=True)          # a dry run changes nothing
+                self.assertTrue((stage / "pending.json").exists())
+                with self.assertRaises(self.u.NotOffered):
+                    self.u.stage_kernel(dry_run=False)
+                self.assertFalse((stage / "pending.json").exists())
+
+
 
 class SessionStartWithoutJournal(unittest.TestCase):
     """veloguard-session-start starts the bar and the shell through
