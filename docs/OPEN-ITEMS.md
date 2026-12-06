@@ -265,8 +265,15 @@ from `veloguard/`; pytest-style). Ruff: ~62 findings predate this work in
 - **Kernel artifact URLs use `releases/latest/download/…`** (manifest
   `kernel.artifact`, under `IVELINYTBG1/veloguard-os`). The sha256 pins the
   content, but once a newer release is published *latest* no longer has the
-  7.0 file and the pinned URL 404s. Use tag URLs
-  (`releases/download/<tag>/…`) in the next kernel manifest.
+  7.0 file and the pinned URL 404s. This repo's only release, `kernel-v7.0`,
+  holds that file; if `IVELINYTBG1/veloguard-os` is this repo's old name,
+  **pushing a `v*` tag breaks it**: `build-iso.yml` publishes a release for
+  the tag (`softprops/action-gh-release`, no `prerelease`/`make_latest`),
+  which becomes *latest* without the kernel. So no `v*` tag until the URL is
+  fixed — build ISOs locally (`iso/README.md`). The fix, in the next signed
+  manifest: the tag URL
+  `https://github.com/NodeVortexGit/veloguard-os/releases/download/kernel-v7.0/linux-veloguard-7.0-1-x86_64.pkg.tar.zst`
+  (checked 2026-12-06: 37 059 082 bytes, sha256 = the pin).
 - **Agent plugin refresh** (`desktop/bin/veloguard-agent-connect --refresh`,
   `veloguard-agent-refresh.service`): a machine connected before the list
   existed is detected by each agent's plugin footprint; an agent whose CLI
@@ -288,6 +295,14 @@ from `veloguard/`; pytest-style). Ruff: ~62 findings predate this work in
 - **Unmerged configs**: `veloguard update status` and the agent's
   `system_state` list `.vgnew` files until merged or deleted
   (`updater.pending_merges()`).
+- **Default wallpaper** (`iso/airootfs/usr/share/backgrounds/veloguard/default.png`,
+  changed 2026-12-06): the owner's new picture, 1672×941. The old one was
+  2752×1536, so this one is soft when scaled up on 1440p and 4K screens. A
+  higher-resolution export of the same picture drops in as is: same file name;
+  `iso/build.sh` generates the boot splash, the GDM logo and the installer art
+  from it, and the installer icon's crop is proportional. Installed systems
+  get it with the first signed release that contains it — not 0.1.1
+  (`e130c04`); discs built from `main` have it at once.
 
 ## 8. How things were tested (and how to test again)
 
@@ -350,6 +365,10 @@ matter:
 - **`iso/test/boot.sh` with KVM** (`-accel kvm -cpu host`) has never run: every
   boot here was TCG. `-cpu Nehalem` under TCG is inherited from the first
   harness (2026-11-21); `-cpu max` was never compared.
+- **The installer's desktop previews**
+  (`iso/airootfs/etc/calamares/branding/veloguardos/previews/*.jpg`, seven
+  screenshots) still show the old wallpaper — retake them (their README says
+  how).
 - Design calls left open: the X11 card's faint ghost (§2), the honeypot's
   `LogsDirectory=` (§3), the three tests that assume a non-root desktop user
   (§6), tag URLs for the next kernel manifest (§7).

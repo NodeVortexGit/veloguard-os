@@ -266,12 +266,18 @@ install -d "$PROFILE/airootfs/usr/share/pixmaps"
   "$PROFILE/airootfs/usr/share/pixmaps/veloguardos.png" || echo "  (logo gen skipped)"
 # Calamares installer branding: the wide artwork for the welcome page, and a
 # SQUARE crop of the shield for the sidebar logo / window icon (Calamares
-# draws those square — the wide picture came out squashed). `-extent` keeps
-# it square even if the wallpaper's shape ever changes.
+# draws those square — the wide picture came out squashed). Fitted to the
+# 2026-12-06 wallpaper: the shield alone (29% wide, 62% tall, from 4.8% down —
+# any wider takes in the TERMINAL / TASKS cards beside it), scaled whole into
+# 256x256 and padded transparent, so none of it is cut off. Proportional, so a
+# higher-resolution export of the same picture needs no change. `-extent`
+# keeps it square even if the wallpaper's shape ever changes.
 install -d "$PROFILE/airootfs/etc/calamares/branding/veloguardos"
 "$IM" "$WALLSRC" -resize 640x \
   "$PROFILE/airootfs/etc/calamares/branding/veloguardos/veloguard-logo.png" || true
-"$IM" "$WALLSRC" -gravity north -crop 38%x68%+0+2% +repage -resize 256x256^ -gravity center -extent 256x256 \
+WALLH="$("$IM" "$WALLSRC" -format %h info: 2>/dev/null || echo 941)"
+"$IM" "$WALLSRC" -gravity north -crop "29%x62%+0+$((WALLH * 48 / 1000))" +repage -resize 256x256 \
+  -background none -gravity center -extent 256x256 \
   "$PROFILE/airootfs/etc/calamares/branding/veloguardos/veloguard-icon.png" || true
 
 # wifi-on-any-hardware: stock the offline driver depot (the autodetect service

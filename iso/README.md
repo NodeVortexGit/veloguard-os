@@ -53,7 +53,10 @@ install a VM install.
 ## Build it
 
 In CI: push a `v*` tag → `.github/workflows/build-iso.yml` builds both and
-attaches them to a Release. Locally, on Arch or in an Arch container (as root):
+attaches them to a Release. **Not yet:** that Release becomes the repo's
+*latest*, and the signed manifest still fetches the kernel from
+`releases/latest/download/…` (`docs/OPEN-ITEMS.md` §7) — build locally until
+the kernel manifest uses tag URLs. Locally, on Arch or in an Arch container (as root):
 
 ```bash
 pacman -Sy --needed archiso
@@ -73,6 +76,11 @@ Write it to a USB stick (this erases the stick):
 ```bash
 sudo dd if=out/veloguardos-*.iso of=/dev/sdX bs=4M status=progress oflag=sync
 ```
+
+Or several discs on one stick with [Ventoy](https://www.ventoy.net): copy the
+`.iso` files onto it and pick one at boot — VeloGuardOS boots that way
+(tested by the owner, 2026-12-06). Both discs are under 4 GiB, so any
+filesystem Ventoy offers holds them.
 
 ## The custom kernel (upgrade path)
 
