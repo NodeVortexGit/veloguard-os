@@ -1,11 +1,12 @@
 # VeloGuardOS — open items (handoff)
 
 Everything known about this tree that isn't done, written so another person or
-agent can pick any item up cold. State as of 2026-12-05 (late): `main` at
-`e130c04`, the merge of PR #20 (both ISOs rebuilt and boot-tested,
-`VELOGUARD_TTS=cmd`, ARM step 1, the i3 card fix, these docs) on top of
-`8186b06` (PR #19). Each item: where it lives, the symptom, what's already ruled
-out, and the next step. Leads nobody has chased yet are collected in §9.
+agent can pick any item up cold. State as of 2026-12-06: `main` at `d588d14`,
+the merge of PR #22 (the new default wallpaper, the installer icon fitted to
+it), on top of PR #21 (`iso/test/`, these docs), PR #20 (`e130c04`: both ISOs
+rebuilt and boot-tested, `VELOGUARD_TTS=cmd`, ARM step 1, the i3 card fix) and
+PR #19 (`8186b06`). Each item: where it lives, the symptom, what's already
+ruled out, and the next step. Leads nobody has chased yet are collected in §9.
 
 Contents: [Release 0.1.1](#1-release-011--only-the-signature-is-left) ·
 [Hey Guard on i3 / Xfce](#2-hey-guard-card-on-i3-and-xfce--verified-2026-12-05) ·
@@ -23,8 +24,10 @@ Contents: [Release 0.1.1](#1-release-011--only-the-signature-is-left) ·
 names no `veloguard.commit`, so `veloguard update check` says *"the signed
 manifest names no release commit yet"* (`NotOffered` in
 `veloguard/guardd/updater.py`, `fetch_release`). The prepared manifest names
-**`e130c04`** — settled when PR #20 was merged (not `8186b06`: machines
-installed from the 2026-12-05 ISOs would refuse it, §4). Why, the exact
+**`d588d14`** — the owner's choice on 2026-12-06: `e130c04` (PR #20) plus the
+new wallpaper, the only difference an installed machine sees (not `8186b06`:
+machines installed from the 2026-12-05 ISOs would refuse it, §4). The signing
+needs the offline key, which isn't on the laptop (only the public key is). Why, the exact
 commands, the checklist and a dry run from every known install point are in
 [`docs/release/0.1.1.md`](release/0.1.1.md). Not done on purpose: the
 manifest in the repo isn't changed and nothing is signed — an unsigned
@@ -119,8 +122,8 @@ records the commit its disc was built from, and the updater deploys only a
 release that descends from it. Both 2026-12-05 discs came from branch commits
 (`9cf93b6`, `cc9cb79`) that weren't in `main` yet: had 0.1.1 been signed on
 `8186b06`, every machine installed from them would have refused it (*not a
-descendant of the installed …*). PR #20's merge (`e130c04`) contains both, and
-the dry run in `docs/release/0.1.1.md` shows installs from them accept it. The
+descendant of the installed …*). The release commit (`d588d14`) contains both,
+and the dry run in `docs/release/0.1.1.md` shows installs from them accept it. The
 two ISO files exist only in the scratch container that built them — publish
 nothing from them; rebuild from `main`.
 
@@ -301,8 +304,11 @@ from `veloguard/`; pytest-style). Ruff: ~62 findings predate this work in
   higher-resolution export of the same picture drops in as is: same file name;
   `iso/build.sh` generates the boot splash, the GDM logo and the installer art
   from it, and the installer icon's crop is proportional. Installed systems
-  get it with the first signed release that contains it — not 0.1.1
-  (`e130c04`); discs built from `main` have it at once.
+  get it with 0.1.1 (`d588d14`); discs built from `main` have it at once.
+- **`veloguard/VERSION` says `0.1.0` in the 0.1.1 commit** (`d588d14`): nobody
+  bumped it. Only `veloguard update check` reads it (`updater.local_veloguard_version()`),
+  and only on a machine with no recorded commit (*0.1.0 (as installed)*) —
+  harmless. Bump it in the commit the next release names, before signing.
 
 ## 8. How things were tested (and how to test again)
 
