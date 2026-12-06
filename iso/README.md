@@ -53,7 +53,10 @@ install a VM install.
 ## Build it
 
 In CI: push a `v*` tag → `.github/workflows/build-iso.yml` builds both and
-attaches them to a Release. Locally, on Arch or in an Arch container (as root):
+attaches them to a Release. **Not yet:** that Release becomes the repo's
+*latest*, and the signed manifest still fetches the kernel from
+`releases/latest/download/…` (`docs/OPEN-ITEMS.md` §7) — build locally until
+the kernel manifest uses tag URLs. Locally, on Arch or in an Arch container (as root):
 
 ```bash
 pacman -Sy --needed archiso
