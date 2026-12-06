@@ -1,5 +1,9 @@
 # Kernel-sync agent contract
 
+> **Dormant since 2026-12-06** — the kernel channel is retired (see
+> [`README.md`](README.md)). Don't run this loop, push a `BASE` bump or publish a
+> kernel release unless the owner revives the channel.
+
 The job: **keep VeloGuardOS's kernel current with Linus's latest stable, prove it
 still builds with our delta, and ship it** — the "compare our kernel to Linus's"
 agent. It works on the *delta* in this repo; it never commits kernel source.

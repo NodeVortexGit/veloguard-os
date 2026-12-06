@@ -26,7 +26,7 @@ log** before it ever touches the kernel. That guard is the product.
   ★ VELOGUARD CONTROL PLANE ★   policy · consent · rate-limit · audit · memory
       │  only typed, validated actions get through
       ▼
-  KERNEL PLANE   nftables · WireGuard · namespaces · LSM   (our custom kernel)
+  KERNEL PLANE   nftables · WireGuard · namespaces · LSM   (Arch's kernel)
 ```
 
 The AI never speaks to the kernel directly. A weak local model can be *wrong* but
@@ -59,9 +59,10 @@ do anything outside policy.
   See [`veloguard/README.md`](veloguard/README.md#updating--veloguard-update).
 - **🧩 Universal apps** — Flatpak, Snap, AppImage, `.deb`/`.rpm` — one
   `veloguard-install <anything>`.
-- **🐧 Custom kernel** — fetched from Linus's tree, re-merged with our config
-  fragments, validated on **x86-64 (262 symbols) and arm64 (72 symbols)** with
-  `make olddefconfig`. Broad hardware + firmware + codecs out of the box.
+- **🐧 Kernel** — Arch's own `linux`, patched within days of each upstream
+  point release. VeloGuard's custom kernel channel is retired (2026-12-06): its
+  config was 92% Arch's stock one, hardening included. The tooling stays in
+  [`kernel/`](kernel/README.md) for the day a real kernel-level feature needs it.
 - **🖥️ Desktop** — Wayland + PipeWire + an **Omarchy-derived Hyprland** tiling
   desktop (Waybar, mako, wofi, SDDM), re-branded and **guard-integrated**: a
   Waybar 🛡 module and a `Super+Shift+G` menu drive the VPN, Wi-Fi trust,
@@ -113,9 +114,9 @@ git tag v0.1.0 && git push origin v0.1.0     # → Actions builds → Releases/*
 
 The recipe lives in [`iso/`](iso/) (archiso profile) and
 [`.github/workflows/build-iso.yml`](.github/workflows/build-iso.yml). It bakes in
-our `veloguard/` tree, the guard, the default apps, and a first-boot setup. The
-custom kernel (Linus's tree + `veloguard/kernel/*.config`) is the documented
-upgrade path on top of the base ISO. See [`iso/README.md`](iso/README.md).
+our `veloguard/` tree, the guard, the default apps, and a first-boot setup, on
+Arch's own kernel (the custom kernel channel is retired — [`kernel/`](kernel/README.md)).
+See [`iso/README.md`](iso/README.md).
 
 > **Status:** the ISO pipeline is a first cut — expect a round or two of fixes on
 > the first CI run, as every ISO build does.
