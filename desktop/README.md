@@ -62,6 +62,22 @@ Synaptics touchpad — then regenerates the initramfs. Re-run any time with
 `sudo veloguard-hardware`. Derived from Omarchy's `install/hardware/` with its
 `omarchy-*` helpers reimplemented self-contained (`hardware/lib.sh`).
 
+## Printing
+
+CUPS is on every disc and starts on demand; printers are added in **Print
+Settings** (system-config-printer) or GNOME's Printers panel. The owner's
+**Brother DCP-T530DW** has Brother's own driver (`brother-dcpt530dw`, built from
+`iso/pkgs-src/brother-dcpt530dw` into the local repo): plug it in over USB and
+a queue named `Brother_DCP-T530DW` appears, with Brother's driver, A4 paper
+(Letter on a Letter locale), not shared, and the default printer when there is
+none (`sudo brother-dcpt530dw-setup` does the same by hand). CUPS and every
+driver's filters get a private `/tmp` (`cups.service.d/10-veloguard.conf`):
+Brother's filters write fixed names there.
+
+Scanning: Brother's scanner drivers (brscan4/brscan5, as of 0.4.11/1.8.1)
+don't list the DCP-T530DW. A network scanner that speaks eSCL/WSD (AirPrint
+scanning) works through `sane-airscan` in Document Scanner.
+
 ## AI agent plugin
 
 `veloguard-agent` launches VeloGuard's guarded autonomous agent Omarchy-style

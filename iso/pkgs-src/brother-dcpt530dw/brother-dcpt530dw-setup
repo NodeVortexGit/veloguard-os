@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+#
+# brother-dcpt530dw-setup — a CUPS queue, with Brother's driver, for every
+# Brother DCP-T530DW that CUPS sees on USB and has none yet. Run by udev when
+# one is plugged in (brother-dcpt530dw-setup.service) and fine to run by hand:
+#
+#   sudo brother-dcpt530dw-setup
+#
+# The queue is local only (not shared), its paper A4 unless the system's
+# locale is a Letter one, and it becomes the default printer when there is none.
+# (c) VeloGuardOS — IVELINYTBG1
+set -u
+PPD="${BROTHER_DCPT530DW_PPD:-/usr/share/cups/model/Brother/brother_dcpt530dw_printer_en.ppd}"
+log() { logger -t brother-dcpt530dw -- "$*" 2>/dev/null; printf '%s\n' "$*" >&2; }
+[ "$(id -u)" -eq 0 ] || { echo "run as root: sudo brother-dcpt530dw-setup" >&2; exit 1; }
+command -v lpinfo >/dev/null && [ -r "$PPD" ] || { log "CUPS or the driver's PPD is missing"; exit 1; }
+
+systemctl start cups.service >/dev/null 2>&1 || true
+for _ in $(seq 40); do lpstat -r >/dev/null 2>&1 && break; sleep 0.25; done
+
+# "direct usb://Brother/DCP-T530DW?serial=E8xxxxxxx" (the model may also come
+# without its hyphen); a URI never holds spaces
+mapfile -t uris < <(timeout 60 lpinfo --include-schemes usb -v 2>/dev/null \
+                    | awk '$2 ~ /^usb:\/\/Brother\/DCP-?T530DW([?\/]|$)/ {print $2}')
+[ "${#uris[@]}" -gt 0 ] || { log "no DCP-T530DW on USB"; exit 0; }
+
+paper=A4
+lang="$(sed -n 's/^LANG=//p' /etc/locale.conf 2>/dev/null | tr -d '"')"
+case "$lang" in en_US*|en_CA*|es_MX*|fr_CA*|en_PH*|es_US*) paper=Letter ;; esac
+
+queues="$(lpstat -v 2>/dev/null)"
+for uri in "${uris[@]}"; do
+  if grep -qF -- " $uri" <<<"$queues"; then log "already set up: $uri"; continue; fi
+  name=Brother_DCP-T530DW; n=1
+  while lpstat -p "$name" >/dev/null 2>&1; do n=$((n + 1)); name="Brother_DCP-T530DW_$n"; done
+  if lpadmin -p "$name" -E -v "$uri" -P "$PPD" -D "Brother DCP-T530DW" -L "USB" \
+             -o printer-is-shared=false -o PageSize="$paper"; then
+    lpstat -d 2>/dev/null | grep -q "system default destination:" || lpadmin -d "$name"
+    log "printer added: $name ($uri, $paper)"
+    queues="$(lpstat -v 2>/dev/null)"
+  else
+    log "lpadmin couldn't add $uri"
+  fi
+done
+exit 0

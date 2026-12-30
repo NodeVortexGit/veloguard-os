@@ -176,5 +176,65 @@ class SpeedtestLauncher(unittest.TestCase):
         self.assertNotIn("--accept-license", src)               # Ookla's licence is the user's to accept
 
 
+@unittest.skipIf(shutil.which("bash") is None, "needs bash")
+class BrotherPrinterSetup(unittest.TestCase):
+    """brother-dcpt530dw-setup (the DCP-T530DW's plug-and-print): a queue with
+    Brother's PPD for a DCP-T530DW CUPS sees on USB, once, and nothing for any
+    other printer. CUPS's tools are stubs that log what they were asked."""
+
+    SCRIPT = REPO / "iso/pkgs-src/brother-dcpt530dw/brother-dcpt530dw-setup"
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(prefix="vg-brother-"))
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.bin = self.d / "bin"
+        self.bin.mkdir()
+        self.log = self.d / "calls"
+        self.ppd = self.d / "brother.ppd"
+        self.ppd.write_text("*PPD-Adobe: \"4.3\"\n")
+
+    def stub(self, name: str, body: str = ""):
+        f = self.bin / name
+        f.write_text(f'#!/bin/bash\necho "{name} $*" >> {self.log}\n{body}\n')
+        f.chmod(0o755)
+
+    def run_setup(self, usb: str, queues: str = "", default: str = "") -> list[str]:
+        self.stub("id", 'echo 0')
+        self.stub("systemctl")
+        self.stub("logger")
+        self.stub("timeout", 'shift; exec "$@"')
+        self.stub("lpinfo", f"printf '%s\\n' {usb!r}")
+        self.stub("lpstat", f'case "$1" in -r) exit 0;; -v) printf "%s" {queues!r};; '
+                            f'-d) echo {default!r};; -p) exit 1;; esac')
+        self.stub("lpadmin")
+        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "BROTHER_DCPT530DW_PPD": str(self.ppd)}
+        r = subprocess.run(["bash", str(self.SCRIPT)], capture_output=True, text=True, env=env,
+                           timeout=60, check=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [ln for ln in self.log.read_text().splitlines() if ln.startswith("lpadmin")]
+
+    def test_a_new_dcp_t530dw_gets_a_queue_with_brothers_driver(self):
+        uri = "usb://Brother/DCP-T530DW?serial=E80000001"
+        calls = self.run_setup(f"direct {uri}", default="no system default destination")
+        self.assertEqual(len(calls), 2, calls)
+        add = calls[0].split()
+        for want in ("-p", "Brother_DCP-T530DW", "-E", "-v", uri, "-P", str(self.ppd),
+                     "printer-is-shared=false"):
+            self.assertIn(want, add)
+        self.assertTrue(any(w.startswith("PageSize=") for w in add))
+        self.assertEqual(calls[1], "lpadmin -d Brother_DCP-T530DW")      # no default yet → this one
+
+    def test_one_already_set_up_is_left_alone(self):
+        uri = "usb://Brother/DCP-T530DW?serial=E80000001"
+        calls = self.run_setup(f"direct {uri}", queues=f"device for Brother_DCP-T530DW: {uri}\n",
+                               default="system default destination: Brother_DCP-T530DW")
+        self.assertEqual(calls, [])
+
+    def test_other_printers_are_not_its_business(self):
+        calls = self.run_setup("direct usb://Brother/HL-L2350DW%20series?serial=X1",
+                               default="no system default destination")
+        self.assertEqual(calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()

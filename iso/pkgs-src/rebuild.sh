@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # rebuild.sh PKG — rebuild one of VeloGuard's own packages (iso/pkgs-src/PKG:
-# hyprland-multicursor, albert) against TODAY's Arch, in a clean root, check
+# hyprland-multicursor, albert, brother-dcpt530dw) against TODAY's Arch, in a clean root, check
 # that its binaries find every library, and put it in iso/pkgs — the local
 # [veloguard] repository the ISO installs from and veloguard-update hands to
 # pacman alongside -Syu.
@@ -46,7 +46,11 @@ cp -r "$SRC/." "$B/build/"
 pass=(HOME=/home/builder PATH=/usr/bin LANG=C.UTF-8 "MAKEFLAGS=-j$(nproc)")
 for v in HTTPS_PROXY https_proxy; do [ -n "${!v:-}" ] && pass+=("$v=${!v}"); done
 ca="${GIT_SSL_CAINFO:-${SSL_CERT_FILE:-}}"            # a proxy that re-signs TLS
-if [ -n "$ca" ] && [ -r "$ca" ]; then cp "$ca" "$B/build/.ca.crt"; pass+=(GIT_SSL_CAINFO=/build/.ca.crt); fi
+# git (GIT_SSL_CAINFO) and makepkg's curl downloads (SSL_CERT_FILE, CURL_CA_BUNDLE)
+if [ -n "$ca" ] && [ -r "$ca" ]; then
+  cp "$ca" "$B/build/.ca.crt"
+  pass+=(GIT_SSL_CAINFO=/build/.ca.crt SSL_CERT_FILE=/build/.ca.crt CURL_CA_BUNDLE=/build/.ca.crt)
+fi
 arch-chroot "$B" chown -R builder: /build
 say "makepkg (as an unprivileged user)…"
 arch-chroot "$B" runuser -u builder -- env "${pass[@]}" bash -c 'cd /build && makepkg --noconfirm --nocheck' \

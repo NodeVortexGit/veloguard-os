@@ -137,6 +137,11 @@ mkdir -p "$PROFILE/airootfs/etc/systemd/system/multi-user.target.wants" \
          "$PROFILE/airootfs/etc/systemd/system/timers.target.wants"
 ln -sf /usr/lib/systemd/system/NetworkManager.service \
   "$PROFILE/airootfs/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+# Printing: CUPS starts when something prints or asks for printers (its
+# socket); a printer plugged in also starts it (udev's printer.target).
+mkdir -p "$PROFILE/airootfs/etc/systemd/system/sockets.target.wants"
+ln -sf /usr/lib/systemd/system/cups.socket \
+  "$PROFILE/airootfs/etc/systemd/system/sockets.target.wants/cups.socket"
 # Explicitly enable wpa_supplicant. NM is meant to D-Bus-activate it, but on the
 # live ISO that activation wasn't firing — so NM got no WPA/RSN scan flags and
 # every secured network showed as "open" (connects with no password prompt,

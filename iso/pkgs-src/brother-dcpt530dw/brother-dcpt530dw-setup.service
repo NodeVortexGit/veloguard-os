@@ -1,0 +1,8 @@
+[Unit]
+Description=Set up a Brother DCP-T530DW plugged in over USB (CUPS queue with Brother's driver)
+Wants=cups.service
+After=cups.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/brother-dcpt530dw-setup

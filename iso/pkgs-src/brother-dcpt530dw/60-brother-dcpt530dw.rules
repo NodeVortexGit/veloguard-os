@@ -1,0 +1,4 @@
+# A Brother printer's USB printer interface (class 7, subclass 1) appearing:
+# brother-dcpt530dw-setup adds a queue if it is a DCP-T530DW that has none.
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ENV{INTERFACE}=="7/1/*", \
+  ATTRS{idVendor}=="04f9", TAG+="systemd", ENV{SYSTEMD_WANTS}+="brother-dcpt530dw-setup.service"

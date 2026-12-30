@@ -39,6 +39,22 @@ squashfs-tools
 proton-vpn-gtk-app
 proton-vpn-cli
 
+# Printing and scanning: CUPS (started on demand by its socket), Ghostscript,
+# the printer settings app (and GNOME's Printers panel through cups-pk-helper).
+# Brother's DCP-T530DW driver comes from the local [veloguard] repo
+# (iso/pkgs-src/brother-dcpt530dw): plug it in over USB and its queue appears.
+# Scanners: SANE, with the driverless eSCL/WSD backend (sane-airscan) for
+# network scanners, and Document Scanner (simple-scan).
+cups
+cups-filters
+ghostscript
+system-config-printer
+cups-pk-helper
+brother-dcpt530dw
+sane
+sane-airscan
+simple-scan
+
 # AI agents as the guard's brain (agent plugins, desktop/agents/plugins): Codex
 # is in [extra]; the runtimes the others install with (npm for OpenClaw, uv for
 # Kimi Code) are on the disc so only the agents themselves need the network.
