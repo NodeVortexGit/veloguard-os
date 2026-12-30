@@ -117,5 +117,64 @@ class VeloguardAgent(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "veloguard agents test hermes"), r.stderr)
 
 
+@unittest.skipIf(shutil.which("bash") is None or shutil.which("sha256sum") is None, "needs bash + coreutils")
+class SpeedtestLauncher(unittest.TestCase):
+    """`speedtest` (veloguard/bin/veloguard-speedtest) runs only Ookla's pinned
+    build: a planted or swapped binary is refused, a download that doesn't
+    match the pin is never installed. (The network is a stub: curl writes
+    junk, or fails.)"""
+
+    SCRIPT = REPO / "veloguard/bin/veloguard-speedtest"
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(prefix="vg-speedtest-"))
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.sys, self.data, self.bin = self.d / "sys", self.d / "data", self.d / "bin"
+        self.bin.mkdir()
+        self.ran = self.d / "planted-ran"
+
+    def plant(self, where: Path):
+        where.mkdir(parents=True, exist_ok=True)
+        f = where / "speedtest"
+        f.write_text(f"#!/bin/sh\ntouch {self.ran}\n")
+        f.chmod(0o755)
+
+    def curl(self, body: str):
+        c = self.bin / "curl"
+        c.write_text("#!/bin/bash\n" + body + "\n")
+        c.chmod(0o755)
+
+    def run_it(self, *args: str) -> subprocess.CompletedProcess:
+        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.d), "XDG_DATA_HOME": str(self.data),
+               "VELOGUARD_SPEEDTEST_SYS_DIR": str(self.sys)}
+        return subprocess.run(["bash", str(self.SCRIPT), *args], capture_output=True, text=True,
+                              env=env, timeout=60, check=False)
+
+    def test_a_planted_binary_is_never_run(self):
+        self.plant(self.sys)
+        self.plant(self.data / "veloguard/speedtest")
+        self.curl("exit 7")                                     # offline
+        r = self.run_it("--version")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(self.ran.exists(), "a binary that isn't Ookla's pinned build ran")
+        self.assertIn("isn't the pinned build", r.stderr)
+
+    def test_a_download_off_the_pin_is_not_installed(self):
+        # curl "succeeds" with something that isn't Ookla's tarball
+        self.curl('while [ $# -gt 0 ]; do [ "$1" = -o ] && { echo junk > "$2"; shift; }; shift; done; exit 0')
+        r = self.run_it("--veloguard-fetch")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("doesn't match the pinned checksum", r.stderr)
+        self.assertFalse((self.data / "veloguard/speedtest/speedtest").exists())
+
+    def test_the_pins_are_whole(self):
+        src = self.SCRIPT.read_text()
+        pins = re.findall(r"^\s*(TGZ_SHA|BIN_SHA)=(\S*)", src, re.MULTILINE)
+        self.assertEqual(len(pins), 4)                          # tarball + binary, x86_64 + aarch64
+        for name, value in pins:
+            self.assertRegex(value, r"^[0-9a-f]{64}$", name)
+        self.assertNotIn("--accept-license", src)               # Ookla's licence is the user's to accept
+
+
 if __name__ == "__main__":
     unittest.main()

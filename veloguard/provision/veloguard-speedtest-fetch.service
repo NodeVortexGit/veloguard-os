@@ -1,0 +1,18 @@
+[Unit]
+Description=VeloGuardOS: fetch Ookla's Speedtest CLI (checked against its pin) for `speedtest`
+Documentation=file:///opt/veloguard/bin/veloguard-speedtest
+Wants=network-online.target
+After=network-online.target
+
+# Ookla's licence doesn't allow shipping the binary, so the machine fetches it
+# from Ookla itself once it is online (the installation stays offline). The
+# launcher only checks the kept copy when it is already there.
+[Service]
+Type=oneshot
+ExecStart=/opt/veloguard/bin/veloguard-speedtest --veloguard-fetch
+Restart=on-failure
+RestartSec=15min
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

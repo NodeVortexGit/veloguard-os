@@ -367,6 +367,18 @@ kernel — **VeloGuard and the system are only ever updated deliberately**.
 Verified: a valid signature passes; a tampered manifest, a missing key and an
 older commit are all refused.
 
+## `speedtest` — Ookla's Speedtest CLI
+
+`speedtest` in any terminal is Ookla's official CLI (`speedtest -L`, `-s ID`,
+`-f json`, …). Ookla's licence is for personal use and does not allow
+VeloGuard to ship the binary, so `bin/veloguard-speedtest` fetches Ookla's own
+release from install.speedtest.net and keeps it only if it matches the sha256
+pinned in the launcher (tarball and binary, x86_64 and aarch64). Every run
+checks the kept binary again, and refuses a changed one. The first online boot
+fetches it for everyone (`veloguard-speedtest-fetch.service`); before that, the
+first run fetches a copy for you. The first test asks you to accept Ookla's
+licence — VeloGuard never accepts it for you.
+
 ## 🇧🇬 Bulgarian Mode (easter egg — UI only, no kernel)
 
 A toggle button for fellow Bulgarians. ON: the wallpaper becomes a **random

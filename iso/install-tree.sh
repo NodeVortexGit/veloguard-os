@@ -144,6 +144,14 @@ for b in veloguard veloguard-install veloguard-install-gui veloguard-vpn velogua
   [ -e "$SRC/veloguard/bin/$b" ] || continue
   ln -sf "/opt/veloguard/bin/$b" "$R/usr/local/bin/$b"
 done
+# Ookla's Speedtest CLI as `speedtest`: the launcher fetches Ookla's own build
+# (pinned) on the first online boot or the first run — never on the disc
+ln -sf /opt/veloguard/bin/veloguard-speedtest "$R/usr/local/bin/speedtest"
+install -Dm644 "$SRC/veloguard/provision/veloguard-speedtest-fetch.service" \
+  "$R/etc/systemd/system/veloguard-speedtest-fetch.service"
+mkdir -p "$R/etc/systemd/system/multi-user.target.wants"
+ln -sf /etc/systemd/system/veloguard-speedtest-fetch.service \
+  "$R/etc/systemd/system/multi-user.target.wants/veloguard-speedtest-fetch.service"
 install -Dm644 "$SRC/veloguard/ui/bulgarian-mode.desktop" \
   "$R/usr/share/applications/bulgarian-mode.desktop"
 
