@@ -114,6 +114,8 @@ if [ "$ARCH" = aarch64 ]; then
   sed -i "/^bootmodes=(/,/)/c\\bootmodes=('uefi.systemd-boot')" "$PROFILE/profiledef.sh"
   bash -n "$PROFILE/profiledef.sh"
   rm -f "$PROFILE/airootfs/etc/mkinitcpio.d/linux.preset"
+  # archiso's memdisk hook (a disc started by syslinux's memdisk): BIOS only
+  sed -i '/^HOOKS=/ s/\bmemdisk\b *//' "$PROFILE/airootfs/etc/mkinitcpio.conf.d/archiso.conf"
   cp -a "$REPO/iso/arch/aarch64/airootfs/." "$PROFILE/airootfs/"
   sed -i -e 's/^linux$/linux-aarch64/' -e 's/^linux-headers$/linux-aarch64-headers/' \
          -e 's/^hyprland-multicursor$/hyprland/' "$PKGS"
