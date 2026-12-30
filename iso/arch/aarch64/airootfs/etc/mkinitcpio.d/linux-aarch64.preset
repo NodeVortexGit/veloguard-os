@@ -1,0 +1,9 @@
+# mkinitcpio preset for the live disc (archiso's, as releng's linux.preset is
+# for x86_64): Arch Linux ARM's kernel, with archiso's hooks. The installed
+# system gets a plain one (calamares-target-cleanup.sh).
+PRESETS=('archiso')
+
+ALL_kver='/boot/Image'
+archiso_config='/etc/mkinitcpio.conf.d/archiso.conf'
+
+archiso_image="/boot/initramfs-linux.img"

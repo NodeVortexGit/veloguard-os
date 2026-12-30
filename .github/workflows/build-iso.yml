@@ -60,3 +60,86 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: /tmp/rel/*
+
+  iso-arm:
+    # The aarch64 discs (UEFI ARM machines: ARM laptops and desktops with
+    # UEFI, servers, VMs on Apple silicon): the same build.sh on an ARM runner,
+    # inside Arch Linux ARM — its official root tarball, signature checked
+    # against its build key. Gaming is x86_64 only (Steam is).
+    name: iso-arm (${{ matrix.flavour }}, aarch64)
+    strategy:
+      fail-fast: false
+      matrix:
+        flavour: [regular, vm, theater]
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: An Arch Linux ARM root (official tarball, signature checked)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          base=http://os.archlinuxarm.org/os
+          curl -fsSL --retry 3 -O "$base/ArchLinuxARM-aarch64-latest.tar.gz" -O "$base/ArchLinuxARM-aarch64-latest.tar.gz.sig"
+          # Arch Linux ARM Build System (archlinuxarm-keyring: archlinuxarm-trusted)
+          KEY=68B3537F39A313B3E574D06777193F152BDBE6A6
+          gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys "$KEY"
+          gpg --batch --status-fd 1 --verify ArchLinuxARM-aarch64-latest.tar.gz.sig ArchLinuxARM-aarch64-latest.tar.gz \
+            | grep -q "VALIDSIG $KEY"
+          sudo mkdir -p /alarm
+          sudo tar -xpzf ArchLinuxARM-aarch64-latest.tar.gz -C /alarm --numeric-owner
+          sudo mount --bind /alarm /alarm        # a mountpoint, as pacman's disk check wants
+          for d in proc sys dev dev/pts; do sudo mount --rbind "/$d" "/alarm/$d"; done
+          sudo rm -f /alarm/etc/resolv.conf && sudo cp -L /etc/resolv.conf /alarm/etc/resolv.conf
+          sudo cp -a "$GITHUB_WORKSPACE" /alarm/root/veloguard-os
+          # archiso itself is Arch's ("any": shell scripts): Arch Linux ARM's is
+          # too old to build ARM discs. Its version, from Arch's package page.
+          ARCHISO="$(curl -fsSL https://archlinux.org/packages/extra/any/archiso/json/ | python3 -c 'import json,sys; d=json.load(sys.stdin); print(f"{d[\"pkgver\"]}-{d[\"pkgrel\"]}")')"
+          echo "ARCHISO=$ARCHISO" >> "$GITHUB_ENV"
+
+      - name: Tools in the ARM root (archiso, Rust)
+        run: |
+          sudo chroot /alarm env ARCHISO="$ARCHISO" /bin/bash -euxc '
+            pacman-key --init
+            pacman-key --populate archlinuxarm
+            pacman -Syu --noconfirm --needed archlinux-keyring
+            pacman-key --populate archlinux        # Arch signed archiso
+            pacman -S --noconfirm --needed rust git gtk4 pkgconf base-devel
+            pacman -U --noconfirm "https://geo.mirror.pkgbuild.com/extra/os/x86_64/archiso-${ARCHISO}-any.pkg.tar.zst"
+          '
+          sudo chroot /alarm pacman -Q archiso rust
+
+      - name: VeloGuard's Rust on aarch64 (build + tests)
+        run: sudo chroot /alarm /bin/bash -euxc 'cd /root/veloguard-os/rust && cargo test --release --locked --workspace'
+
+      - name: Build the ${{ matrix.flavour }} ISO (aarch64)
+        run: sudo chroot /alarm /bin/bash -euxc 'cd /root/veloguard-os && OUT=/root/out WORK=/root/work bash iso/build.sh ${{ matrix.flavour }}'
+
+      - name: Upload ISO as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: veloguardos-${{ matrix.flavour }}-aarch64-iso
+          path: /alarm/root/out/*.iso
+          if-no-files-found: error
+
+      - name: Split for the Release (on tags)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          mkdir -p /tmp/rel && cd /alarm/root/out
+          for f in *.iso; do
+            sha256sum "$f" >> /tmp/rel/SHA256SUMS-${{ matrix.flavour }}-aarch64
+            if [ "$(stat -c %s "$f")" -ge 2000000000 ]; then
+              split -b 1900M -d -a 2 "$f" "/tmp/rel/$f.part"
+              (cd /tmp/rel && sha256sum "$f".part* >> SHA256SUMS-${{ matrix.flavour }}-aarch64)
+              echo "cat $f.part* > $f && sha256sum -c --ignore-missing SHA256SUMS-${{ matrix.flavour }}-aarch64" > "/tmp/rel/$f.REASSEMBLE.txt"
+            else
+              cp "$f" /tmp/rel/
+            fi
+          done
+          ls -lh /tmp/rel
+
+      - name: Attach ISO to the Release (on tags)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: /tmp/rel/*

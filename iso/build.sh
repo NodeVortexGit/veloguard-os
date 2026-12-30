@@ -11,6 +11,13 @@
 #   bash iso/build.sh all        # every flavour, one after the other
 #   (FLAVOUR=vm, OUT=…, WORK=…, PROFILE=… work too)
 #
+# ARM: the same script on an aarch64 Arch Linux ARM machine (or CI's ARM
+# runner) builds the aarch64 disc of a flavour — UEFI only, Arch Linux ARM's
+# kernel, stock Hyprland (the multi-cursor fork has no ARM build yet), and
+# whatever x86-only packages the flavour names left out (named in the log).
+# A flavour says which architectures it's for (flavour.conf ARCHES; gaming is
+# x86_64 only: Steam is).
+#
 # A flavour is iso/flavours/<name>/: flavour.conf (which desktop is on the disc,
 # its display manager, the ISO's name), packages.add / packages.drop, and an
 # airootfs/ overlay. The regular one is VeloGuard Hyprland on real hardware;
@@ -25,11 +32,21 @@ fi
 [[ "$FLAVOUR" =~ ^[a-z0-9][a-z0-9-]*$ ]] && [ -f "$REPO/iso/flavours/$FLAVOUR/flavour.conf" ] \
   || { echo "ERROR: no flavour '$FLAVOUR' (iso/flavours/*/flavour.conf: $(ls "$REPO/iso/flavours" | tr '\n' ' '))" >&2; exit 2; }
 FDIR="$REPO/iso/flavours/$FLAVOUR"
+ARCH="${ARCH:-$(uname -m)}"
+case "$ARCH" in
+  x86_64|aarch64) ;;
+  *) echo "ERROR: VeloGuardOS discs are x86_64 or aarch64, not $ARCH" >&2; exit 2 ;;
+esac
+[ "$ARCH" = "$(uname -m)" ] \
+  || { echo "ERROR: build the $ARCH disc on an $ARCH machine (mkarchiso builds for the machine it runs on)" >&2; exit 2; }
 fconf() {   # fconf KEY DEFAULT — flavour.conf is KEY=value lines, read, never sourced
   local v
   v="$(sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*\$/\1/p" "$FDIR/flavour.conf" | head -n1)"
   printf '%s' "${v:-$2}"
 }
+ARCHES="$(fconf ARCHES "x86_64 aarch64")"
+[[ " $ARCHES " == *" $ARCH "* ]] \
+  || { echo "ERROR: the $FLAVOUR disc is for $ARCHES only (not $ARCH)" >&2; exit 2; }
 DESKTOP="$(fconf DESKTOP hyprland)" DESKTOP_LIST="$(fconf DESKTOP_LIST packages.desktop)"
 DM="$(fconf DISPLAY_MANAGER sddm)" SESSION="$(fconf SESSION hyprland)" HARDWARE="$(fconf HARDWARE yes)"
 PROFILE="${PROFILE:-/tmp/vgos-profile-$FLAVOUR}"
@@ -46,6 +63,8 @@ set -x
 # 1. start from the official profile (correct syslinux/ + efiboot/ configs)
 rm -rf "$PROFILE"
 cp -r /usr/share/archiso/configs/releng "$PROFILE"
+PKGS="$PROFILE/packages.$ARCH"          # archiso reads packages.<arch>
+[ -f "$PKGS" ] || { echo "ERROR: archiso's releng has no packages.$ARCH (archiso too old?)" >&2; exit 1; }
 
 # 2. our identity (the flavour's)
 sed -i "s/^iso_name=.*/iso_name=\"$(fconf ISO_NAME veloguardos)\"/"  "$PROFILE/profiledef.sh"
@@ -76,16 +95,38 @@ sed -i "s/Arch Linux/$TITLE/g" "$PROFILE"/efiboot/loader/entries/*.conf 2>/dev/n
 #    terminal" launcher that ran it is gone too). Comments and blank lines are
 #    stripped so only package names land in the archiso list.
 {
-  grep -vxF archinstall "$PROFILE/packages.x86_64" || true
+  grep -vxF archinstall "$PKGS" || true
   cat "$REPO/iso/packages.extra"
   if [ "$HARDWARE" = yes ]; then cat "$REPO/iso/packages.hardware"; fi
   cat "$REPO/desktop/$DESKTOP_LIST"
   if [ -f "$FDIR/packages.add" ]; then cat "$FDIR/packages.add"; fi
 } | sed 's/#.*//; s/[[:space:]]//g; /^$/d' \
   | { if [ -f "$FDIR/packages.drop" ]; then grep -vxF -f <(sed 's/#.*//; s/[[:space:]]//g; /^$/d' "$FDIR/packages.drop"); else cat; fi; } \
-  | awk '!seen[$0]++' > "$PROFILE/packages.x86_64.new"
-mv "$PROFILE/packages.x86_64.new" "$PROFILE/packages.x86_64"
-echo "  $FLAVOUR: $(wc -l < "$PROFILE/packages.x86_64") packages, desktop $DESKTOP ($DESKTOP_LIST)"
+  | awk '!seen[$0]++' > "$PKGS.new"
+mv "$PKGS.new" "$PKGS"
+# 3.1 aarch64 (Arch Linux ARM): UEFI only; its kernel is linux-aarch64 (an
+#     EFI-stub /boot/Image — iso/arch/aarch64 gives it the names archiso and
+#     the installer expect); stock Hyprland; and every name its repositories
+#     don't carry (x86 microcode, BIOS boot, x86-only drivers, VeloGuard's
+#     own x86_64 packages) comes out of the list, each one named here.
+if [ "$ARCH" = aarch64 ]; then
+  sed -i "s/^bootmodes=.*/bootmodes=('uefi.systemd-boot')/" "$PROFILE/profiledef.sh"
+  rm -f "$PROFILE/airootfs/etc/mkinitcpio.d/linux.preset"
+  cp -a "$REPO/iso/arch/aarch64/airootfs/." "$PROFILE/airootfs/"
+  sed -i -e 's/^linux$/linux-aarch64/' -e 's/^linux-headers$/linux-aarch64-headers/' \
+         -e 's/^hyprland-multicursor$/hyprland/' "$PKGS"
+  # what the disc's own pacman.conf can install (its repos, not the host's)
+  pacman --config "$PROFILE/pacman.conf" -Sy >/dev/null
+  { pacman --config "$PROFILE/pacman.conf" -Slq; pacman --config "$PROFILE/pacman.conf" -Sgq; } 2>/dev/null \
+    | sort -u > "$PROFILE/available"
+  mapfile -t missing < <(sort -u "$PKGS" | comm -23 - "$PROFILE/available")
+  if [ "${#missing[@]}" -gt 0 ]; then
+    echo "  aarch64: not in Arch Linux ARM, left out: ${missing[*]}"
+    grep -vxF -f <(printf '%s\n' "${missing[@]}") "$PKGS" > "$PKGS.new" && mv "$PKGS.new" "$PKGS"
+  fi
+  rm -f "$PROFILE/available"
+fi
+echo "  $FLAVOUR ($ARCH): $(wc -l < "$PKGS") packages, desktop $DESKTOP ($DESKTOP_LIST)"
 
 # 3.4 32-bit packages (the gaming disc: Steam): multilib for the build and
 #     for the installed system's own pacman.conf (so its updates keep them)
@@ -99,10 +140,12 @@ fi
 # 3.5 local package repo: calamares (+ ckbcomp) — the GUI installer is not in
 #     Arch's official repos and Chaotic-AUR dropped it, so we build it from AUR
 #     once (container) and pin the package here. Hermetic: no AUR at ISO time.
-if ls "$REPO/iso/pkgs/"*.pkg.tar.zst >/dev/null 2>&1; then
+if [ "$ARCH" != x86_64 ]; then
+  echo "  local repo: none on $ARCH (its packages are x86_64 builds) — the fast installer is the installer"
+elif ls "$REPO/iso/pkgs/"*.pkg.tar.zst >/dev/null 2>&1; then
   printf '\n[veloguard]\nSigLevel = Optional TrustAll\nServer = file://%s\n' \
     "$REPO/iso/pkgs" >> "$PROFILE/pacman.conf"
-  printf 'calamares\nckbcomp\n' >> "$PROFILE/packages.x86_64"
+  printf 'calamares\nckbcomp\n' >> "$PKGS"
   echo "  local repo: $(ls "$REPO/iso/pkgs/"*.pkg.tar.zst | xargs -n1 basename | tr '\n' ' ')"
 else
   # With archinstall gone, an image without Calamares can't install at all —
@@ -116,7 +159,7 @@ fi
 #     system has no [veloguard] repo, and the installer's "add a desktop
 #     later" path (and a headless install changing its mind) reinstalls it
 #     from /usr/share/veloguard/repo.
-if ! ls "$REPO/iso/pkgs/"hyprland-multicursor-[0-9]*.pkg.tar.zst >/dev/null 2>&1; then
+if [ "$ARCH" = x86_64 ] && ! ls "$REPO/iso/pkgs/"hyprland-multicursor-[0-9]*.pkg.tar.zst >/dev/null 2>&1; then
   echo "ERROR: iso/pkgs has no hyprland-multicursor package — build it from iso/pkgs-src/hyprland-multicursor (see its PKGBUILD)" >&2
   exit 1
 fi
@@ -346,13 +389,14 @@ WALLH="$("$IM" "$WALLSRC" -format %h info: 2>/dev/null || echo 941)"
 DEPOT="$PROFILE/airootfs/opt/veloguard/drivers"
 mkdir -p "$DEPOT"
 read -r -a DRIVERS <<< "$(fconf DRIVERS "$([ "$HARDWARE" = yes ] && echo broadcom-wl-dkms)")"
+[ "$ARCH" = x86_64 ] || DRIVERS=()      # broadcom-wl and NVIDIA's: x86 only
 if [ "${#DRIVERS[@]}" -eq 0 ]; then
   echo "  (no driver depot on the $FLAVOUR disc)"
 else
   tdb="$(mktemp -d)"; mkdir -p "$tdb/sync"
   cp /var/lib/pacman/sync/*.db "$tdb/sync/"
   # every package the disc installs, and every package the drivers pull in
-  pacman -Sp --dbpath "$tdb" --print-format '%n' $(grep -vxE 'calamares|ckbcomp|hyprland-multicursor|albert|brother-dcpt530dw' "$PROFILE/packages.x86_64") \
+  pacman -Sp --dbpath "$tdb" --print-format '%n' $(grep -vxE 'calamares|ckbcomp|hyprland-multicursor|albert|brother-dcpt530dw' "$PKGS") \
     2>/dev/null | sort -u > "$tdb/disc" || true
   mapfile -t need < <(pacman -Sp --dbpath "$tdb" --print-format '%n' "${DRIVERS[@]}" 2>/dev/null | sort -u | comm -23 - "$tdb/disc")
   if [ "${#need[@]}" -gt 0 ] && pacman -Sw --noconfirm --dbpath "$tdb" --cachedir "$DEPOT" "${need[@]}" >/dev/null 2>&1; then

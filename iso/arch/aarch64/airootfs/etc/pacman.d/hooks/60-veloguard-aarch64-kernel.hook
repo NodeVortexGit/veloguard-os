@@ -1,0 +1,16 @@
+# Arch Linux ARM's kernel (linux-aarch64) installs an EFI-stub /boot/Image
+# and nothing else; archiso's boot entries, the installers and systemd-boot
+# expect Arch's names. Give the same kernel those names on every install and
+# upgrade (on the disc and on the installed system alike):
+#   /boot/vmlinuz-linux and /usr/lib/modules/<version>/vmlinuz
+# (c) VeloGuardOS — IVELINYTBG1
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Target = boot/Image
+
+[Action]
+Description = Naming the ARM kernel as archiso and VeloGuard expect...
+When = PostTransaction
+Exec = /opt/veloguard/provision/veloguard-aarch64-kernel

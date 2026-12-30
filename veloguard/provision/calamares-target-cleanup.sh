@@ -8,6 +8,19 @@ set -u
 
 # 1. archiso initramfs machinery → stock Arch initramfs
 rm -f /etc/mkinitcpio.conf.d/archiso.conf
+if [ "$(uname -m)" = aarch64 ]; then
+  # Arch Linux ARM's kernel package (linux-aarch64) has a preset of its own,
+  # and the live disc replaced it with archiso's (iso/arch/aarch64)
+  rm -f /etc/mkinitcpio.d/linux.preset
+  cat > /etc/mkinitcpio.d/linux-aarch64.preset <<'EOF'
+# mkinitcpio preset file for the 'linux-aarch64' package (restored by VeloGuardOS installer)
+ALL_kver="/boot/Image"
+
+PRESETS=('default')
+
+default_image="/boot/initramfs-linux.img"
+EOF
+else
 cat > /etc/mkinitcpio.d/linux.preset <<'EOF'
 # mkinitcpio preset file for the 'linux' package (restored by VeloGuardOS installer)
 ALL_kver="/boot/vmlinuz-linux"
@@ -19,6 +32,7 @@ default_image="/boot/initramfs-linux.img"
 fallback_image="/boot/initramfs-linux-fallback.img"
 fallback_options="-S autodetect"
 EOF
+fi
 
 # 2. live-session autologin (tty + SDDM + GDM) must not reach the installed
 #    system. The SDDM drop-in names the live account "veloguard", which does
