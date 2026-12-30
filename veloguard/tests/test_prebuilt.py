@@ -15,7 +15,8 @@ from pathlib import Path
 
 from tests.programs import REPO, program
 
-PROGRAMS = {"veloguard-tools", "veloguard-check", "veloguard-integrity", "veloguard-mcp-rs", "veloguard-hwplan", "veloguard-fleet"}
+PROGRAMS = {"veloguard-tools", "veloguard-check", "veloguard-integrity", "veloguard-mcp-rs", "veloguard-hwplan", "veloguard-fleet",
+            "veloguard-hook", "veloguard-elevate-root"}
 
 
 class Prebuilt(unittest.TestCase):

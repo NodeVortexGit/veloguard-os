@@ -50,8 +50,8 @@ and not group/world-writable.
 | bin/veloguard-netid, desktop/bin/veloguard-bar, -ai-usage, -kimi-usage | tools/ (veloguard-tools) | **ported, Python deleted** — 132 runs compared with the Python on a made-up machine before it went |
 | desktop/bin/veloguard-voice, -hypr-migrate, provision/veloguard-clean-config-buttons | tools/ | **ported, Python deleted** — 29 migrated files, the quick panel and 14 voice runs compared with the Python first |
 | provision/sysdeploy.py                  | —                        | with the updater: older updaters call it by this path (`python3 -I …/sysdeploy.py`), so a stub stays there for a while |
-| bin/veloguard-elevate-root              | —                        | then (cmdguard is in Rust now) |
-| agent hooks (guard_hook.py, register.ts)| —                        | then: one `veloguard-hook` binary; deletes cmdguard.py with the root helper |
+| bin/veloguard-elevate-root              | src/elevate.rs (bin veloguard-elevate-root) | **ported, Python deleted** — 19 runs compared with the Python (words, exit codes, decision lines, audit entries) |
+| agent hooks: guard_hook.py, Hermes's    | src/hook.rs (bin veloguard-hook) | **ported** — Codex, Kimi Code and Agent Plugins hosts run it directly (root-owned: no agent can edit its own check); Hermes's plugin must be Python, and asks it. guard_hook.py is a stub that hands over, for configs written before |
 | dispatch, actions, policy, authchan, executor | —                  | then: the guard actions (off the bridge) |
 | guardd/integrity.py                     | src/integrity.rs (bin veloguard-integrity) | **ported** — also covers hidden plugin files (.mcp.json); a finding is audited first, never lost; Python kept as fallback until the ISO builds Rust |
 | guardd/incident.py (save, announce)     | src/incident.rs          | **ported** — as root always the system store /var/lib/veloguard/incidents |

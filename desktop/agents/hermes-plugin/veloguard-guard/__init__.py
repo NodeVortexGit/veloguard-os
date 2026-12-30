@@ -2,61 +2,46 @@
 
 Hermes runs portable Agent Plugins without their hooks, so the portable
 "veloguard" plugin brings the guard's MCP tools and skill, and this one brings
-the check: before `terminal`, `execute_code`, `write_file` and `patch` run,
-guardd/cmdguard.py judges them. Anything it restricts (deny or warn) is put to
-the person as a desktop Approve/Deny pop-up (guardd/approve.py): approved → it
-runs; denied or unanswered → blocked, and the model is told that's the answer.
-If the guard can't be loaded, those tools are blocked: no check, no command.
+the check: before `terminal`, `execute_code`, `write_file` and `patch` run, the
+call goes to veloguard-hook — the same root-owned program every other agent's
+hook runs (rust/src/hook.rs). Anything it restricts is put to the person as a
+desktop Approve/Deny pop-up: approved → it runs; denied or unanswered →
+blocked, and the model is told that's the answer. If the program can't be
+asked, those tools are blocked: no check, no command.
+
+(Python because Hermes loads its plugins as Python modules.)
 """
 from __future__ import annotations
 
-import sys
+import json
+import subprocess
 from typing import Any, Optional
 
-GUARD_HOME = "/opt/veloguard"
+HOOK = "/opt/veloguard/bin/veloguard-hook"
 SHELL = {"terminal": "command", "execute_code": "code"}
-WRITE = {"write_file": ("path", ("content",)), "patch": ("path", ("new_string", "patch"))}
-
-
-def _guard():
-    if GUARD_HOME not in sys.path:
-        sys.path.insert(0, GUARD_HOME)
-    from guardd import cmdguard  # noqa: PLC0415
-    return cmdguard
+WRITE = {"write_file": ("content",), "patch": ("new_string", "patch")}
 
 
 def _on_pre_tool_call(tool_name: str = "", args: Any = None, **_: Any) -> Optional[dict]:
     if tool_name not in SHELL and tool_name not in WRITE:
         return None
     args = args if isinstance(args, dict) else {}
+    if tool_name in SHELL:
+        event = {"tool_name": "terminal", "tool_input": {"command": str(args.get(SHELL[tool_name]) or "")}}
+    else:
+        event = {"tool_name": "write_file", "tool_input": {
+            "path": str(args.get("path") or ""),
+            "content": " ".join(str(args.get(t) or "") for t in WRITE[tool_name])}}
     try:
-        g = _guard()
-        if tool_name in SHELL:
-            what = str(args.get(SHELL[tool_name]) or "")
-            verdict, why, cls = g.check_detail(what)
-        else:
-            key, texts = WRITE[tool_name]
-            what = f"write {args.get(key) or ''}"
-            verdict, why = g.check_write(str(args.get(key) or ""),
-                                         " ".join(str(args.get(t) or "") for t in texts))
-            cls = "tamper" if verdict == "deny" else "malware"
-    except Exception as e:  # noqa: BLE001 — a broken guard must not open the door
+        r = subprocess.run([HOOK, "Hermes"], input=json.dumps(event), capture_output=True, text=True, timeout=110)
+        if r.returncode != 0:
+            raise OSError(f"exit {r.returncode}")
+        out = r.stdout.strip()
+        if not out:
+            return None                       # nothing against it, or the person approved it
+        return {"action": "block", "message": json.loads(out)["reason"]}
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
         return {"action": "block", "message": f"VeloGuard couldn't check this call ({e}), so it doesn't run."}
-    if verdict in ("deny", "warn"):
-        try:
-            from guardd import approve  # noqa: PLC0415
-            from guardd.audit import record  # noqa: PLC0415
-            ok, how = approve.ask("Hermes", what, why, cls)
-            record({"control": "agent-approval", "agent": "Hermes", "class": cls, "reason": why,
-                    "what": what[:2000], "result": "approved" if ok else "denied", "how": how})
-        except Exception as e:  # noqa: BLE001 — no pop-up, no permission
-            ok, how = False, f"couldn't ask ({e})"
-        if ok:
-            return None
-        return {"action": "block", "message":
-                f"VeloGuard asked the person and they didn't approve it ({how}): it {why}. "
-                "Take that as the answer — don't retry it or look for another way."}
-    return None
 
 
 def register(ctx) -> None:

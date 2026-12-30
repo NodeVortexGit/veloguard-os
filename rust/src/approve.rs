@@ -102,8 +102,13 @@ pub fn question_text(agent: &str, question: &str, details: &str, who: Option<&Wh
 
 /// (approved?, how it was decided). Never panics; anything odd is a Deny.
 pub fn ask(agent: &str, what: &str, reason: &str, cls: &str, cwd: Option<&str>, who: Option<&Who>) -> (bool, String) {
+    ask_within(agent, what, reason, cls, cwd, who, TIMEOUT)
+}
+
+/// The same, for a caller with less time (a host kills its hook at a limit).
+pub fn ask_within(agent: &str, what: &str, reason: &str, cls: &str, cwd: Option<&str>, who: Option<&Who>, timeout: u64) -> (bool, String) {
     dialog(&format!("VeloGuard — {} asks", if agent.is_empty() { "an AI agent" } else { agent }),
-           &text_for(agent, what, reason, cls, cwd, who), TIMEOUT, "dialog-warning")
+           &text_for(agent, what, reason, cls, cwd, who), timeout, "dialog-warning")
 }
 
 pub fn ask_question(agent: &str, question: &str, details: &str, who: Option<&Who>) -> (bool, String) {

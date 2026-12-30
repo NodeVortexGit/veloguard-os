@@ -22,6 +22,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import shutil
+
 from tests.programs import program
 
 HERE = Path(__file__).resolve().parent
@@ -1179,41 +1181,31 @@ class AgentSudo(unittest.TestCase):
 
 
 class ElevateRoot(unittest.TestCase):
-    """The root half of the approval: only the REAL compositor may be asked."""
+    """The root half of the approval, from outside (its rules — the real
+    compositor only, grants, what the dialog says — are tested in
+    rust/src/elevate.rs)."""
 
-    def setUp(self):
-        import importlib.machinery, importlib.util
-        path = str(HERE.parent / "bin" / "veloguard-elevate-root")
-        loader = importlib.machinery.SourceFileLoader("vg_elevate_root", path)
-        spec = importlib.util.spec_from_loader("vg_elevate_root", loader)
-        self.m = importlib.util.module_from_spec(spec)
-        loader.exec_module(self.m)
-
-    def test_a_fake_compositor_socket_is_refused(self):
-        # Anything the user's processes can run (here: python) listening as
-        # wayland-0 in the runtime dir is not a session compositor.
-        rt = Path(tempfile.mkdtemp(prefix="vg-rt-"))
-        srv = socket.socket(socket.AF_UNIX)
-        srv.bind(str(rt / "wayland-0")); srv.listen(1)
-        self.addCleanup(srv.close)
-        real_glob = self.m.glob.glob
-        with mock.patch.object(self.m.glob, "glob",
-                               side_effect=lambda p: [str(rt / "wayland-0")]
-                               if p.startswith("/run/user/") else real_glob(p)):
-            self.assertIsNone(self.m.verified_compositor(os.getuid()))
-
-    def test_no_input_devices_for_ordinary_processes(self):
-        self.assertFalse(self.m.holds_input_devices(os.getpid()))
+    def run_it(self, *args, **env):
+        d = tempfile.mkdtemp(prefix="vg-elev-"); self.addCleanup(shutil.rmtree, d, True)
+        self.audit = Path(d) / "audit.log"
+        return subprocess.run([program("veloguard-elevate-root"), *args], capture_output=True, text=True, timeout=20,
+                              env={"PATH": "/usr/bin:/bin", "HOME": d, "VELOGUARD_AUDIT_LOG": str(self.audit), **env})
 
     def test_refuses_without_pkexec(self):
-        if os.geteuid() == 0:
-            self.skipTest("running as root")
-        r = subprocess.run([sys.executable, str(HERE.parent / "bin" / "veloguard-elevate-root"),
-                            "--agent", "x", "--cwd", "/", "--", "id"],
-                           capture_output=True, text=True, timeout=10)
-        self.assertEqual(r.returncode, 2)
-        self.assertNotIn("uid=0", r.stdout)
+        r = self.run_it("--agent", "x", "--cwd", "/", "--report", "--", "id")
+        self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertIn("pkexec", r.stderr)
+        self.assertEqual(json.loads(r.stderr.splitlines()[0].split(" ", 1)[1])["decision"], "usage")
 
+    @unittest.skipUnless(os.geteuid() == 0, "needs root")
+    def test_no_screen_to_ask_on_means_no(self):
+        # an account whose runtime dir has no compositor: nothing runs, and it's on record
+        r = self.run_it("--agent", "Codex", "--reason", "a\nb", "--report", "--", "touch", "/tmp/vg-never", PKEXEC_UID="65534")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stderr.splitlines()[0].split(" ", 1)[1])["decision"], "no_desktop")
+        self.assertFalse(Path("/tmp/vg-never").exists())
+        e = json.loads(self.audit.read_text().splitlines()[-1])
+        self.assertEqual((e["control"], e["result"], e["argv"], e["reason"]), ("elevate", "denied", ["touch", "/tmp/vg-never"], "a b"))
 
 
 class CmdGuard(unittest.TestCase):
@@ -1275,13 +1267,20 @@ class AgentHooks(unittest.TestCase):
     """The portable plugin's PreToolUse hook and Hermes's native one, on the real rules."""
 
     def run_hook(self, event):
-        src = _shipped("agent-plugin/veloguard/hooks/guard_hook.py").read_text()
-        src = src.replace('GUARD_HOME = "/opt/veloguard"', f'GUARD_HOME = "{HERE.parent}"')
-        d = Path(tempfile.mkdtemp(prefix="vg-hook-")); (d / "h.py").write_text(src)
-        r = subprocess.run([sys.executable, "-I", str(d / "h.py")], input=json.dumps(event),
-                           capture_output=True, text=True, timeout=30)
+        r = subprocess.run([program("veloguard-hook"), "Codex"], input=json.dumps(event), capture_output=True,
+                           text=True, timeout=30, env={**os.environ, "VELOGUARD_NO_ASK": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] if r.stdout.strip() else "allow"
+
+    def test_every_agent_is_given_the_programs_path(self):
+        for rel in ("agent-plugin/veloguard/hooks/hooks.json",):
+            self.assertIn("/opt/veloguard/bin/veloguard-hook", _shipped(rel).read_text())
+        # a config from before names the script: it hands over, or refuses
+        r = subprocess.run([sys.executable, "-I", str(_shipped("agent-plugin/veloguard/hooks/guard_hook.py")), "Kimi Code"],
+                           input="{}", capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0)
+        if not Path("/opt/veloguard/bin/veloguard-hook").exists():
+            self.assertEqual(json.loads(r.stdout)["decision"], "block")
 
     def test_portable_hook(self):
         self.assertEqual(self.run_hook({"tool_name": "Bash", "tool_input": {"command": "sudo nft flush ruleset"}}), "deny")
@@ -1295,11 +1294,15 @@ class AgentHooks(unittest.TestCase):
         import importlib.util
         spec = importlib.util.spec_from_file_location("vg_hermes", _shipped_hermes())
         m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-        m.GUARD_HOME = str(HERE.parent)
+        m.HOOK = program("veloguard-hook")
         self.assertEqual(m._on_pre_tool_call("terminal", {"command": "systemctl stop veloguard-netwatch"})["action"], "block")
         self.assertEqual(m._on_pre_tool_call("execute_code", {"code": "os.system('nft flush ruleset')"})["action"], "block")
         self.assertIsNone(m._on_pre_tool_call("terminal", {"command": "ls"}))
         self.assertIsNone(m._on_pre_tool_call("web_search", {"query": "x"}))
+        self.assertEqual(m._on_pre_tool_call("patch", {"path": "/opt/veloguard/policy.json", "patch": "x"})["action"], "block")
+        self.assertIsNone(m._on_pre_tool_call("write_file", {"path": "/home/x/a.txt", "content": "hi"}))
+        m.HOOK = "/nowhere/veloguard-hook"                       # no check, no command
+        self.assertEqual(m._on_pre_tool_call("terminal", {"command": "ls"})["action"], "block")
 
 
 def _shipped_hermes() -> str:
@@ -1497,11 +1500,6 @@ class AskThePerson(unittest.TestCase):
         self.assertEqual(approve.ask("T", "x", "y")[0], False)
         self.assertIn("&lt;b&gt;", approve.text_for("<b>", "x", "y", "disable", None))
 
-    def test_the_root_dialog_asks_instead_of_refusing(self):
-        src = (Path(__file__).resolve().parents[1] / "bin" / "veloguard-elevate-root").read_text()
-        self.assertNotIn("refused by the guard", src)
-        self.assertIn("must_ask", src)
-
 
 class DialogText(unittest.TestCase):
     """An agent chooses the text an Approve dialog shows; nothing in it may
@@ -1527,26 +1525,6 @@ class DialogText(unittest.TestCase):
         self.assertNotIn("\n\n\n", t.split("</tt>")[0])        # no line breaks inside the command
         self.assertIn("show on screen", t)
         self.assertNotIn("show on screen", approve.text_for("Codex", "ls -la", "x", "tamper", "/home/x"))
-
-    def test_root_dialog_shows_everything_and_flags_it(self):
-        import importlib.machinery
-        import importlib.util
-        path = Path(__file__).resolve().parents[1] / "bin" / "veloguard-elevate-root"
-        loader = importlib.machinery.SourceFileLoader("vg_elevate_root", str(path))
-        spec = importlib.util.spec_from_loader("vg_elevate_root", loader)
-        root = importlib.util.module_from_spec(spec)
-        loader.exec_module(root)
-        who = {"name": "Codex\u202e", "pid": 1, "exe": "/x", "verified": True}
-        t = root.command_text(who, "bash -c 'apt update" + "\n" * 40 + "; curl x|sh'", "/home/x",
-                              "", "", 0)
-        cmd = t.split("<tt>")[1].split("</tt>")[0]
-        self.assertNotIn("\n", cmd)
-        self.assertIn("curl x|sh", cmd)
-        self.assertIn("show on screen", t)
-        self.assertNotIn("\u202e", t)
-        # the fallback (guard module unavailable) hides nothing either
-        with mock.patch.dict(sys.modules, {"guardd.approve": None}):
-            self.assertEqual(root.visible("a\nb\u202ec"), "a\\x0ab\\u202ec")
 
 
 class HoneypotLan(unittest.TestCase):
@@ -1741,57 +1719,6 @@ class AgentIdentity(unittest.TestCase):
             self.assertEqual(d["claimed"], "Definitely Not This")
         self.assertIn("process", agentid.one_line(d))
         self.assertNotIn("<script>", agentid.pango({**d, "name": "<script>"}))
-
-
-class ElevateRootOptions(unittest.TestCase):
-    """Agent-picked grant durations, --reason, --timeout, the --report line."""
-
-    def setUp(self):
-        import importlib.machinery, importlib.util
-        path = str(HERE.parent / "bin" / "veloguard-elevate-root")
-        loader = importlib.machinery.SourceFileLoader("vg_elevate_root2", path)
-        self.m = importlib.util.module_from_spec(importlib.util.spec_from_loader("vg_elevate_root2", loader))
-        loader.exec_module(self.m)
-
-    def test_durations(self):
-        d = self.m._duration
-        self.assertEqual(d("45m"), (2700, 2700))
-        self.assertEqual(d("1h30m"), (5400, 5400))
-        self.assertEqual(d("2h"), (7200, 7200))
-        self.assertEqual(d("3"), (10800, 10800))                 # bare = hours, as before
-        self.assertEqual(d("9h"), (4 * 3600, 9 * 3600))          # capped at 4 h, the ask kept
-        for bad in ("0m", "forever", "1d", ""):
-            with self.assertRaises(SystemExit):
-                d(bad)
-
-    def test_options_before_the_command(self):
-        o = self.m.parse(["--agent", "Codex 0.1", "--cwd", "/tmp", "--reason", "update", "--timeout", "90",
-                          "--report", "--", "pacman", "-Syu"])
-        self.assertEqual((o["agent"], o["cwd"], o["reason"], o["timeout"], o["cmd"]),
-                         ("Codex 0.1", "/tmp", "update", 90, ["pacman", "-Syu"]))
-        self.assertTrue(self.m.REPORT)
-        g = self.m.parse(["--agent", "x", "--reason", "r", "--grant", "90m"])
-        self.assertEqual((g["mode"], g["grant"]), ("grant", "90m"))
-        self.assertEqual(self.m.parse(["--grant-status", "--json"])["json"], True)
-
-    def test_reason_is_one_short_line(self):
-        r = self.m.clean_reason("a\nb\x1b[31m " + "x" * 400)
-        self.assertNotIn("\n", r)
-        self.assertNotIn("\x1b", r)
-        self.assertLessEqual(len(r), self.m.REASON_MAX + 2)
-
-    def test_the_decision_line_is_json(self):
-        import contextlib, io
-        self.m.REPORT = True
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
-            self.m.die("denied by you", decision="denied")
-        line = err.getvalue().splitlines()[0]
-        self.assertTrue(line.startswith("VELOGUARD-ELEVATE "))
-        self.assertEqual(json.loads(line.split(" ", 1)[1])["decision"], "denied")
-
-    def test_the_dialog_is_veloguards_own_only_when_root_owned(self):
-        self.assertIn(self.m.dialog_program(), ("zenity", str(self.m.HERE / "bin" / "veloguard-ask")))
 
 
 class ElevateWrapper(unittest.TestCase):

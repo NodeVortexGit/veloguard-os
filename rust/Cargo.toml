@@ -24,6 +24,14 @@ path = "src/bin/veloguard-integrity.rs"
 name = "veloguard-check"
 path = "src/bin/veloguard-check.rs"
 
+[[bin]]
+name = "veloguard-elevate-root"
+path = "src/bin/veloguard-elevate-root.rs"
+
+[[bin]]
+name = "veloguard-hook"
+path = "src/bin/veloguard-hook.rs"
+
 [profile.release]
 opt-level = 3
 lto = true

@@ -30,7 +30,8 @@ ARCHES=("$@"); [ ${#ARCHES[@]} -gt 0 ] || ARCHES=(x86_64 aarch64)
 # built → its name in /opt/veloguard/bin
 PROGRAMS=(veloguard-tools:veloguard-tools veloguard-check:veloguard-check veloguard-integrity:veloguard-integrity
           veloguard-mcp:veloguard-mcp-rs veloguard-hwplan:veloguard-hwplan
-          veloguard-fleet:veloguard-fleet)
+          veloguard-fleet:veloguard-fleet veloguard-hook:veloguard-hook
+          veloguard-elevate-root:veloguard-elevate-root)
 PACKAGES=(-p veloguard -p veloguard-hw -p veloguard-fleet -p veloguard-tools)
 
 # every file these programs are built from
