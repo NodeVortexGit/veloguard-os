@@ -121,6 +121,47 @@ See [`iso/README.md`](iso/README.md).
 > **Status:** the ISO pipeline is a first cut — expect a round or two of fixes on
 > the first CI run, as every ISO build does.
 
+## 💿 Four discs
+
+| disc | starts in | for |
+|------|-----------|-----|
+| **VeloGuardOS** (`regular`) | VeloGuard Hyprland | a laptop or desktop |
+| **VeloGuardOS (VM)** (`vm`) | GNOME, every hypervisor's guest tools | virtual machines |
+| **VeloGuardOS Gaming** (`gaming`) | Steam's gamepad UI under gamescope — controller first, like a console; Steam's *Switch to Desktop* opens Hyprland | a gaming PC |
+| **VeloGuardOS Theater** (`theater`) | VeloGuard TV — big tiles for Kodi, YouTube's TV site, Steam, the web; Wi-Fi, Bluetooth, sound and power pages made for a remote (HDMI-CEC, IR, Bluetooth) | the PC under the TV |
+
+Each is `bash iso/build.sh <disc>`; `iso/flavours/<disc>/` says what it carries.
+
+## ⚡ Installation: offline, under a minute
+
+**Install VeloGuardOS** on the disc is VeloGuard's own installer
+(`rust/installer` + `rust/installer-gui`): language, keyboard and time zone, the
+disk (optionally encrypted, LUKS2), you, your desktop and AI agents — then it
+installs **without the network, in under a minute on an SSD**. It copies the
+live system minus what *this* machine doesn't need: the disc carries every
+driver and firmware family, and the hardware plan (`veloguard-hwplan`) keeps
+only what this machine's devices use (an Intel laptop drops ~150 MiB of
+firmware, a VM ~400 MiB). What needs a network — your AI agents, the default
+apps, the sandbox images, a desktop that isn't on the disc — arrives in the
+background on the first start with one. For your own partitions, dual boot or
+LVM there is **Install VeloGuardOS (advanced)** (Calamares).
+
+## 🛰 Your machines, from your main computer
+
+`veloguard-fleet` makes one computer — your main laptop — the controller of
+your others, over SSH and **one way**: the controller holds the fleet's
+certificate authority (root only) and the other machines trust only
+certificates it signs, so no other machine can control another, or the
+controller (which never takes fleet logins). `sudo veloguard-fleet init` on
+the main computer, `sudo veloguard-fleet join '…'` on each device, then
+`veloguard-fleet run all -- …`, `shell`, `update`. The guard asks you before
+an AI agent acts on your fleet.
+
+## 🧩 Your own additions
+
+Put your scripts, launcher entries, Hyprland snippets and user services in
+[`owner/`](owner/README.md): every ISO build and every update installs them.
+
 ## 🔐 Security model
 
 - The guard mediates **everything**; protective actions (VPN up, quarantine) are

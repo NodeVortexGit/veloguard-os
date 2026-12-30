@@ -145,6 +145,8 @@ ln -sf /opt/veloguard/bin/veloguard-hwplan "$PROFILE/airootfs/usr/local/bin/velo
 install -Dm755 "$RB/veloguard-installer" "$PROFILE/airootfs/opt/veloguard/bin/veloguard-installer"
 install -Dm755 "$RB/veloguard-installer-gui" "$PROFILE/airootfs/opt/veloguard/bin/veloguard-installer-gui"
 ln -sf /opt/veloguard/bin/veloguard-installer "$PROFILE/airootfs/usr/local/bin/veloguard-installer"
+install -Dm755 "$RB/veloguard-fleet" "$PROFILE/airootfs/opt/veloguard/bin/veloguard-fleet"
+ln -sf /opt/veloguard/bin/veloguard-fleet "$PROFILE/airootfs/usr/local/bin/veloguard-fleet"
 
 # 4a'. the firmware index: which package holds each firmware file, for every
 #      firmware family in Arch's repos — so an installed system that dropped

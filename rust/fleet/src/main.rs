@@ -9,7 +9,7 @@
 //!                                          (/etc/veloguard/fleet/ca, root only) and
 //!                                          your operator key with a 12-hour certificate
 //!   veloguard-fleet join-info              the line a device needs to join
-//!   veloguard-fleet add NAME HOST [--user U] [--fingerprint SHA256:…]
+//!   veloguard-fleet add NAME HOST [--port N] [--user U] [--fingerprint SHA256:…]
 //!                                          remember a device (its host key is checked
 //!                                          against the fingerprint its join printed)
 //!   veloguard-fleet list | status          the devices · who answers
@@ -52,8 +52,14 @@ type Res<T> = Result<T, String>;
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 struct Device {
     host: String,
+    #[serde(default = "port22")]
+    port: u16,
     user: String,
     fingerprint: String,
+}
+
+fn port22() -> u16 {
+    22
 }
 
 fn run(prog: &str, args: &[&str]) -> Res<String> {
@@ -156,7 +162,9 @@ fn init() -> Res<()> {
         return Err("this machine is a fleet device; a device can't be the controller (sudo veloguard-fleet leave first)".into());
     }
     std::fs::create_dir_all(FLEET_DIR).map_err(|e| e.to_string())?;
-    std::fs::set_permissions(FLEET_DIR, std::os::unix::fs::PermissionsExt::from_mode(0o700)).map_err(|e| e.to_string())?;
+    // the directory is readable (the operator's commands read the role); the
+    // authority's private key is ssh-keygen's 0600, root's alone
+    std::fs::set_permissions(FLEET_DIR, std::os::unix::fs::PermissionsExt::from_mode(0o755)).map_err(|e| e.to_string())?;
     if !Path::new(CA).exists() {
         let host = run("uname", &["-n"])?.trim().to_string();
         run("ssh-keygen", &["-q", "-t", "ed25519", "-N", "", "-C", &format!("veloguard-fleet-ca@{host}"), "-f", CA])?;
@@ -232,8 +240,13 @@ fn join(ca: &str, user: Option<String>) -> Res<()> {
         writeln!(f, "tcp 22    # veloguard-fleet").map_err(|e| e.to_string())?;
     }
     let _ = run("systemctl", &["reload", "veloguard-firewall"]);
+    // remember whether SSH was ours to turn on, so leave turns it off again
+    if run("systemctl", &["is-enabled", "sshd.service"]).map(|o| o.trim() != "enabled").unwrap_or(true) {
+        let _ = std::fs::write(Path::new(FLEET_DIR).join("sshd-ours"), "");
+    }
     run("systemctl", &["enable", "--now", "sshd.service"])?;
     let _ = run("systemctl", &["reload", "sshd.service"]);
+    honeypot_refresh();
     std::fs::write(ROLE, "device\n").map_err(|e| e.to_string())?;
     if Path::new("/etc/ssh/sshd_config.d/20-veloguard-link.conf").exists() {
         println!("note: this machine's SSH link keeps sshd on localhost — the controller reaches it through the link's tunnel");
@@ -257,6 +270,17 @@ fn local_ip() -> Option<String> {
     None
 }
 
+/// VeloGuard's honeypot answers port 22 with a decoy (and blocks whoever
+/// knocks) unless a real SSH server runs: after SSH starts or stops here,
+/// it re-decides — otherwise the controller would reach the decoy and be
+/// blocked as a prober.
+fn honeypot_refresh() {
+    let net = "/opt/veloguard/provision/veloguard-honeypot-net";
+    if Path::new(net).exists() && run("systemctl", &["is-active", "veloguard-honeypot.service"]).map(|o| o.trim() == "active").unwrap_or(false) {
+        let _ = run(net, &["up"]);
+    }
+}
+
 fn leave() -> Res<()> {
     if !is_root() {
         return Err("run as root: sudo veloguard-fleet leave".into());
@@ -273,20 +297,27 @@ fn leave() -> Res<()> {
         let _ = std::fs::write(PORTS, kept.join("\n") + "\n");
         let _ = run("systemctl", &["reload", "veloguard-firewall"]);
     }
-    let _ = run("systemctl", &["reload", "sshd.service"]);
+    let ours = Path::new(FLEET_DIR).join("sshd-ours");
+    if ours.exists() {
+        let _ = run("systemctl", &["disable", "--now", "sshd.service"]);
+        let _ = std::fs::remove_file(&ours);
+    } else {
+        let _ = run("systemctl", &["reload", "sshd.service"]);
+    }
+    honeypot_refresh();
     let _ = std::fs::remove_file(ROLE);
     println!("left the fleet: no certificate logs in here any more");
     Ok(())
 }
 
-fn add(name: &str, host: &str, user: &str, want_fp: Option<String>) -> Res<()> {
+fn add(name: &str, host: &str, port: u16, user: &str, want_fp: Option<String>) -> Res<()> {
     if role() != "controller" {
         return Err("only the controller adds devices (sudo veloguard-fleet init)".into());
     }
     if !name_ok(name) || !host_ok(host) || !user_ok(user) {
         return Err("name: lowercase letters, digits, '-'; host: a name or address; user: an account name".into());
     }
-    let scan = run("ssh-keyscan", &["-T", "5", "-t", "ed25519", host])?;
+    let scan = run("ssh-keyscan", &["-T", "5", "-p", &port.to_string(), "-t", "ed25519", host])?;
     let line = scan.lines().find(|l| l.contains("ssh-ed25519")).ok_or(format!("{host} didn't answer on SSH"))?;
     let key: Vec<&str> = line.split_whitespace().collect();
     let entry = format!("{name} {} {}", key[1], key[2]);
@@ -317,7 +348,7 @@ fn add(name: &str, host: &str, user: &str, want_fp: Option<String>) -> Res<()> {
     lines.push(entry);
     std::fs::write(&kh, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
     let mut d = devices()?;
-    d.insert(name.to_string(), Device { host: host.to_string(), user: user.to_string(), fingerprint: fp });
+    d.insert(name.to_string(), Device { host: host.to_string(), port, user: user.to_string(), fingerprint: fp });
     save_devices(&d)?;
     println!("added {name} ({user}@{host})");
     Ok(())
@@ -345,6 +376,7 @@ fn ssh_args(name: &str, d: &Device) -> Res<Vec<String>> {
         "-o".into(), "StrictHostKeyChecking=yes".into(),
         "-o".into(), format!("HostKeyAlias={name}"),
         "-o".into(), "ConnectTimeout=8".into(),
+        "-p".into(), d.port.to_string(),
         "-l".into(), d.user.clone(),
         d.host.clone(),
     ])
@@ -371,6 +403,26 @@ fn targets(which: &str) -> Res<Vec<(String, Device)>> {
     d.get(which).map(|x| vec![(which.to_string(), x.clone())]).ok_or(format!("no device '{which}' (veloguard-fleet list)"))
 }
 
+/// What the device's shell runs. ssh hands the remote shell ONE string, so
+/// several words are quoted one by one (they arrive as exactly those
+/// arguments); a single word is a shell line of its own, as with plain ssh
+/// (`run all -- 'df -h | grep /home'`).
+fn remote_line(cmd: &[String]) -> String {
+    if cmd.len() == 1 {
+        return cmd[0].clone();
+    }
+    cmd.iter()
+        .map(|a| {
+            if !a.is_empty() && a.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:@%+,".contains(c)) {
+                a.clone()
+            } else {
+                format!("'{}'", a.replace('\'', "'\\''"))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn remote(which: &str, cmd: &[String], batch: bool) -> Res<bool> {
     ensure_cert()?;
     let t = targets(which)?;
@@ -384,7 +436,7 @@ fn remote(which: &str, cmd: &[String], batch: bool) -> Res<bool> {
                 args.insert(0, "-o".into());
             }
             args.push("--".into());
-            args.extend(cmd.iter().cloned());
+            args.push(remote_line(cmd));
             std::thread::spawn(move || {
                 let out = Command::new("ssh").args(&args).output();
                 (name, out)
@@ -418,15 +470,30 @@ fn remote(which: &str, cmd: &[String], batch: bool) -> Res<bool> {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("usage: veloguard-fleet init | join-info | add NAME HOST [--user U] [--fingerprint FP] | list | status |");
+    eprintln!("usage: veloguard-fleet init | join-info | add NAME HOST [--port N] [--user U] [--fingerprint FP] | list | status |");
     eprintln!("       run NAME|all -- CMD… | shell NAME | update NAME|all | renew | remove NAME | join 'CA-LINE' [--user U] | leave");
     ExitCode::from(2)
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let opt = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
-    let r: Res<bool> = match args.first().map(|s| s.as_str()) {
+    // options may come anywhere before "--"; what follows "--" is the remote command
+    let (head, tail): (&[String], Option<&[String]>) = match args.iter().position(|a| a == "--") {
+        Some(i) => (&args[..i], Some(&args[i + 1..])),
+        None => (&args[..], None),
+    };
+    let opt = |f: &str| head.iter().position(|a| a == f).and_then(|i| head.get(i + 1)).cloned();
+    let mut pos: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < head.len() {
+        if ["--user", "--port", "--fingerprint"].contains(&head[i].as_str()) {
+            i += 2;
+            continue;
+        }
+        pos.push(head[i].clone());
+        i += 1;
+    }
+    let r: Res<bool> = match pos.first().map(|s| s.as_str()) {
         Some("init") => init().map(|_| true),
         Some("renew") => {
             if !is_root() {
@@ -444,19 +511,24 @@ fn main() -> ExitCode {
             println!("on each device:  sudo veloguard-fleet join '{l}'");
             true
         }),
-        Some("join") => match args.get(1) {
+        Some("join") => match pos.get(1) {
             Some(l) => join(l, opt("--user")).map(|_| true),
             None => return usage(),
         },
         Some("leave") => leave().map(|_| true),
-        Some("add") => match (args.get(1), args.get(2)) {
+        Some("add") => match (pos.get(1), pos.get(2)) {
             (Some(n), Some(h)) => {
                 let u = opt("--user").or_else(|| operator().ok().map(|x| x.0)).unwrap_or_default();
-                add(n, h, &u, opt("--fingerprint")).map(|_| true)
+                let port = match opt("--port").map(|p| p.parse::<u16>()) {
+                    Some(Ok(p)) if p > 0 => p,
+                    Some(_) => return usage(),
+                    None => 22,
+                };
+                add(n, h, port, &u, opt("--fingerprint")).map(|_| true)
             }
             _ => return usage(),
         },
-        Some("remove") => match args.get(1) {
+        Some("remove") => match pos.get(1) {
             Some(n) => devices().and_then(|mut d| {
                 if d.remove(n).is_none() {
                     return Err(format!("no device '{n}'"));
@@ -473,27 +545,27 @@ fn main() -> ExitCode {
                 println!("no devices yet — on a device: sudo veloguard-fleet join '…' (veloguard-fleet join-info)");
             }
             for (n, x) in d {
-                println!("{n:<20} {}@{}  {}", x.user, x.host, x.fingerprint);
+                println!("{n:<20} {}@{}:{}  {}", x.user, x.host, x.port, x.fingerprint);
             }
             true
         }),
-        Some("status") => remote("all", &["sh".into(), "-c".into(), "echo \"$(uname -n): up $(uptime -p 2>/dev/null || true), VeloGuard $(cut -d\\  -f1 /opt/veloguard/VERSION 2>/dev/null)\"".into()], true),
+        Some("status") => remote("all", &["sh".into(), "-c".into(), "echo \"$(uname -n): $(uptime -p 2>/dev/null || true), VeloGuard $(cut -d\\  -f1 /opt/veloguard/VERSION 2>/dev/null)\"".into()], true),
         Some("run") => {
-            let Some(t) = args.get(1) else { return usage() };
-            let cmd: Vec<String> = match args.iter().position(|a| a == "--") {
-                Some(i) => args[i + 1..].to_vec(),
-                None => args[2..].to_vec(),
+            let Some(t) = pos.get(1) else { return usage() };
+            let cmd: Vec<String> = match tail {
+                Some(t) => t.to_vec(),
+                None => pos.get(2..).map(|x| x.to_vec()).unwrap_or_default(),
             };
             if cmd.is_empty() {
                 return usage();
             }
             remote(t, &cmd, true)
         }
-        Some("update") => match args.get(1) {
+        Some("update") => match pos.get(1) {
             Some(t) => remote(t, &["sudo".into(), "-n".into(), "/usr/local/bin/veloguard-update".into()], true),
             None => return usage(),
         },
-        Some("shell") => match args.get(1) {
+        Some("shell") => match pos.get(1) {
             Some(n) => (|| -> Res<bool> {
                 ensure_cert()?;
                 let t = targets(n)?;
@@ -524,6 +596,15 @@ mod tests {
         assert!(name_ok("pi-kitchen") && !name_ok("Pi") && !name_ok("a b") && !name_ok("x;y"));
         assert!(user_ok("ivelin") && !user_ok("root") && !user_ok("-x") && !user_ok("a$b"));
         assert!(host_ok("192.168.1.20") && host_ok("pi.local") && host_ok("[fe80::1]") && !host_ok("-oProxyCommand=x") && !host_ok("a b"));
+    }
+
+    #[test]
+    fn words_arrive_as_themselves() {
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(remote_line(&v(&["df -h | grep /home"])), "df -h | grep /home");
+        assert_eq!(remote_line(&v(&["sh", "-c", "echo \"$HOME\"; id"])), "sh -c 'echo \"$HOME\"; id'");
+        assert_eq!(remote_line(&v(&["echo", "it's"])), "echo 'it'\\''s'");
+        assert_eq!(remote_line(&v(&["ls", ""])), "ls ''");
     }
 
     #[test]
