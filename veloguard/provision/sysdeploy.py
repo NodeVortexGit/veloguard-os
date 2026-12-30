@@ -308,12 +308,18 @@ def rollback(root: Path, state: Path) -> int:
                 continue
             saved = backup / "files" / rel
             target.parent.mkdir(parents=True, exist_ok=True)
+            # beside it, then moved over it: never written THROUGH the target —
+            # where the release put a link (a tool that became a link to
+            # veloguard-tools), that would overwrite what the link points to
+            tmp = target.with_name(f".{target.name}.vg-{os.getpid()}")
             if saved.is_symlink():
-                if target.is_symlink() or target.exists():
-                    target.unlink()
-                os.symlink(os.readlink(saved), target)
+                os.symlink(os.readlink(saved), tmp)
             else:
-                shutil.copy2(saved, target)
+                shutil.copy2(saved, tmp)
+            if os.geteuid() == 0:
+                st = saved.lstat()
+                os.lchown(tmp, st.st_uid, st.st_gid)
+            os.replace(tmp, target)
             undone += 1
     prev_manifest = backup / "manifest.json"
     if prev_manifest.exists():

@@ -1,0 +1,16 @@
+[package]
+name = "veloguard-tools"
+version = "0.1.0"
+edition = "2024"
+description = "VeloGuardOS's small system tools, one program under many names"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+serde = "1"
+serde_json = "1"
+libc = "0.2"
+
+[[bin]]
+name = "veloguard-tools"
+path = "src/main.rs"

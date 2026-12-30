@@ -189,6 +189,21 @@ class Deployer(unittest.TestCase):
         self.assertFalse((self.root / "usr/local/bin/y").exists())
         self.assertFalse(self.state.exists())
 
+    def test_rollback_never_writes_through_a_link(self):
+        # a script that became a link to a program many names share: putting
+        # the script back must not land in that program (nor fail on it)
+        self.deploy(self.release({"usr/local/bin/tool-a": "old script", "opt/veloguard/bin/keep": "k"}))
+        self.deploy(self.release({"opt/veloguard/bin/tools": "program", "opt/veloguard/bin/keep": "k"},
+                                 {"usr/local/bin/tool-a": "../../../opt/veloguard/bin/tools"}), "b" * 40)
+        self.assertEqual(self.read("usr/local/bin/tool-a"), "program")
+        opened = (self.root / "opt/veloguard/bin/tools").open()             # in use, as a running program is
+        self.addCleanup(opened.close)
+        self.assertEqual(sysdeploy.rollback(self.root, self.state), 0)
+        self.assertFalse((self.root / "usr/local/bin/tool-a").is_symlink())
+        self.assertEqual(self.read("usr/local/bin/tool-a"), "old script")
+        self.assertEqual(opened.read(), "program")
+        self.assertEqual([p.name for p in (self.root / "usr/local/bin").iterdir()], ["tool-a"])      # no leftovers
+
     def test_rollback_puts_the_last_run_back(self):
         self.deploy(self.release({"usr/local/bin/x": "v1", "usr/local/bin/gone": "1",
                                   "etc/veloguard/open-ports": "22\n"}))

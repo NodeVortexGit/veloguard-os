@@ -32,4 +32,4 @@ panic = "abort"
 strip = true
 
 [workspace]
-members = ["ask", "hw", "installer", "installer-gui", "fleet"]
+members = ["ask", "hw", "installer", "installer-gui", "fleet", "tools"]
