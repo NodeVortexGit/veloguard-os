@@ -236,5 +236,60 @@ class BrotherPrinterSetup(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
+
+class TvWifi(unittest.TestCase):
+    """The TV launcher's Wi-Fi helper, against a stand-in nmcli."""
+
+    SCRIPT = REPO / "desktop" / "sessions" / "veloguard-tv-wifi"
+    NMCLI = r"""#!/bin/bash
+printf '%s\n' "$*" >> "$VG_LOG"
+case "$*" in
+  *"connection show"*) cat "$VG_KNOWN" 2>/dev/null ;;
+  "connection delete id "*) : > "$VG_KNOWN" ;;
+  "connection up id "*) [ "${VG_UP:-ok}" = ok ] || { echo "Error: Connection activation failed: $VG_UP" >&2; exit 4; } ;;
+  *"--ask device wifi connect"*)
+    printf 'Password: '; IFS= read -r pw; echo "Living Room" > "$VG_KNOWN"
+    if [ -n "${VG_FAIL:-}" ]; then echo "Error: $VG_FAIL"; exit 10; fi
+    [ "$pw" = correct-horse ] && { echo "Device 'wlan0' successfully activated."; exit 0; }
+    echo "Passwords or encryption keys are required to access the wireless network 'Living Room'."
+    IFS= read -r again; sleep 60 ;;
+esac
+"""
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.d, True)
+        (self.d / "nmcli").write_text(self.NMCLI); (self.d / "nmcli").chmod(0o755)
+        self.known = self.d / "known"; self.known.write_text("")
+        self.log = self.d / "log"; self.log.write_text("")
+
+    def go(self, *args, password=None, **env):
+        e = {**os.environ, "PATH": f"{self.d}:{os.environ['PATH']}", "VG_LOG": str(self.log),
+             "VG_KNOWN": str(self.known), "XDG_RUNTIME_DIR": str(self.d), **env}
+        r = subprocess.run(["bash", str(self.SCRIPT), *args], input=(password + "\n") if password else "",
+                           capture_output=True, text=True, env=e, timeout=20)
+        return r.returncode, r.stdout.strip()
+
+    def test_a_new_network_asks_for_its_password(self):
+        self.assertEqual(self.go("up", "Living Room")[0], 10)
+        self.known.write_text("Living Room\n")
+        self.assertEqual(self.go("up", "Living Room")[0], 0)
+        rc, out = self.go("up", "Living Room", VG_UP="Secrets were required, but not provided.")
+        self.assertEqual((rc, out), (10, "Wrong password"))
+
+    def test_joining_never_puts_the_password_on_a_command_line(self):
+        self.assertEqual(self.go("join", "Living Room", password="correct-horse"), (0, ""))
+        self.assertIn("device wifi connect Living Room", self.log.read_text())
+        self.assertNotIn("correct-horse", self.log.read_text())
+        self.assertEqual(self.known.read_text(), "Living Room\n")
+
+    def test_a_refused_password_says_so_at_once_and_leaves_no_profile(self):
+        self.assertEqual(self.go("join", "Living Room", password="wrong-pass"), (1, "Wrong password"))
+        self.assertEqual(self.known.read_text(), "")
+
+    def test_other_failures_are_not_called_a_wrong_password(self):
+        rc, out = self.go("join", "Living Room", password="correct-horse", VG_FAIL="No network with SSID 'Living Room' found.")
+        self.assertEqual((rc, out), (1, "That network is out of range now"))
+
+
 if __name__ == "__main__":
     unittest.main()

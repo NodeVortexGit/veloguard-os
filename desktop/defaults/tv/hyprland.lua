@@ -33,7 +33,8 @@ end)
 local home = hl.dsp.exec_cmd("veloguard-tv-home")
 for _, k in ipairs({ "XF86HomePage", "SUPER + H", "SUPER + Escape" }) do hl.bind(k, home) end
 hl.bind("SUPER + Super_L", home, { release = true })
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
-hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"), { locked = true, repeating = true })
-hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true })
+-- the volume, shown over whatever is playing
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("veloguard-tv-volume up"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("veloguard-tv-volume down"), { locked = true, repeating = true })
+hl.bind("XF86AudioMute", hl.dsp.exec_cmd("veloguard-tv-volume mute"), { locked = true })
 hl.bind("XF86PowerOff", hl.dsp.exec_cmd("qs -c veloguard-tv ipc call tv power"), { locked = true })

@@ -142,7 +142,8 @@ if src "$SRC/desktop/sessions"; then
   install -Dm644 "$SRC/desktop/sessions/veloguard-tv.desktop" "$R/usr/share/wayland-sessions/veloguard-tv.desktop"
   install -Dm644 "$SRC/desktop/sessions/veloguard-return-to-tv.desktop" "$R/usr/share/applications/veloguard-return-to-tv.desktop"
   for b in veloguard-gaming-session steamos-session-select veloguard-session-switch \
-           veloguard-tv-session veloguard-tv-home veloguard-cec-keys veloguard-tv-web veloguard-tv-desktop; do
+           veloguard-tv-session veloguard-tv-home veloguard-cec-keys veloguard-tv-web veloguard-tv-desktop \
+           veloguard-tv-wifi veloguard-tv-volume; do
     install -Dm755 "$SRC/desktop/sessions/$b" "$R/usr/local/bin/$b"
   done
   install -Dm644 "$SRC/desktop/sessions/49-veloguard-session-switch.rules" "$R/etc/polkit-1/rules.d/49-veloguard-session-switch.rules"

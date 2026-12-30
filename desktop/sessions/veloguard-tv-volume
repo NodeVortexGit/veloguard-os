@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#
+# veloguard-tv-volume up|down|mute — the volume keys in the TV session: change
+# it, and show it over whatever is playing (the launcher's volume bar).
+# (c) VeloGuardOS — IVELINYTBG1
+set -u
+S=@DEFAULT_AUDIO_SINK@
+case "${1:-}" in
+  up)   wpctl set-mute "$S" 0; wpctl set-volume -l 1.0 "$S" 5%+ ;;
+  down) wpctl set-volume "$S" 5%- ;;
+  mute) wpctl set-mute "$S" toggle ;;
+  *) echo "usage: veloguard-tv-volume up|down|mute" >&2; exit 2 ;;
+esac
+# "Volume: 0.45" or "Volume: 0.45 [MUTED]"
+read -r _ level muted < <(wpctl get-volume "$S" 2>/dev/null)
+percent="$(awk -v v="${level:-0}" 'BEGIN { printf "%d", v * 100 + 0.5 }')"
+exec qs -c veloguard-tv ipc call tv volume "$percent" "$([ -n "${muted:-}" ] && echo true || echo false)" >/dev/null 2>&1

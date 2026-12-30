@@ -1,12 +1,30 @@
 #!/usr/bin/env bash
-# veloguard-tv-web URL — a web app on the big screen: Chromium in kiosk mode
-# with a TV's user agent (YouTube's /tv is its remote-friendly 10-foot site).
-# Back (Esc) leaves full screen; Home closes it.
+#
+# veloguard-tv-web tv URL | web [URL] — a browser made for a remote, full
+# screen (VeloGuard TV's YouTube and Web cards).
+#
+#   tv   a site's own TV interface (YouTube serves it to TV browsers only, so
+#        this one says it is a TV)
+#   web  the ordinary web: a search page, and the arrows jump from link to
+#        link (Chromium's spatial navigation), OK follows one
+#
+# Its own profile, apart from the desktop's browser. https only.
 # (c) VeloGuardOS — IVELINYTBG1
-url="${1:-https://www.youtube.com/tv}"
-case "$url" in https://*|about:blank) ;; *) echo "veloguard-tv-web: https URLs only" >&2; exit 2 ;; esac
-b="$(command -v chromium || command -v brave || command -v google-chrome-stable)" || { notify-send "VeloGuard TV" "No browser on this machine"; exit 1; }
-exec "$b" --kiosk --ozone-platform-hint=auto --noerrdialogs --disable-session-crashed-bubble \
-  --user-data-dir="${XDG_CONFIG_HOME:-$HOME/.config}/veloguard-tv-web" \
-  --user-agent="Mozilla/5.0 (SMART-TV; Linux; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) 108.0.5359.1/7.0 TV Safari/537.36" \
-  "$url"
+set -u
+mode="${1:-tv}"
+case "$mode" in
+  tv)  url="${2:-https://www.youtube.com/tv}"
+       extra=(--user-agent="Mozilla/5.0 (SMART-TV; Linux; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) 108.0.5359.1/7.0 TV Safari/537.36") ;;
+  web) url="${2:-https://duckduckgo.com/}"
+       extra=(--enable-spatial-navigation --force-device-scale-factor=1.5) ;;
+  *) echo "usage: veloguard-tv-web tv URL | web [URL]" >&2; exit 2 ;;
+esac
+case "$url" in https://*) ;; *) echo "veloguard-tv-web: https URLs only" >&2; exit 2 ;; esac
+b="$(command -v chromium || command -v brave || command -v google-chrome-stable)" \
+  || { notify-send "VeloGuard TV" "No browser on this machine"; exit 1; }
+# A TV logs in by itself, so no keyring was ever unlocked — the browser would
+# open a desktop dialog asking to invent a keyring password, which a remote
+# can't answer: it keeps its own store in its own profile instead.
+exec "$b" --kiosk --ozone-platform-hint=auto --noerrdialogs --disable-session-crashed-bubble --no-first-run \
+  --password-store=basic \
+  --user-data-dir="${XDG_CONFIG_HOME:-$HOME/.config}/veloguard-tv-$mode" "${extra[@]}" "$url"

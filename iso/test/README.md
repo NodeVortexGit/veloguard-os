@@ -59,6 +59,12 @@ loop unit); `veloguard-honeypot` active with `NRestarts=0` and no
 *ACTIVE* with nothing from it in the shell's journal; the card hanging flush
 from the bar (screenshot).
 
+A Wi-Fi router for a VM that has no Wi-Fi card — copy `fake-wifi.sh` into the
+guest and run it there as root: `fake-wifi.sh up "Living Room" some-password`
+gives the guest an ordinary-looking Wi-Fi card and, in a network namespace of
+its own, an access point with DHCP to connect it to (`fake-wifi.sh down` takes
+both away).
+
 Other helpers: `click.py X Y [left|right|middle]` / `click.py move X Y`
 (screen pixels), `key.py ret` / `key.py meta_l-ret` (HMP `sendkey` names).
 Find QEMU with `pgrep qemu-system` — `pgrep -x qemu-system-x86_64` never
