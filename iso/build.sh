@@ -19,7 +19,7 @@ set -eu
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 FLAVOUR="${1:-${FLAVOUR:-regular}}"
 if [ "$FLAVOUR" = all ]; then
-  for f in regular vm gaming; do FLAVOUR="$f" WORK="${WORK:-$REPO/work}/$f" bash "$0" "$f"; done
+  for f in regular vm gaming theater; do FLAVOUR="$f" WORK="${WORK:-$REPO/work}/$f" bash "$0" "$f"; done
   exit 0
 fi
 [[ "$FLAVOUR" =~ ^[a-z0-9][a-z0-9-]*$ ]] && [ -f "$REPO/iso/flavours/$FLAVOUR/flavour.conf" ] \

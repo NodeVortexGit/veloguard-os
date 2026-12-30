@@ -10,12 +10,13 @@ permissions:
 
 jobs:
   iso:
-    # two discs: the regular one (VeloGuard Hyprland, real hardware) and the
-    # one for virtual machines (GNOME, guest tools) — iso/flavours/
+    # four discs (iso/flavours/): regular (VeloGuard Hyprland, real hardware),
+    # vm (GNOME, guest tools), gaming (Steam's gamepad UI first) and theater
+    # (VeloGuard TV, for a remote)
     strategy:
       fail-fast: false
       matrix:
-        flavour: [regular, vm, gaming]
+        flavour: [regular, vm, gaming, theater]
     runs-on: ubuntu-latest
     container:
       image: archlinux:latest
