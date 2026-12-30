@@ -11,10 +11,14 @@
 #   rust/build-static.sh --check    build both and compare: is what's committed
 #                                   exactly what this source builds? (CI)
 #
-# Reproducible: a pinned toolchain, locked dependencies, no paths of the
-# machine in the programs, no times in the archive. The archive also holds
+# Reproducible: a pinned toolchain, locked dependencies,
+# built at one fixed path (/tmp/veloguard-static) on any machine, no times in
+# the archive. The archive also holds
 # SOURCE, a hash of the Rust source it was built from: a stale archive fails
 # the tests (veloguard/tests/test_prebuilt.py) without building anything.
+#
+# Not here: the approval dialog and the installer's window (GTK: they link the
+# system's libraries, so the disc's build makes them).
 #
 # Needs rustup; downloads the pinned toolchain and the two targets if missing.
 # (c) VeloGuardOS — IVELINYTBG1
@@ -25,32 +29,37 @@ CHECK=no; [ "${1:-}" = --check ] && { CHECK=yes; shift; }
 ARCHES=("$@"); [ ${#ARCHES[@]} -gt 0 ] || ARCHES=(x86_64 aarch64)
 # built → its name in /opt/veloguard/bin
 PROGRAMS=(veloguard-tools:veloguard-tools veloguard-check:veloguard-check veloguard-integrity:veloguard-integrity
-          veloguard-mcp:veloguard-mcp-rs veloguard-ask:veloguard-ask veloguard-hwplan:veloguard-hwplan
+          veloguard-mcp:veloguard-mcp-rs veloguard-hwplan:veloguard-hwplan
           veloguard-fleet:veloguard-fleet)
-PACKAGES=(-p veloguard -p veloguard-ask -p veloguard-hw -p veloguard-fleet -p veloguard-tools)
+PACKAGES=(-p veloguard -p veloguard-hw -p veloguard-fleet -p veloguard-tools)
 
-# every file the programs are built from (not the installers': they stay on the disc)
+# every file these programs are built from
 source_hash() {
-  git ls-files -z -- Cargo.toml Cargo.lock build-static.sh src ask hw fleet tools | sort -z \
+  find Cargo.toml Cargo.lock build-static.sh src hw fleet tools -type f -print0 | LC_ALL=C sort -z \
     | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
 }
 if [ "${1:-}" = --source-hash ]; then source_hash; exit 0; fi
 
 rustup toolchain install "$TOOLCHAIN" --profile minimal --no-self-update >/dev/null 2>&1 || true
-HOST_CARGO="${CARGO_HOME:-$HOME/.cargo}"
-OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
+W=/tmp/veloguard-static          # the same path everywhere: it goes into the programs' hashes
+mkdir -p -m 700 "$W"
+[ -O "$W" ] && [ ! -L "$W" ] || { echo "$W belongs to someone else" >&2; exit 1; }
+rm -rf "$W/rust" "$W/out"; mkdir -p "$W/rust" "$W/out"
+tar -cf - --exclude=./target --exclude=./prebuilt . | tar -xf - -C "$W/rust"
+HERE="$PWD"; OUT="$W/out"
+export CARGO_HOME="$W/cargo"
 rc=0
 for arch in "${ARCHES[@]}"; do
   target="$arch-unknown-linux-musl"
   rustup target add --toolchain "$TOOLCHAIN" "$target" >/dev/null 2>&1
-  RUSTFLAGS="-C linker=rust-lld -C link-self-contained=yes -C target-feature=+crt-static -C strip=symbols \
-    --remap-path-prefix=$HOST_CARGO/registry/src=/cargo --remap-path-prefix=$PWD=/veloguard/rust" \
-    cargo "+$TOOLCHAIN" build --release --locked --target "$target" --target-dir target/static "${PACKAGES[@]}"
+  (cd "$W/rust" && RUSTFLAGS="-C linker=rust-lld -C link-self-contained=yes -C target-feature=+crt-static -C strip=symbols \
+      --remap-path-prefix=$W/cargo/registry/src=/cargo --remap-path-prefix=$W/rust=/veloguard/rust" \
+    cargo "+$TOOLCHAIN" build --release --locked --target "$target" --target-dir "$W/target" "${PACKAGES[@]}")
   d="$OUT/$arch"; mkdir -p "$d"
-  for p in "${PROGRAMS[@]}"; do install -m755 "target/static/$target/release/${p%%:*}" "$d/${p##*:}"; done
+  for p in "${PROGRAMS[@]}"; do install -m755 "$W/target/$target/release/${p%%:*}" "$d/${p##*:}"; done
   source_hash > "$d/SOURCE"
   if [ "$CHECK" = yes ]; then
-    mkdir -p "$OUT/have-$arch"; tar --zstd -xf "prebuilt/$arch.tar.zst" -C "$OUT/have-$arch"
+    mkdir -p "$OUT/have-$arch"; tar --zstd -xf "$HERE/prebuilt/$arch.tar.zst" -C "$OUT/have-$arch"
     if diff <(cd "$d" && sha256sum *) <(cd "$OUT/have-$arch" && sha256sum *); then
       echo "$arch: the committed programs are exactly this source's"
     else

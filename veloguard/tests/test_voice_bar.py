@@ -8,9 +8,6 @@ unittest, no root, no display needed.
 
 from __future__ import annotations
 
-import importlib.machinery
-import importlib.util
-import io
 import json
 import os
 import re
@@ -18,9 +15,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout
 from pathlib import Path
-from unittest import mock
+
+from tests.programs import program
 
 REPO = Path(__file__).resolve().parents[2]
 DESKTOP = REPO / "desktop"
@@ -28,15 +25,12 @@ QML = REPO / "iso/airootfs/etc/xdg/quickshell/veloguard/VoicePopup.qml"
 GNOME = DESKTOP / "defaults/gnome/veloguard@veloguardos/extension.js"
 
 
-def load_bar():
-    loader = importlib.machinery.SourceFileLoader("veloguard_bar", str(DESKTOP / "bin/veloguard-bar"))
-    spec = importlib.util.spec_from_loader("veloguard_bar", loader)
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
-    return mod
+def jsonc(text: str):
+    """Waybar's config: JSON with // and /* */ comments (and trailing commas)."""
+    text = re.sub(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or "", text, flags=re.S)
+    return json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
 
 
-bar = load_bar()
 SKEL = DESKTOP / "skel/.config/waybar/config.jsonc"
 WAYBARS = {"hyprland": SKEL, "niri": DESKTOP / "defaults/waybar/niri.jsonc",
            "cosmic": DESKTOP / "defaults/waybar/cosmic.jsonc"}
@@ -45,34 +39,20 @@ WAYBARS = {"hyprland": SKEL, "niri": DESKTOP / "defaults/waybar/niri.jsonc",
 class TheButtonIsOnEveryBar(unittest.TestCase):
     def test_waybar_right_after_the_shield(self):
         for desktop, path in WAYBARS.items():
-            left = bar.jsonc(path.read_text())["modules-left"]
+            left = jsonc(path.read_text())["modules-left"]
             self.assertEqual(left[:2], ["custom/veloguard", "custom/voice"], desktop)
 
     def test_waybar_module_toggles_and_sets_up(self):
-        mod = bar.jsonc(SKEL.read_text())["custom/voice"]
+        mod = jsonc(SKEL.read_text())["custom/voice"]
         self.assertEqual((mod["on-click"], mod["on-click-right"]), ("veloguard-voice toggle", "veloguard-voice setup"))
         # niri and COSMIC fill it in from modules.jsonc for a config.jsonc made
         # before it existed — the same definition
-        shared = bar.jsonc((DESKTOP / "defaults/waybar/modules.jsonc").read_text())["custom/voice"]
+        shared = jsonc((DESKTOP / "defaults/waybar/modules.jsonc").read_text())["custom/voice"]
         self.assertEqual(shared, mod)
         for desktop in ("niri", "cosmic"):
-            inc = bar.jsonc(WAYBARS[desktop].read_text())["include"]
+            inc = jsonc(WAYBARS[desktop].read_text())["include"]
             self.assertEqual(inc, ["~/.config/waybar/config.jsonc",
                                    "/usr/share/veloguard/desktop/waybar/modules.jsonc"], desktop)
-
-    def test_the_users_own_definition_wins(self):
-        with tempfile.TemporaryDirectory() as d:
-            share = Path(d) / "share"
-            share.mkdir()
-            shutil.copy(DESKTOP / "defaults/waybar/modules.jsonc", share / "modules.jsonc")
-            mine = Path(d) / "config.jsonc"
-            mine.write_text('{"position": "bottom", "custom/voice": {"format": "X"}}')
-            top = Path(d) / "niri.jsonc"
-            top.write_text(json.dumps({"include": [str(mine), str(share / "modules.jsonc")],
-                                       "modules-left": ["custom/veloguard", "custom/voice"]}))
-            got = bar.waybar_settings(str(top))
-            self.assertEqual(got["position"], "bottom")
-            self.assertEqual(got["custom/voice"], {"format": "X"})      # (Waybar merges deeper; the key is ours)
 
     def test_polybar(self):
         ini = (DESKTOP / "defaults/polybar/config.ini").read_text()
@@ -93,7 +73,7 @@ class TheButtonIsOnEveryBar(unittest.TestCase):
                       '      <property name="command" type="string" value="veloguard-bar veloguard --genmon"/>', xml)
 
     def test_genmon_button_clicks_through(self):
-        r = subprocess.run([str(DESKTOP / "bin/veloguard-bar"), "voice", "--genmon"],
+        r = subprocess.run([program("veloguard-bar"), "voice", "--genmon"],
                            capture_output=True, text=True, check=False, env={**os.environ, "HOME": "/nonexistent"})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("<txtclick>veloguard-voice toggle</txtclick>", r.stdout)
@@ -103,10 +83,10 @@ class TheButtonIsOnEveryBar(unittest.TestCase):
         # is still on the button after the click) would sit on its seam and
         # its ✕. Waybar's and genmon's tooltips both stack above it.
         for path in (SKEL, DESKTOP / "defaults/waybar/modules.jsonc"):
-            mod = bar.jsonc(path.read_text())["custom/voice"]
+            mod = jsonc(path.read_text())["custom/voice"]
             self.assertIs(mod.get("tooltip"), False, path)
             self.assertNotIn("tooltip-format", mod, path)
-        r = subprocess.run([str(DESKTOP / "bin/veloguard-bar"), "voice", "--genmon"],
+        r = subprocess.run([program("veloguard-bar"), "voice", "--genmon"],
                            capture_output=True, text=True, check=False, env={**os.environ, "HOME": "/nonexistent"})
         self.assertNotIn("<tool>", r.stdout)
 
@@ -238,75 +218,43 @@ class TheCardHangsFromTheBar(unittest.TestCase):
 
 
 class Anchor(unittest.TestCase):
-    def test_margins(self):
-        self.assertEqual(bar.margins({"margin": "6 8 0 8"}), {"top": 6, "right": 8, "bottom": 0, "left": 8})
-        self.assertEqual(bar.margins({"margin": "4"}), dict.fromkeys(("top", "right", "bottom", "left"), 4))
-        self.assertEqual(bar.margins({"margin": "2 10"}), {"top": 2, "right": 10, "bottom": 2, "left": 10})
-        self.assertEqual(bar.margins({"margin": "1 2 3"}), {"top": 1, "right": 2, "bottom": 3, "left": 2})
-        self.assertEqual(bar.margins({"margin": "5px", "margin-left": 0}), {"top": 5, "right": 5, "bottom": 5, "left": 0})
-        self.assertEqual(bar.margins({}), dict.fromkeys(("top", "right", "bottom", "left"), 0))
+    """Where the bar is (margins and docks are unit-tested in rust/tools)."""
 
-    def anchor_for(self, conf: str):
+    def anchor(self, conf: str | None = None, stubs: dict | None = None, **env):
         with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "config.jsonc"
-            p.write_text(conf)
-            orig = bar.waybar_config
-            bar.waybar_config = lambda: str(p)
-            try:
-                return bar.anchor_waybar()
-            finally:
-                bar.waybar_config = orig
+            if conf is not None:
+                p = Path(d) / ".config/waybar/config.jsonc"
+                p.parent.mkdir(parents=True)
+                p.write_text(conf)
+            for name, body in (stubs or {}).items():
+                (Path(d) / name).write_text(f"#!/bin/sh\n{body}\n")
+                (Path(d) / name).chmod(0o755)
+            r = subprocess.run([program("veloguard-bar"), "anchor"], capture_output=True, text=True, check=False,
+                               timeout=20, env={"PATH": f"{d}:/usr/bin:/bin", "HOME": d, **env})
+            a = json.loads(r.stdout)
+            self.assertEqual((r.returncode, set(a)), (0, {"edge", "offset", "start"}))
+            return a["edge"], a["offset"], a["start"]
 
     def test_waybar(self):
-        self.assertEqual(self.anchor_for(SKEL.read_text()), ("top", 0, 0))               # the shipped bar
-        self.assertEqual(self.anchor_for('{"position": "bottom", // a comment\n "margin": "0 8 6 8",}'),
-                         ("bottom", 0, 8))
-        self.assertEqual(self.anchor_for('{"margin": "6 8 4 8"}'), ("top", -4, 8))     # floating: up to the bar
-        self.assertEqual(self.anchor_for('{"exclusive": false, "height": 28, "margin-top": 4}'), ("top", 32, 0))
-        self.assertEqual(self.anchor_for('[{"position": "left", "margin": "10 0 0 0"}, {"position": "top"}]'),
-                         ("left", 0, 10))
-        self.assertEqual(self.anchor_for("not json"), ("top", 0, 0))
-
-    def test_docked_bars(self):
-        screen = {"x": 1280, "y": 0, "width": 1920, "height": 1080}
-        self.assertEqual(bar.inset(screen, {"x": 1280, "y": 36, "width": 1920, "height": 1044}), ("top", 36, 0))
-        self.assertEqual(bar.inset(screen, {"x": 1280, "y": 0, "width": 1920, "height": 1050}), ("bottom", 30, 0))
-        self.assertEqual(bar.inset(screen, {"x": 1328, "y": 0, "width": 1872, "height": 1080}), ("left", 48, 0))
-        self.assertIsNone(bar.inset(screen, dict(screen)))
+        at = lambda conf: self.anchor(conf, WAYLAND_DISPLAY="wayland-1")
+        self.assertEqual(at(SKEL.read_text()), ("top", 0, 0))               # the shipped bar
+        self.assertEqual(at('{"position": "bottom", // a comment\n "margin": "0 8 6 8",}'), ("bottom", 0, 8))
+        self.assertEqual(at('{"margin": "6 8 4 8"}'), ("top", -4, 8))     # floating: up to the bar
+        self.assertEqual(at('{"exclusive": false, "height": 28, "margin-top": 4}'), ("top", 32, 0))
+        self.assertEqual(at('[{"position": "left", "margin": "10 0 0 0"}, {"position": "top"}]'), ("left", 0, 10))
+        self.assertEqual(at("not json"), ("top", 0, 0))
 
     def test_no_desktop_is_the_top_left_corner(self):
-        env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "I3SOCK", "DISPLAY")}
-        r = subprocess.run([str(DESKTOP / "bin/veloguard-bar"), "anchor"], capture_output=True, text=True,
-                           check=False, env=env)
-        self.assertEqual((r.returncode, json.loads(r.stdout)), (0, {"edge": "top", "offset": 0, "start": 0}))
+        self.assertEqual(self.anchor(), ("top", 0, 0))
 
     def test_i3(self):
         wss = [{"focused": False, "output": "A", "rect": {}},
                {"focused": True, "output": "B", "rect": {"x": 1280, "y": 35, "width": 1920, "height": 1045}}]
         outs = [{"name": "A", "rect": {"x": 0, "y": 0, "width": 1280, "height": 800}},
                 {"name": "B", "rect": {"x": 1280, "y": 0, "width": 1920, "height": 1080}}]
-        orig = bar.run
-        bar.run = lambda *cmd, **_: json.dumps(wss if cmd[-1] == "get_workspaces" else outs)
-        try:
-            self.assertEqual(bar.anchor_i3(), ("top", 35, 0))
-        finally:
-            bar.run = orig
-        bar.run = lambda *cmd, **_: ""
-        try:
-            self.assertIsNone(bar.anchor_i3())                  # no i3 to ask
-        finally:
-            bar.run = orig
-
-    def test_prints_json(self):
-        orig = bar.anchor_waybar
-        bar.anchor_waybar = lambda: ("bottom", -2, 6)
-        out = io.StringIO()
-        try:
-            with mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-1"}), redirect_stdout(out):
-                bar.anchor()
-        finally:
-            bar.anchor_waybar = orig
-        self.assertEqual(json.loads(out.getvalue()), {"edge": "bottom", "offset": -2, "start": 6})
+        i3 = f"case \"$*\" in *get_workspaces) echo '{json.dumps(wss)}';; *) echo '{json.dumps(outs)}';; esac"
+        self.assertEqual(self.anchor(stubs={"i3-msg": i3}, I3SOCK="x"), ("top", 35, 0))
+        self.assertEqual(self.anchor(stubs={"i3-msg": "exit 1"}, I3SOCK="x"), ("top", 0, 0))      # no i3 to ask
 
 
 @unittest.skipIf(shutil.which("python3") is None, "needs python3")

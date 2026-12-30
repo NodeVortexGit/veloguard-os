@@ -22,6 +22,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests.programs import program
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
@@ -1363,8 +1365,6 @@ class Handoff(unittest.TestCase):
 class WiredZeroTrust(unittest.TestCase):
     """An unknown cable gets the VPN, like an unknown Wi-Fi."""
 
-    NETID = HERE.parent / "bin" / "veloguard-netid"
-
     def netid(self, route, neigh, wifi=""):
         d = Path(tempfile.mkdtemp(prefix="vg-netid-"))
         (d / "ip").write_text("#!/bin/bash\ncase \"$*\" in\n"
@@ -1378,7 +1378,7 @@ class WiredZeroTrust(unittest.TestCase):
         (d / "ping").write_text("#!/bin/bash\nexit 0\n")
         for f in d.iterdir():
             f.chmod(0o755)
-        r = subprocess.run([sys.executable, str(self.NETID)], capture_output=True, text=True,
+        r = subprocess.run([program("veloguard-netid")], capture_output=True, text=True,
                            timeout=20, env={"PATH": f"{d}:/usr/bin:/bin"})
         return r.stdout.rstrip("\n").split("\t")
 

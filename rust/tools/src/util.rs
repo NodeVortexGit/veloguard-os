@@ -189,7 +189,7 @@ pub fn now() -> f64 {
 fn local(ts: f64) -> libc::tm {
     // SAFETY: localtime_r fills the struct we own; zeroed is a valid tm
     unsafe {
-        let t = ts.floor() as libc::time_t;
+        let t = ts.floor() as _;
         let mut tm: libc::tm = std::mem::zeroed();
         libc::localtime_r(&t, &mut tm);
         tm
@@ -307,7 +307,7 @@ pub fn parse_iso(s: &str) -> Option<f64> {
 /// "2026-12-30T14:05:06.123456+00:00", now, in UTC.
 pub fn iso_now() -> String {
     let t = now();
-    let secs = t.floor() as libc::time_t;
+    let secs = t.floor() as _;
     // SAFETY: gmtime_r fills the struct we own
     let tm = unsafe {
         let mut tm: libc::tm = std::mem::zeroed();

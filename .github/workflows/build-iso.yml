@@ -15,7 +15,16 @@ permissions:
   contents: write          # attach the ISO to a Release
 
 jobs:
+  programs:
+    # the compiled programs a release carries (rust/prebuilt) are exactly what
+    # its source builds: built again here, compared byte for byte
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rust/build-static.sh --check
+
   iso:
+    needs: programs
     if: inputs.arch != 'aarch64'       # a tag has no inputs: everything
     # four discs (iso/flavours/): regular (VeloGuard Hyprland, real hardware),
     # vm (GNOME, guest tools), gaming (Steam's gamepad UI first) and theater
@@ -74,6 +83,7 @@ jobs:
     # inside Arch Linux ARM — its official root tarball, signature checked
     # against its build key. Gaming is x86_64 only (Steam is).
     name: iso-arm (${{ matrix.flavour }}, aarch64)
+    needs: programs
     if: inputs.arch != 'x86_64'
     strategy:
       fail-fast: false

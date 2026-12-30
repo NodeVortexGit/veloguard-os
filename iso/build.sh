@@ -174,24 +174,21 @@ fi
 #      ISO's own business: which services are on, the live user, the art.
 bash "$REPO/iso/install-tree.sh" --src "$REPO" --root "$PROFILE/airootfs" --mode live --flavour "$FLAVOUR"
 
-# 4a. the Rust helpers (rust/PORTING.md): the agent command guard, the
-#     integrity checker, the MCP server, the approval dialog, the hardware
-#     plan. Built here so every disc carries them; the Python versions stay
-#     only as fallbacks for what isn't ported yet.
-command -v cargo >/dev/null || { echo "ERROR: cargo is missing (pacman -S rust) — the disc needs the Rust helpers" >&2; exit 1; }
-cargo build --release --locked --manifest-path "$REPO/rust/Cargo.toml" --workspace
+# 4a. VeloGuard's programs. install-tree.sh laid out the release's own static
+#     ones (rust/prebuilt); refuse to put stale ones on a disc. What's built
+#     here is only what can't be static or stays on the disc: the approval
+#     dialog and the installer's window (GTK), and the installer.
+want="$(bash "$REPO/rust/build-static.sh" --source-hash)"
+have="$(tar --zstd -xOf "$REPO/rust/prebuilt/$ARCH.tar.zst" ./SOURCE)"
+[ -n "$want" ] && [ "$want" = "$have" ] \
+  || { echo "ERROR: rust/prebuilt/$ARCH.tar.zst isn't built from this source — run rust/build-static.sh and commit" >&2; exit 1; }
+command -v cargo >/dev/null || { echo "ERROR: cargo is missing (pacman -S rust)" >&2; exit 1; }
+cargo build --release --locked --manifest-path "$REPO/rust/Cargo.toml" -p veloguard-ask -p veloguard-installer -p veloguard-installer-gui
 RB="$REPO/rust/target/release"
-install -Dm755 "$RB/veloguard-check"     "$PROFILE/airootfs/opt/veloguard/bin/veloguard-check"
-install -Dm755 "$RB/veloguard-integrity" "$PROFILE/airootfs/opt/veloguard/bin/veloguard-integrity"
-install -Dm755 "$RB/veloguard-mcp"       "$PROFILE/airootfs/opt/veloguard/bin/veloguard-mcp-rs"
-install -Dm755 "$RB/veloguard-ask"       "$PROFILE/airootfs/opt/veloguard/bin/veloguard-ask"
-install -Dm755 "$RB/veloguard-hwplan"    "$PROFILE/airootfs/opt/veloguard/bin/veloguard-hwplan"
-ln -sf /opt/veloguard/bin/veloguard-hwplan "$PROFILE/airootfs/usr/local/bin/veloguard-hwplan"
+install -Dm755 "$RB/veloguard-ask" "$PROFILE/airootfs/opt/veloguard/bin/veloguard-ask"
 install -Dm755 "$RB/veloguard-installer" "$PROFILE/airootfs/opt/veloguard/bin/veloguard-installer"
 install -Dm755 "$RB/veloguard-installer-gui" "$PROFILE/airootfs/opt/veloguard/bin/veloguard-installer-gui"
 ln -sf /opt/veloguard/bin/veloguard-installer "$PROFILE/airootfs/usr/local/bin/veloguard-installer"
-install -Dm755 "$RB/veloguard-fleet" "$PROFILE/airootfs/opt/veloguard/bin/veloguard-fleet"
-ln -sf /opt/veloguard/bin/veloguard-fleet "$PROFILE/airootfs/usr/local/bin/veloguard-fleet"
 
 # 4a'. the firmware index: which package holds each firmware file, for every
 #      firmware family in Arch's repos — so an installed system that dropped

@@ -172,11 +172,27 @@ ln -sfn /usr/share/veloguard/themes/aurora "$R/etc/skel/.config/veloguard/curren
 # 6. the guard's tools on PATH (the launcher cd's into /opt/veloguard)
 for b in veloguard veloguard-install veloguard-install-gui veloguard-vpn veloguard-vpn-ui \
          veloguard-wifi-doctor veloguard-wifi-autodetect veloguard-wifi-trust \
-         veloguard-update veloguard-netwatch veloguard-netid \
+         veloguard-update veloguard-netwatch \
          veloguard-bulgarian-mode veloguard-mcp; do
   [ -e "$SRC/veloguard/bin/$b" ] || continue
   ln -sf "/opt/veloguard/bin/$b" "$R/usr/local/bin/$b"
 done
+# 6a. VeloGuard's compiled programs (rust/): the release's own static builds
+#     for this machine, so an update brings them with everything else
+#     (rust/build-static.sh). The small tools are one program under many
+#     names. (The approval dialog and the installer's window link GTK: the
+#     disc's build makes those, iso/build.sh.)
+PROGRAMS="$SRC/rust/prebuilt/$(uname -m).tar.zst"
+if [ -f "$PROGRAMS" ]; then
+  tar --zstd --no-same-owner --exclude=SOURCE -xf "$PROGRAMS" -C "$R/opt/veloguard/bin"
+  for t in ai-usage bar kimi-usage netid; do
+    ln -sf veloguard-tools "$R/opt/veloguard/bin/veloguard-$t"
+    ln -sf "/opt/veloguard/bin/veloguard-$t" "$R/usr/local/bin/veloguard-$t"
+  done
+  for b in hwplan fleet; do ln -sf "/opt/veloguard/bin/veloguard-$b" "$R/usr/local/bin/veloguard-$b"; done
+elif [ "$LENIENT" -eq 0 ]; then
+  echo "install-tree.sh: no $PROGRAMS — rust/build-static.sh makes it" >&2; exit 1
+fi
 # Ookla's Speedtest CLI as `speedtest`: the launcher fetches Ookla's own build
 # (pinned) on the first online boot or the first run — never on the disc
 ln -sf /opt/veloguard/bin/veloguard-speedtest "$R/usr/local/bin/speedtest"

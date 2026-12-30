@@ -578,6 +578,21 @@ mod tests {
     }
 
     #[test]
+    fn the_persons_own_definition_wins_over_the_shared_one() {
+        let d = std::env::temp_dir().join(format!("vg-bar-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("share")).unwrap();
+        let put = |n: &str, t: &str| std::fs::write(d.join(n), t).unwrap();
+        put("share/modules.jsonc", r#"{ "custom/voice": { "format": "shared" }, "clock": { "a": 1 } }"#);
+        put("config.jsonc", r#"{ "position": "bottom", "custom/voice": { "format": "X" }, /* mine */ }"#);
+        put("niri.jsonc", r#"{ "include": ["config.jsonc", "share/modules.jsonc", "missing.jsonc"], "modules-left": ["custom/voice"] }"#);
+        let got = waybar_settings(&d.join("niri.jsonc"), 0);
+        std::fs::remove_dir_all(&d).unwrap();
+        assert_eq!(got["position"], json!("bottom"));
+        assert_eq!(got["custom/voice"], json!({ "format": "X" })); // (Waybar merges deeper; the key is ours)
+        assert_eq!(got["clock"], json!({ "a": 1 }));
+    }
+
+    #[test]
     fn margins_the_css_way() {
         let m = |v: Value| { let c = v.as_object().unwrap().clone(); let m = margins(&c); [m["top"], m["right"], m["bottom"], m["left"]] };
         assert_eq!(m(json!({ "margin": 5 })), [5, 5, 5, 5]);

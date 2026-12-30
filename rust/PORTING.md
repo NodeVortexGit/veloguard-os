@@ -11,15 +11,28 @@ Build and test:
     cd rust && cargo build --release && cargo test --release
     cd ../veloguard && python3 -m unittest discover -s tests   # includes RustMCPServer
 
-Deploy (the ISO build does this; by hand on a running system): `target/release/veloguard-integrity` → `/opt/veloguard/bin/veloguard-integrity`
-(`veloguard integrity …` hands off to it when root-owned),
-`target/release/veloguard-mcp` → `/opt/veloguard/bin/veloguard-mcp-rs`
-(the `veloguard-mcp` launcher prefers it; `VELOGUARD_MCP_PYTHON=1` falls back),
-`target/release/veloguard-ask` → `/opt/veloguard/bin/veloguard-ask` (the root
-helper only uses it root-owned, not group/world-writable),
-`target/release/veloguard-check` → `/opt/veloguard/bin/veloguard-check` (the
-`veloguard` launcher hands `check-command` to it when root-owned, not
-group/world-writable; `VELOGUARD_PYTHON_CMDGUARD=1` falls back).
+How they reach a machine: `rust/build-static.sh` builds the programs static
+(musl), for x86_64 and aarch64, into `rust/prebuilt/ARCH.tar.zst` — committed
+with the source they come from. `iso/install-tree.sh` lays them out in
+`/opt/veloguard/bin`, so a disc and every `veloguard-update` bring them with
+everything else, whatever library versions the machine has. After changing Rust:
+
+    rust/build-static.sh && git add rust/prebuilt     # ~30-70 s
+
+A stale archive fails the tests (`test_prebuilt.py`) and the disc build; CI
+builds them again and compares byte for byte (`build-static.sh --check`).
+Not in there: the approval dialog (`veloguard-ask`) and the installer's window
+link GTK, so the disc's own build makes those.
+
+The small tools are one program under many names (`rust/tools`,
+`veloguard-tools`): to port one, add its file and its line in `main.rs`, its
+name in `install-tree.sh` (section 6a), and delete the Python.
+
+The launchers still prefer the Rust ones over their Python fallbacks where
+both exist: `veloguard-mcp` → `veloguard-mcp-rs` (`VELOGUARD_MCP_PYTHON=1`
+falls back), `veloguard integrity` → `veloguard-integrity`, `check-command` →
+`veloguard-check` (`VELOGUARD_PYTHON_CMDGUARD=1`), each only when root-owned
+and not group/world-writable.
 
 ## Status
 
@@ -34,7 +47,9 @@ group/world-writable; `VELOGUARD_PYTHON_CMDGUARD=1` falls back).
 | zenity (dialogs)                        | ask/ (veloguard-ask)     | **new** — Esc = Deny, Ctrl+Enter = Approve |
 | (new) the hardware plan                 | hw/ (veloguard-hwplan)   | **new** — which driver/firmware packages this machine needs, offline (devices → modules.alias → modinfo firmware → pacman's file lists; plan.toml rules); the installer drops the rest |
 | guardd/cmdguard.py                      | src/cmdguard.rs (bin veloguard-check) | **ported** — `check-command` (every agent hook) and MCP service_control; RustCmdGuard compares stdout + exit code with Python over ~2,000 commands/paths; ~3 ms vs ~63 ms a call. Python kept: the root helper and guard_hook.py import it in-process |
-| bin/veloguard-elevate-root              | —                        | **next** (cmdguard is in Rust now) |
+| bin/veloguard-netid, desktop/bin/veloguard-bar, -ai-usage, -kimi-usage | tools/ (veloguard-tools) | **ported, Python deleted** — 132 runs compared with the Python on a made-up machine before it went |
+| desktop/bin/veloguard-voice, -hypr-migrate, provision/veloguard-clean-config-buttons, sysdeploy.py | — | **next** (tools/) |
+| bin/veloguard-elevate-root              | —                        | then (cmdguard is in Rust now) |
 | agent hooks (guard_hook.py, register.ts)| —                        | then: one `veloguard-hook` binary; deletes cmdguard.py with the root helper |
 | dispatch, actions, policy, authchan, executor | —                  | then: the guard actions (off the bridge) |
 | guardd/integrity.py                     | src/integrity.rs (bin veloguard-integrity) | **ported** — also covers hidden plugin files (.mcp.json); a finding is audited first, never lost; Python kept as fallback until the ISO builds Rust |
@@ -43,10 +58,3 @@ group/world-writable; `VELOGUARD_PYTHON_CMDGUARD=1` falls back).
 | watch, honeypot, microvm, vlayer        | —                        | then |
 | ai_adapter, analyst, agent, snn, voice, agent_plugins | —          | last (the AI plane) |
 | __main__.py (the `veloguard` CLI)       | —                        | last, as subcommands of one binary |
-
-The ISO build compiles the workspace (`iso/build.sh` step 4a, `cargo build
---release --locked`) and installs the binaries above into the image, so a new
-installation has them from the start. Open item: `veloguard-update` doesn't
-rebuild them yet — an installed system keeps the binaries its disc (or a
-manual rebuild) gave it until the updater learns to (build from the release
-when cargo is there, or take CI-built binaries named in the signed manifest).
