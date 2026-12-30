@@ -5,53 +5,29 @@
 //! Static (musl): it runs whatever library versions the machine has, on x86_64
 //! and aarch64 alike. What each tool does is at the top of its own file.
 //! (c) VeloGuardOS — IVELINYTBG1
-mod bar;
-mod clean_config;
-mod glob;
-mod hypr_migrate;
-mod kimi;
-mod netid;
-mod theme_colors;
-mod usage;
-mod util;
-mod voice;
-mod x11;
+use std::process::ExitCode;
 
-type Tool = fn(&[String]) -> i32;
-
-const TOOLS: &[(&str, &str, Tool)] = &[
-    ("veloguard-ai-usage", "how much every AI agent used today, and each plan's limits", usage::main),
-    ("veloguard-bar", "the bar's buttons for polybar and the Xfce panel", bar::main),
-    ("veloguard-clean-config-buttons", "VeloGuard's buttons in Clean Config's quick panel", clean_config::main),
-    ("veloguard-hypr-migrate", "Hyprland accounts from hyprland.conf to Lua", hypr_migrate::main),
-    ("veloguard-kimi-usage", "Kimi Code's plan usage, from its own local server", kimi::main),
-    ("veloguard-netid", "which network this machine is on, as the guard sees it", netid::main),
-    ("veloguard-theme-colors", "a theme's palette for rofi, polybar, dunst, i3 and niri", theme_colors::main),
-    ("veloguard-voice", "Hey Guard: its pop-up, Voice ID, on and off", voice::main),
-];
-
-fn main() -> std::process::ExitCode {
-    // a reader that goes away (`… | head -1`) ends us quietly, as for any tool
-    // SAFETY: restoring a default disposition before any thread exists
-    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
-    let mut args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
-    let base = |s: &str| s.rsplit('/').next().unwrap_or("").to_string();
-    let mut name = args.first().map(|a| base(a)).unwrap_or_default();
-    let find = |n: &str| TOOLS.iter().find(|t| t.0 == n || t.0.strip_prefix("veloguard-") == Some(n));
+fn main() -> ExitCode {
+    let mut args = veloguard_tools::arguments();
+    let mut name = args.first().map(|a| veloguard_tools::base(a).to_string()).unwrap_or_default();
     if !args.is_empty() {
         args.remove(0);
     }
-    if find(&name).is_none() && !args.is_empty() {
+    if veloguard_tools::find(&name).is_none() && !args.is_empty() {
         name = args.remove(0);
     }
-    match find(&name) {
-        Some((_, _, tool)) => std::process::ExitCode::from(tool(&args) as u8),
+    if name == "--links" {
+        print!("{}", veloguard_tools::links());
+        return ExitCode::SUCCESS;
+    }
+    match veloguard_tools::find(&name) {
+        Some(t) => ExitCode::from((t.run)(&args) as u8),
         None => {
             eprintln!("veloguard-tools NAME [ARGS…]");
-            for (n, what, _) in TOOLS {
-                eprintln!("  {n:<31} {what}");
+            for t in veloguard_tools::tools() {
+                eprintln!("  {:<31} {}", t.name, t.what);
             }
-            std::process::ExitCode::from(2)
+            ExitCode::from(2)
         }
     }
 }

@@ -1,8 +1,10 @@
 """VeloGuard's compiled programs for the tests: exactly what a release ships
-(rust/prebuilt), unpacked once, under the names an installed system has."""
+(rust/prebuilt), unpacked once, under the names an installed system has.
+VELOGUARD_PROGRAMS=DIR tries a build that isn't packed yet (cargo's target/debug)."""
 from __future__ import annotations
 
 import atexit
+import os
 import platform
 import shutil
 import subprocess
@@ -19,7 +21,12 @@ def program(name: str) -> str:
     if _dir is None:
         _dir = Path(tempfile.mkdtemp(prefix="vg-programs-"))
         atexit.register(shutil.rmtree, _dir, True)
-        subprocess.run(["tar", "--zstd", "-xf", str(ARCHIVE), "-C", str(_dir)], check=True)
+        if built := os.environ.get("VELOGUARD_PROGRAMS"):
+            for f in Path(built).resolve().glob("veloguard*"):
+                if f.is_file() and os.access(f, os.X_OK):
+                    (_dir / f.name).symlink_to(f)
+        else:
+            subprocess.run(["tar", "--zstd", "-xf", str(ARCHIVE), "-C", str(_dir)], check=True)
     p = _dir / name
     if not p.exists():          # a small tool: a link to veloguard-tools
         p.symlink_to("veloguard-tools")

@@ -29,7 +29,7 @@ class Prebuilt(unittest.TestCase):
                 subprocess.run(["tar", "--zstd", "-xf", str(REPO / f"rust/prebuilt/{arch}.tar.zst"), "-C", d], check=True)
                 self.assertEqual((Path(d) / "SOURCE").read_text().strip(), want,
                                  f"{arch}: stale — run rust/build-static.sh and commit rust/prebuilt")
-                self.assertEqual({p.name for p in Path(d).iterdir()} - {"SOURCE"}, PROGRAMS)
+                self.assertEqual({p.name for p in Path(d).iterdir()} - {"SOURCE", "LINKS"}, PROGRAMS)
                 for p in PROGRAMS:
                     b = (Path(d) / p).read_bytes()
                     self.assertEqual((b[:4], struct.unpack_from("<H", b, 18)[0]), (b"\x7fELF", machine), p)
@@ -42,10 +42,19 @@ class Prebuilt(unittest.TestCase):
                         self.assertNotIn(3, kinds, f"{p} wants a dynamic loader (PT_INTERP)")
 
     def test_a_release_lays_them_out_under_every_name(self):
-        layout = (REPO / "iso/install-tree.sh").read_text()
-        tools = re.search(r"for t in ([a-z -]+); do\n\s+ln -sf veloguard-tools", layout).group(1).split()
-        listed = subprocess.run([program("veloguard-tools")], capture_output=True, text=True, check=False).stderr
-        self.assertEqual({f"veloguard-{t}" for t in tools}, set(re.findall(r"^  (veloguard-\S+)", listed, re.M)))
+        listed = subprocess.run([program("veloguard-tools"), "--links"], capture_output=True, text=True, check=True).stdout
+        for arch in ("x86_64", "aarch64"):
+            self.assertEqual(subprocess.run(["tar", "--zstd", "-xOf", str(REPO / f"rust/prebuilt/{arch}.tar.zst"), "./LINKS"],
+                                            capture_output=True, text=True, check=True).stdout, listed)
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["bash", str(REPO / "iso/install-tree.sh"), "--src", str(REPO), "--root", d, "--mode", "installed"],
+                           capture_output=True, check=True)
+            for line in listed.splitlines():
+                name, *links = line.split()
+                real = Path(d) / "opt/veloguard/bin" / name
+                self.assertTrue(name in PROGRAMS if not real.is_symlink() else os.readlink(real) == "veloguard-tools", name)
+                for at in links:
+                    self.assertEqual(os.readlink(d + at), f"/opt/veloguard/bin/{name}", at)
 
 
 class HyprMigrate(unittest.TestCase):

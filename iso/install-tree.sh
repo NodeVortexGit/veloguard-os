@@ -193,10 +193,12 @@ done
 #     disc's build makes those, iso/build.sh.)
 PROGRAMS="$SRC/rust/prebuilt/$(uname -m).tar.zst"
 if [ -f "$PROGRAMS" ]; then
-  tar --zstd --no-same-owner --exclude=SOURCE -xf "$PROGRAMS" -C "$R/opt/veloguard/bin"
-  for t in ai-usage bar clean-config-buttons hypr-migrate kimi-usage netid theme-colors voice; do
-    ln -sf veloguard-tools "$R/opt/veloguard/bin/veloguard-$t"
-    ln -sf "/opt/veloguard/bin/veloguard-$t" "$R/usr/local/bin/veloguard-$t"
+  tar --zstd --no-same-owner --exclude=SOURCE --exclude=LINKS -xf "$PROGRAMS" -C "$R/opt/veloguard/bin"
+  { tar --zstd -xOf "$PROGRAMS" ./LINKS 2>/dev/null \
+      || for t in ai-usage bar clean-config-buttons hypr-migrate kimi-usage netid theme-colors voice; do   # (an older release's archive)
+           echo "veloguard-$t /usr/local/bin/veloguard-$t"; done; } | while read -r name links; do
+    [ -e "$R/opt/veloguard/bin/$name" ] || ln -s veloguard-tools "$R/opt/veloguard/bin/$name"
+    for l in $links; do mkdir -p "$R${l%/*}"; ln -sf "/opt/veloguard/bin/$name" "$R$l"; done
   done
   for b in veloguard veloguard-mcp veloguard-hwplan veloguard-fleet; do ln -sf "/opt/veloguard/bin/$b" "$R/usr/local/bin/$b"; done
 elif [ "$LENIENT" -eq 0 ]; then

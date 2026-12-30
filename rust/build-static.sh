@@ -15,7 +15,8 @@
 # built at one fixed path (/tmp/veloguard-static) on any machine, no times in
 # the archive. The archive also holds
 # SOURCE, a hash of the Rust source it was built from: a stale archive fails
-# the tests (veloguard/tests/test_prebuilt.py) without building anything.
+# the tests (veloguard/tests/test_prebuilt.py) without building anything. And
+# LINKS: the names veloguard-tools answers to, and where each one is linked.
 #
 # One isn't static: veloguard-voiced loads the speech library as it runs, which
 # takes the C library's own loader. It wants a glibc of 2018 or later, and is
@@ -37,6 +38,8 @@ PROGRAMS=(veloguard-tools:veloguard-tools veloguard-check:veloguard-check velogu
           veloguard:veloguard veloguard-mcp:veloguard-mcp veloguard-hwplan:veloguard-hwplan
           veloguard-fleet:veloguard-fleet veloguard-hook:veloguard-hook
           veloguard-elevate-root:veloguard-elevate-root)
+# the tools that stand alone (rust/tools/src/lib.rs: Alone)
+for f in tools/src/bin/*.rs; do [ -f "$f" ] && { f="$(basename "$f" .rs)"; PROGRAMS+=("$f:$f"); }; done
 PACKAGES=(-p veloguard -p veloguard-hw -p veloguard-fleet -p veloguard-tools)
 ZIG_WHEEL=59/e3/2a34676370a11c36b7cd04ffb2439c1089c0530cf4b01408c77cf7f8d9c3/ziglang-0.17.1-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl
 ZIG_SUM=ea6cc5d87b033cf0aedfbc8f9549a908cae6c50ac31f1698188fa48a74524b54
@@ -85,6 +88,7 @@ for arch in "${ARCHES[@]}"; do
   for p in "${PROGRAMS[@]}"; do install -m755 "$W/target/$arch-unknown-linux-musl/release/${p%%:*}" "$d/${p##*:}"; done
   install -m755 "$W/target/$arch-unknown-linux-gnu/release/veloguard-voiced" "$d/veloguard-voiced"
   source_hash > "$d/SOURCE"
+  "$W/target/$(uname -m)-unknown-linux-musl/release/veloguard-tools" --links > "$d/LINKS"
   if [ "$CHECK" = yes ]; then
     mkdir -p "$OUT/have-$arch"; tar --zstd -xf "$HERE/prebuilt/$arch.tar.zst" -C "$OUT/have-$arch"
     if diff <(cd "$d" && sha256sum *) <(cd "$OUT/have-$arch" && sha256sum *); then
