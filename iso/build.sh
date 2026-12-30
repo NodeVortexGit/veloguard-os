@@ -110,7 +110,9 @@ mv "$PKGS.new" "$PKGS"
 #     don't carry (x86 microcode, BIOS boot, x86-only drivers, VeloGuard's
 #     own x86_64 packages) comes out of the list, each one named here.
 if [ "$ARCH" = aarch64 ]; then
-  sed -i "s/^bootmodes=.*/bootmodes=('uefi.systemd-boot')/" "$PROFILE/profiledef.sh"
+  # the list spans lines in releng's profile: the whole of it goes
+  sed -i "/^bootmodes=(/,/)/c\\bootmodes=('uefi.systemd-boot')" "$PROFILE/profiledef.sh"
+  bash -n "$PROFILE/profiledef.sh"
   rm -f "$PROFILE/airootfs/etc/mkinitcpio.d/linux.preset"
   cp -a "$REPO/iso/arch/aarch64/airootfs/." "$PROFILE/airootfs/"
   sed -i -e 's/^linux$/linux-aarch64/' -e 's/^linux-headers$/linux-aarch64-headers/' \
