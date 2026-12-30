@@ -74,8 +74,14 @@ sed -i "s/^iso_application=.*/iso_application=\"$(fconf ISO_APPLICATION "VeloGua
 # the live system image: zstd, not xz — it unpacks several times faster, which
 # is most of how long an installation takes (veloguard-installer copies it
 # with unsquashfs on every core) and makes the live session start faster too;
-# level 19 keeps the disc within a few percent of xz's size
-sed -i "s/^airootfs_image_tool_options=.*/airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '19' '-b' '1M')/" "$PROFILE/profiledef.sh"
+# level 19 keeps the disc within a few percent of xz's size. Arch Linux ARM's
+# kernel is built without zstd for squashfs (such a disc stops in the
+# initramfs): gzip there, the fastest of what it reads that stays small
+case "$ARCH" in
+  aarch64) SQUASH="'-comp' 'gzip' '-b' '1M'" ;;
+  *)       SQUASH="'-comp' 'zstd' '-Xcompression-level' '19' '-b' '1M'" ;;
+esac
+sed -i "s/^airootfs_image_tool_options=.*/airootfs_image_tool_options=($SQUASH)/" "$PROFILE/profiledef.sh"
 # boot-menu titles: "Arch Linux" -> "VeloGuardOS" (the VM disc: "VeloGuardOS (VM)")
 TITLE="$(fconf BOOT_TITLE VeloGuardOS)"
 sed -i "s/Arch Linux/$TITLE/g" "$PROFILE"/syslinux/*.cfg 2>/dev/null || true

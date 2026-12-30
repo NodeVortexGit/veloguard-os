@@ -3,7 +3,9 @@
 The harness every ISO check in `docs/OPEN-ITEMS.md` used (2026-11-21 → 12-05),
 taken out of a scratch directory so the settings survive. Host needs:
 `qemu-system-x86_64` (≥ 7.1 for PNG screenshots, else ImageMagick), UEFI
-firmware (`ovmf` / `edk2-ovmf`), Python 3.
+firmware (`ovmf` / `edk2-ovmf`), Python 3. For the ARM discs
+(`VM_ARCH=aarch64`): `qemu-system-aarch64` and its firmware
+(`qemu-efi-aarch64` / `edk2-aarch64`).
 
 ```bash
 export VM_DIR=/tmp/vg-vm                       # sockets, NVRAM, screenshots
@@ -25,6 +27,13 @@ and a `qemu-vdagent` (SPICE) port for `spice-vdagentd`; serial, HMP monitor
 and QMP on UNIX sockets; a fresh copy of the OVMF NVRAM each boot. Without
 `/dev/kvm` it emulates (TCG, `-cpu Nehalem`); with it, `-accel kvm -cpu host`
 (not exercised here: no KVM in the container these checks ran in).
+
+**The ARM discs**: `VM_ARCH=aarch64 iso/test/boot.sh out/veloguardos-*-aarch64.iso`
+— QEMU's `virt` machine, UEFI only, a virtio GPU, the disc on a SCSI CD-ROM.
+Emulated on x86_64 the desktop is up about six minutes after power-on. Their
+root file system is gzip, not zstd: Arch Linux ARM's kernel has no zstd in its
+squashfs (`iso/build.sh`), and such a disc stops in the initramfs with
+*"squashfs: Filesystem uses "zstd" compression. This is not supported."*
 
 **Under TCG, expect** (4 host cores, a build sharing them): the guest agent
 answers ~3 min after power-on (198 s measured); GNOME needs ~7 more to draw. A compositor runs a second or more behind the app, so

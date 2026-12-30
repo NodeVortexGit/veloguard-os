@@ -79,6 +79,24 @@ pub fn py_float(f: f64) -> String {
     format!("{f}")
 }
 
+/// Python's repr() of a string: '…', or "…" when it holds a ' and no ".
+pub fn repr(s: &str) -> String {
+    let q = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+    let mut out = String::from(q);
+    for c in s.chars() {
+        match c {
+            c if c == q || c == '\\' => { out.push('\\'); out.push(c); }
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push(q);
+    out
+}
+
 fn write_str(s: &str, out: &mut String) {
     out.push('"');
     for c in s.chars() {
@@ -116,6 +134,14 @@ mod tests {
         // editor can turn the \u escapes into characters).
         let expected = include_str!("pyjson_expected.txt").trim_end();
         assert_eq!(dumps(&v), expected);
+    }
+
+    #[test]
+    fn strings_like_python_repr() {
+        assert_eq!(repr("a b"), "'a b'");
+        assert_eq!(repr("it's"), "\"it's\"");
+        assert_eq!(repr("a'b\"c"), "'a\\'b\"c'");
+        assert_eq!(repr("x\ny\\z\u{1}"), "'x\\ny\\\\z\\x01'");
     }
 
     #[test]

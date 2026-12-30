@@ -1,23 +1,23 @@
 //! Integrity — the guard checks itself (zero trust: assume breach).
 //!
-//! A root-only baseline (/var/lib/veloguard/integrity.json, the same format
-//! guardd/integrity.py wrote: {"ts", "files": {path: sha256 | "link:<target>"}})
-//! holds every file that IS the guard. `check` (at boot and every 6 h)
-//! compares; anything changed, added or gone outside a deploy is recorded in
-//! the audit log, saved as an incident and announced. `update` re-seals it all
-//! (the person's call — agents are denied it); veloguard-update re-seals only
-//! what an update explains (guardd/integrity.py `reseal`, which asks this check
-//! for its view with `check` into a scratch VELOGUARD_BASELINE).
+//! A root-only baseline (/var/lib/veloguard/integrity.json: {"ts", "files":
+//! {path: sha256 | "link:<target>"}}) holds every file that IS the guard: its
+//! programs, its helpers on PATH, the agents' plugins (hidden files too: the
+//! Claude plugin's .mcp.json names the MCP server's command), its polkit rules,
+//! firewall, Codex policy and units. `check` (at boot and every 6 h,
+//! veloguard-integrity.timer) compares; anything changed, added or gone outside
+//! a deploy is recorded in the audit log — first, so no finding is ever lost —
+//! saved as an incident and announced.
 //!
-//! Differences from the Python version, on purpose:
-//!   * hidden files are covered: Python's glob skipped them, so the Claude
-//!     plugin's .mcp.json (which names the MCP server command) and the plugin
-//!     manifests under .claude-plugin/ and .agents/ were never checked;
-//!   * a finding is never lost: it's audited first, and a failure to save the
-//!     incident is reported (exit 1), not a crash before anyone hears of it.
+//! `update` re-seals everything as it is now: the person's call, from a terminal
+//! (agents are denied it — it would blind this check). A VeloGuard update calls
+//! `reseal` instead: only what the update explains (updater.rs), every other
+//! difference keeps the old expectation and stays a finding. veloguard-update
+//! asks the installed check for its view: `check` into a scratch
+//! $VELOGUARD_BASELINE.
 
 use crate::{audit, incident, sys};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 
 pub const BASELINE: &str = "/var/lib/veloguard/integrity.json";
 pub const COVERED: &[&str] = &[
-    "/opt/veloguard/guardd/*.py", "/opt/veloguard/bin/*", "/opt/veloguard/provision/*",
+    "/opt/veloguard/voice/*", "/opt/veloguard/bin/*", "/opt/veloguard/provision/*",
     "/opt/veloguard/*.json", "/usr/local/bin/veloguard*", "/usr/share/veloguard/agents/**",
     "/etc/veloguard/**", "/etc/polkit-1/rules.d/49-veloguard*", "/etc/codex/requirements.toml",
     "/etc/systemd/system/veloguard*", "/etc/tmpfiles.d/veloguard.conf",
@@ -62,7 +62,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
         match e.file_type() {
             Ok(t) if t.is_dir() => walk(&p, out, depth + 1), // a real dir (not a symlink): descend
             Ok(_) => out.push(p),
-        Err(_) => {}
+            Err(_) => {}
         }
     }
 }
@@ -151,12 +151,44 @@ impl Diff {
     }
 }
 
+/// What the baseline expects; None: no (readable) baseline yet.
+pub fn baseline(path: &Path) -> Option<BTreeMap<String, String>> {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    Some(v.get("files")?.as_object()?.iter().filter_map(|(k, d)| Some((k.clone(), d.as_str()?.to_string()))).collect())
+}
+
+pub struct Resealed {
+    pub sealed: Vec<String>,
+    pub still: Vec<String>,
+}
+
+/// Re-baseline what `explained(path, its digest now)` vouches for. A path in
+/// `restore` (a rollback's) goes back to the expectation it had then (None: not
+/// expected) unless explained; every other difference keeps the old baseline's
+/// entry — still a finding at the next check. None (nothing written) without a
+/// baseline yet: the first check takes one.
+pub fn reseal(path: &Path, now: &BTreeMap<String, String>, explained: &dyn Fn(&str, Option<&str>) -> bool,
+              restore: Option<&BTreeMap<String, Option<String>>>) -> std::io::Result<Option<Resealed>> {
+    let Some(old) = baseline(path) else { return Ok(None) };
+    let (mut new, mut r, mut changed) = (BTreeMap::new(), Resealed { sealed: vec![], still: vec![] }, false);
+    let paths: BTreeSet<&String> = old.keys().chain(now.keys()).chain(restore.iter().flat_map(|m| m.keys())).collect();
+    for f in paths {
+        let (was, cur, back) = (old.get(f), now.get(f), restore.and_then(|m| m.get(f)));
+        let want = if (was == cur && back.is_none()) || explained(f, cur.map(String::as_str)) { cur }
+                   else if let Some(b) = back { b.as_ref() } else { was };
+        if let Some(w) = want { new.insert(f.clone(), w.clone()); }
+        changed |= want != was;
+        if want != cur { r.still.push(f.clone()) } else if want != was { r.sealed.push(f.clone()) }
+    }
+    if changed { write_baseline(path, &new)?; }
+    Ok(Some(r))
+}
+
 /// None = no (readable) baseline yet.
 pub fn compare(base_path: &Path, now: &BTreeMap<String, String>) -> Option<Diff> {
-    let text = std::fs::read_to_string(base_path).ok()?;
-    let base: Map<String, Value> = serde_json::from_str::<Value>(&text).ok()?.get("files")?.as_object()?.clone();
+    let base = baseline(base_path)?;
     Some(Diff {
-        changed: now.iter().filter(|(f, d)| base.get(*f).and_then(Value::as_str).is_some_and(|b| b != d.as_str()))
+        changed: now.iter().filter(|(f, d)| base.get(*f).is_some_and(|b| b != *d))
             .map(|(f, _)| f.clone()).collect(),
         added: now.keys().filter(|f| !base.contains_key(*f)).cloned().collect(),
         removed: base.keys().filter(|f| !now.contains_key(*f)).cloned().collect(),
@@ -179,8 +211,7 @@ pub fn main(args: &[String]) -> i32 {
     if sub == "update" {
         return match write_baseline(&base, &snap) {
             Ok(()) => {
-                audit::record(json!({"control": "integrity", "action": "update", "files": snap.len(), "result": "ok",
-                                     "engine": "rust"}));
+                audit::record(json!({"control": "integrity", "action": "update", "files": snap.len(), "result": "ok"}));
                 println!("baseline: {} guard files", snap.len());
                 0
             }
@@ -202,7 +233,7 @@ pub fn main(args: &[String]) -> i32 {
     }
     let n = diff.changed.len() + diff.added.len() + diff.removed.len();
     // Audited first: whatever happens next, the finding is on record.
-    let mut entry = json!({"control": "integrity", "action": "check", "result": "mismatch", "engine": "rust"});
+    let mut entry = json!({"control": "integrity", "action": "check", "result": "mismatch"});
     for (k, v) in diff.to_json().as_object().cloned().unwrap_or_default() {
         entry[k] = v;
     }
@@ -270,7 +301,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_python_baseline_format() {
+    fn reads_a_baseline_from_before() {
         let base = std::env::temp_dir().join(format!("vg-rs-int3-{}.json", std::process::id()));
         std::fs::write(&base, r#"{"ts": 1.5, "files": {"/x": "abc", "/l": "link:/y"}}"#).unwrap();
         let mut now = BTreeMap::new();

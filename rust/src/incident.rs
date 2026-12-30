@@ -1,12 +1,15 @@
 //! Incidents — what the guard caught, saved so a person (and the agent they
-//! pick) can look into it, and announced on the desktop. Same files as
-//! guardd/incident.py: one JSON per incident, {id, ts, iso, kind, title, details}.
+//! pick) can look into it, and announced on the desktop: a honeypot capture
+//! with the brain's diagnosis, a process the guard quarantined, a guard file
+//! that changed. One JSON file each, {id, ts, iso, kind, title, details}.
 //!
 //! Where: as root, ALWAYS the system store /var/lib/veloguard/incidents (dir
-//! 0750 root:wheel, files 0640) — the one the desktop and the agents read. The
-//! Python version used root's own ~/.config, which a hardened unit mounts
-//! read-only: the integrity check crashed there for 5 days and its alarm never
-//! reached anyone. As a user: $VELOGUARD_STATE or ~/.config/veloguard.
+//! 0750 root:wheel, files 0640) — the one the desktop and the agents read, and
+//! one a hardened unit can write. As a user: $VELOGUARD_STATE or
+//! ~/.config/veloguard.
+//!
+//! Everything in an incident came from an attacker's traffic or a suspicious
+//! program: it is DATA for the agent, framed as such wherever it is handed over.
 
 use crate::{audit, sys};
 use serde_json::{Value, json};
@@ -76,6 +79,65 @@ pub fn save(kind: &str, title: &str, details: Value, notify: bool) -> Result<Val
     Ok(inc)
 }
 
+/// Where incidents are read from: the system store first (when this person may
+/// read it), then their own.
+pub fn readable_dirs() -> Vec<PathBuf> {
+    let system = if sys::euid() == 0 { store() } else { PathBuf::from(SYSTEM_STORE) };
+    let own = audit::state_dir().join("incidents");
+    let mut out: Vec<PathBuf> = Vec::new();
+    for d in [system, own] {
+        if d.is_dir() && sys::readable(&d.to_string_lossy()) && !out.contains(&d) {
+            out.push(d);
+        }
+    }
+    out
+}
+
+/// Every saved incident's file.
+pub fn all_files() -> Vec<PathBuf> {
+    files_in(&readable_dirs())
+}
+
+fn files_in(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flat_map(|rd| rd.flatten().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "json")).collect()
+}
+
+pub fn read(f: &std::path::Path) -> Option<Value> {
+    serde_json::from_str(&std::fs::read_to_string(f).ok()?).ok()
+}
+
+fn latest_of(files: Vec<PathBuf>, n: usize) -> Vec<Value> {
+    let mut rows: Vec<Value> = files.iter().filter_map(|f| read(f)).filter(Value::is_object).collect();
+    let ts = |v: &Value| v["ts"].as_f64().unwrap_or(0.0);
+    rows.sort_by(|a, b| ts(b).total_cmp(&ts(a)));
+    rows.truncate(n);
+    rows
+}
+
+/// The newest `n`, newest first.
+pub fn latest(n: usize) -> Vec<Value> {
+    latest_of(all_files(), n)
+}
+
+/// One by its id ("latest", or "": the newest).
+pub fn get(id: &str) -> Option<Value> {
+    if ["latest", ""].contains(&id) {
+        return latest(1).pop();
+    }
+    all_files().iter().filter(|f| f.file_stem().is_some_and(|s| s == id)).find_map(|f| read(f))
+}
+
+/// For a person or an agent to read; the details cut at `limit` characters.
+pub fn as_text(inc: &Value, limit: usize) -> String {
+    let s = |k: &str| inc[k].as_str().unwrap_or("?");
+    let mut body = serde_json::to_string_pretty(inc.get("details").unwrap_or(&json!({}))).unwrap_or_default();
+    if body.chars().count() > limit {
+        body = format!("{}\n…(truncated)", sys::head(&body, limit));
+    }
+    format!("[{}] {}: {}\n{body}", s("iso"), s("kind"), s("title"))
+}
+
 /// The user of the active local graphical session (for root callers).
 pub fn session_user() -> Option<String> {
     let (_, out) = sys::run(&["loginctl", "list-sessions", "--no-legend"], Duration::from_secs(5));
@@ -90,12 +152,6 @@ pub fn session_user() -> Option<String> {
         }
     }
     None
-}
-
-fn uid_of(user: &str) -> Option<u32> {
-    let c = std::ffi::CString::new(user).ok()?;
-    let pw = unsafe { libc::getpwnam(c.as_ptr()) };
-    (!pw.is_null()).then(|| unsafe { (*pw).pw_uid })
 }
 
 /// `veloguard watch` runs in that person's session: it has the agent write a
@@ -115,7 +171,7 @@ pub fn announce(inc: &Value) {
     let mut cmd;
     if sys::euid() == 0 {
         let Some(user) = session_user() else { return };
-        let Some(uid) = uid_of(&user) else { return };
+        let Some(uid) = sys::uid_of(&user) else { return };
         if responder_alive(uid) {
             return;
         }
@@ -150,7 +206,21 @@ mod tests {
     }
 
     #[test]
-    fn saves_the_same_shape_as_python() {
+    fn the_newest_first_and_a_broken_one_is_skipped() {
+        let d = sys::TempDir::new("vg-rs-inc-read-").unwrap();
+        for (id, ts) in [("a", 1.0), ("b", 3.0), ("c", 2.5)] {
+            std::fs::write(d.join(&format!("{id}.json")), json!({"id": id, "ts": ts, "iso": "t", "kind": "k", "title": "T", "details": {"x": 1}}).to_string()).unwrap();
+        }
+        std::fs::write(d.join("broken.json"), "{").unwrap();
+        std::fs::write(d.join("note.txt"), "{}").unwrap();
+        let ids = |n| latest_of(files_in(&[d.0.clone()]), n).iter().map(|v| v["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!((ids(10), ids(1)), (vec!["b".into(), "c".into(), "a".into()], vec!["b".to_string()]));
+        let t = as_text(&json!({"iso": "t", "kind": "k", "title": "T", "details": {"x": "я".repeat(50)}}), 20);
+        assert!(t.starts_with("[t] k: T\n{") && t.ends_with("\n…(truncated)") && t.chars().count() < 60, "{t}");
+    }
+
+    #[test]
+    fn saves_one_file_with_everything_in_it() {
         if sys::euid() == 0 {
             return; // would write the real system store
         }

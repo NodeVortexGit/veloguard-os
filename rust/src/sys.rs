@@ -65,8 +65,22 @@ pub fn home_of(uid: u32) -> Option<String> {
     passwd(uid).map(|p| p.1)
 }
 
+pub fn uid_of(user: &str) -> Option<u32> {
+    let c = CString::new(user).ok()?;
+    let pw = unsafe { libc::getpwnam(c.as_ptr()) };
+    (!pw.is_null()).then(|| unsafe { (*pw).pw_uid })
+}
+
 pub fn home() -> String {
     std::env::var("HOME").ok().filter(|h| !h.is_empty()).or_else(|| home_of(uid())).unwrap_or_else(|| "/".into())
+}
+
+/// (kernel release, machine): ("7.3.3-arch1-1", "x86_64").
+pub fn uname() -> (String, String) {
+    let mut u: libc::utsname = unsafe { std::mem::zeroed() };
+    unsafe { libc::uname(&mut u) };
+    let s = |c: &[libc::c_char]| unsafe { CStr::from_ptr(c.as_ptr()) }.to_string_lossy().into_owned();
+    (s(&u.release), s(&u.machine))
 }
 
 pub fn clk_tck() -> f64 {
@@ -142,15 +156,185 @@ pub fn run_env(argv: &[&str], timeout: Duration, env: &[(&str, &str)]) -> (i32, 
     (code, String::from_utf8_lossy(&buf).into_owned())
 }
 
+/// What a finished command left behind: its exit code (killed by signal n:
+/// 128+n) and what it wrote.
+pub struct Done {
+    pub code: i32,
+    pub out: Vec<u8>,
+    pub err: Vec<u8>,
+}
+
+impl Done {
+    pub fn ok(&self) -> bool {
+        self.code == 0
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.out).into_owned()
+    }
+
+    pub fn err_text(&self) -> String {
+        String::from_utf8_lossy(&self.err).into_owned()
+    }
+
+    /// stderr, or stdout when it said nothing there; trimmed.
+    pub fn complaint(&self) -> String {
+        let e = self.err_text().trim().to_string();
+        if e.is_empty() { self.text().trim().to_string() } else { e }
+    }
+}
+
+pub fn command<S: AsRef<std::ffi::OsStr>>(argv: &[S]) -> Command {
+    let mut c = Command::new(argv.first().map(|a| a.as_ref()).unwrap_or(std::ffi::OsStr::new("")));
+    c.args(argv.iter().skip(1));
+    c
+}
+
+/// Run a command with the caller's environment, `input` on its stdin, and keep
+/// both outputs. ErrorKind::TimedOut when it ran past `timeout` (killed then).
+pub fn capture(cmd: &mut Command, input: Option<&[u8]>, timeout: Option<Duration>) -> std::io::Result<Done> {
+    let mut child = cmd
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Every pipe is served while it runs, so a big answer can't stall it.
+    if let (Some(data), Some(mut si)) = (input.map(<[u8]>::to_vec), child.stdin.take()) {
+        thread::spawn(move || { let _ = std::io::Write::write_all(&mut si, &data); });
+    }
+    fn slurp<R: Read + Send + 'static>(r: Option<R>) -> thread::JoinHandle<Vec<u8>> {
+        thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut r) = r { let _ = r.read_to_end(&mut buf); }
+            buf
+        })
+    }
+    let (o, e) = (slurp(child.stdout.take()), slurp(child.stderr.take()));
+    let status = match timeout {
+        None => child.wait()?,
+        Some(limit) => {
+            let start = Instant::now();
+            loop {
+                if let Some(st) = child.try_wait()? { break st; }
+                if start.elapsed() >= limit {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("no answer within {} s", limit.as_secs())));
+                }
+                thread::sleep(Duration::from_millis(if start.elapsed().as_millis() < 200 { 3 } else { 20 }));
+            }
+        }
+    };
+    use std::os::unix::process::ExitStatusExt;
+    Ok(Done {
+        code: status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(1)),
+        out: o.join().unwrap_or_default(),
+        err: e.join().unwrap_or_default(),
+    })
+}
+
+/// Did it work? Its output goes nowhere.
+pub fn quiet(argv: &[&str]) -> bool {
+    command(argv).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+fn access(path: &str, mode: i32) -> bool {
+    CString::new(path).is_ok_and(|c| unsafe { libc::access(c.as_ptr(), mode) == 0 })
+}
+
+pub fn readable(path: &str) -> bool {
+    access(path, libc::R_OK)
+}
+
+pub fn read_write(path: &str) -> bool {
+    access(path, libc::R_OK | libc::W_OK)
+}
+
+pub fn executable(path: &str) -> bool {
+    std::path::Path::new(path).is_file() && access(path, libc::X_OK)
+}
+
 /// Is a program on PATH?
 pub fn which(name: &str) -> Option<String> {
     if name.contains('/') {
-        return std::path::Path::new(name).is_file().then(|| name.to_string());
+        return executable(name).then(|| name.to_string());
     }
     let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into());
-    path.split(':')
-        .map(|d| format!("{d}/{name}"))
-        .find(|p| std::path::Path::new(p).is_file())
+    path.split(':').filter(|d| !d.is_empty()).map(|d| format!("{d}/{name}")).find(|p| executable(p))
+}
+
+/// A private scratch folder, gone when this is.
+pub struct TempDir(pub std::path::PathBuf);
+
+impl TempDir {
+    pub fn new(prefix: &str) -> std::io::Result<TempDir> {
+        let base = std::env::var("TMPDIR").ok().filter(|d| d.starts_with('/')).unwrap_or_else(|| "/tmp".into());
+        let mut t = CString::new(format!("{base}/{prefix}XXXXXX")).map_err(|_| std::io::ErrorKind::InvalidInput)?.into_bytes_with_nul();
+        if unsafe { libc::mkdtemp(t.as_mut_ptr() as *mut libc::c_char) }.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        t.pop();
+        Ok(TempDir(std::path::PathBuf::from(String::from_utf8_lossy(&t).into_owned())))
+    }
+
+    pub fn join(&self, name: &str) -> std::path::PathBuf {
+        self.0.join(name)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Write a whole file at once (beside it, then moved over it), with `mode` from
+/// the first byte — never a half file, never a moment when others could read it.
+pub fn write_file(path: &std::path::Path, data: &[u8], mode: u32) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+    let res = (|| {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(&tmp)?;
+        f.write_all(data)?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode))?;
+        std::fs::rename(&tmp, path)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+/// Bytes as text, what isn't UTF-8 written out (\xff) — Python's
+/// decode("utf-8", "backslashreplace"): nothing an attacker sent is lost.
+pub fn backslashed(mut b: &[u8]) -> String {
+    let mut out = String::new();
+    loop {
+        match std::str::from_utf8(b) {
+            Ok(s) => { out.push_str(s); return out; }
+            Err(e) => {
+                let (good, rest) = b.split_at(e.valid_up_to());
+                out.push_str(std::str::from_utf8(good).unwrap_or(""));
+                let bad = e.error_len().unwrap_or(rest.len());
+                for x in &rest[..bad] { out.push_str(&format!("\\x{x:02x}")); }
+                b = &rest[bad..];
+            }
+        }
+    }
+}
+
+/// The last `n` characters of s.
+pub fn tail(s: &str, n: usize) -> &str {
+    let skip = s.chars().count().saturating_sub(n);
+    s.char_indices().nth(skip).map(|(i, _)| &s[i..]).unwrap_or(if skip == 0 { s } else { "" })
+}
+
+/// The first `n` characters of s (no mark that it was cut).
+pub fn head(s: &str, n: usize) -> &str {
+    s.char_indices().nth(n).map(|(i, _)| &s[..i]).unwrap_or(s)
 }
 
 /// A character that doesn't show as itself in a dialog: controls, format
@@ -267,6 +451,41 @@ mod tests {
         assert_eq!(run(&["sleep", "5"], Duration::from_millis(200)).0, 124);
         assert!(t.elapsed() < Duration::from_secs(3));
         assert_eq!(run(&["echo", "hi"], Duration::from_secs(5)), (0, "hi\n".into()));
+    }
+
+    #[test]
+    fn capture_feeds_reads_and_stops() {
+        let d = capture(&mut command(&["sh", "-c", "cat; echo oops >&2; exit 3"]), Some(b"hello"), None).unwrap();
+        assert_eq!((d.code, d.text().as_str(), d.err_text().as_str()), (3, "hello", "oops\n"));
+        // more than a pipe holds, both ways at once
+        let big = vec![b'x'; 1 << 20];
+        assert_eq!(capture(&mut command(&["cat"]), Some(&big), Some(Duration::from_secs(20))).unwrap().out.len(), big.len());
+        let t = Instant::now();
+        let e = capture(&mut command(&["sleep", "30"]), None, Some(Duration::from_millis(150))).err().unwrap();
+        assert!(e.kind() == std::io::ErrorKind::TimedOut && t.elapsed() < Duration::from_secs(5));
+        assert!(capture(&mut command(&["no-such-program-xyz"]), None, None).is_err());
+    }
+
+    #[test]
+    fn bytes_that_arent_text_are_written_out() {
+        assert_eq!(backslashed(b"ok \xff\xfe \xd0\x91!"), "ok \\xff\\xfe Б!");
+        assert_eq!(backslashed(b"\xe2\x82"), "\\xe2\\x82");
+        assert_eq!((head("абвг", 2), tail("абвг", 2), tail("ab", 5), tail("ab", 0)), ("аб", "вг", "ab", ""));
+    }
+
+    #[test]
+    fn a_written_file_has_its_mode_at_once() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = TempDir::new("vg-rs-sys-").unwrap();
+        let f = d.join("x");
+        write_file(&f, b"1", 0o600).unwrap();
+        write_file(&f, b"2", 0o600).unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"2");
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::read_dir(&d.0).unwrap().count(), 1);
+        let p = d.0.clone();
+        drop(d);
+        assert!(!p.exists());
     }
 
     #[test]

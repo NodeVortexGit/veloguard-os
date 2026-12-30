@@ -14,14 +14,16 @@
 #   VM_DIR    state directory (default: $XDG_RUNTIME_DIR/veloguard-vm, else /tmp/veloguard-vm)
 #   VM_MEM    MiB of RAM (default 6144 — GNOME on the VM disc wants it)
 #   VM_CPUS   vCPUs (default 4)
-#   VM_CPU    CPU model under emulation (default Nehalem — what every ISO check used)
+#   VM_ARCH   x86_64 or aarch64 (default: from the disc's name, else this machine's)
+#   VM_CPU    CPU model under emulation (default Nehalem, or max for ARM)
 #   DISK      a raw image attached as a virtio disk (an install target);
 #             with ISO "none" the machine boots from it (an installed system)
 #   HOSTFWD   e.g. tcp::2222-:22 — a host port forwarded into the guest
 #   OVMF_CODE / OVMF_VARS   UEFI firmware, if not in a known place
 #
-# With a writable /dev/kvm it uses KVM; without (a cloud container) TCG —
-# pure emulation, a few minutes to boot: see iso/test/README.md.
+# With a writable /dev/kvm (and a guest of this machine's architecture) it uses
+# KVM; without (a cloud container) TCG — pure emulation, a few minutes to boot:
+# see iso/test/README.md. ARM boots by UEFI only.
 # (c) VeloGuardOS — IVELINYTBG1
 set -euo pipefail
 ISO="${1:?usage: boot.sh ISO|none [uefi|bios]}"
@@ -29,20 +31,29 @@ FW="${2:-uefi}"
 VM_DIR="${VM_DIR:-${XDG_RUNTIME_DIR:-/tmp}/veloguard-vm}"
 mkdir -p "$VM_DIR"
 : > "$VM_DIR/serial.log"
+case "${VM_ARCH:-$ISO}" in *aarch64*) ARCH=aarch64 ;; *x86_64*) ARCH=x86_64 ;; *) ARCH=$(uname -m) ;; esac
+[ "$ARCH $FW" != "aarch64 bios" ] || { echo "boot.sh: an ARM machine boots by UEFI" >&2; exit 2; }
 
 fw=()
 if [ "$FW" = uefi ]; then
   if [ -z "${OVMF_CODE:-}" ]; then
-    # Debian/Ubuntu (ovmf), then Arch (edk2-ovmf)
-    for pair in /usr/share/OVMF/OVMF_CODE_4M.fd:/usr/share/OVMF/OVMF_VARS_4M.fd \
-                /usr/share/edk2/x64/OVMF_CODE.4m.fd:/usr/share/edk2/x64/OVMF_VARS.4m.fd; do
+    # Debian/Ubuntu (ovmf, qemu-efi-aarch64), then Arch (edk2-ovmf, edk2-aarch64)
+    if [ "$ARCH" = aarch64 ]; then
+      known=(/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd:/usr/share/AAVMF/AAVMF_VARS.fd
+             /usr/share/AAVMF/AAVMF_CODE.fd:/usr/share/AAVMF/AAVMF_VARS.fd
+             /usr/share/edk2/aarch64/QEMU_CODE.fd:/usr/share/edk2/aarch64/QEMU_VARS.fd)
+    else
+      known=(/usr/share/OVMF/OVMF_CODE_4M.fd:/usr/share/OVMF/OVMF_VARS_4M.fd
+             /usr/share/edk2/x64/OVMF_CODE.4m.fd:/usr/share/edk2/x64/OVMF_VARS.4m.fd)
+    fi
+    for pair in "${known[@]}"; do
       if [ -f "${pair%%:*}" ] && [ -f "${pair#*:}" ]; then
         OVMF_CODE="${pair%%:*}" OVMF_VARS="${pair#*:}"; break
       fi
     done
   fi
   [ -n "${OVMF_CODE:-}" ] && [ -n "${OVMF_VARS:-}" ] ||
-    { echo "boot.sh: no UEFI firmware found — install ovmf/edk2-ovmf or set OVMF_CODE and OVMF_VARS" >&2; exit 1; }
+    { echo "boot.sh: no UEFI firmware for $ARCH found — install ovmf/edk2-ovmf (ARM: qemu-efi-aarch64/edk2-aarch64) or set OVMF_CODE and OVMF_VARS" >&2; exit 1; }
   cp "$OVMF_VARS" "$VM_DIR/uefi-vars.fd"      # a fresh NVRAM each boot
   fw=(-drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE"
       -drive "if=pflash,format=raw,file=$VM_DIR/uefi-vars.fd")
@@ -50,8 +61,10 @@ elif [ "$FW" != bios ]; then
   echo "boot.sh: firmware is uefi or bios, not '$FW'" >&2; exit 2
 fi
 
-if [ -w /dev/kvm ]; then
+if [ -w /dev/kvm ] && [ "$ARCH" = "$(uname -m)" ]; then
   accel=(-accel kvm -cpu host)
+elif [ "$ARCH" = aarch64 ]; then      # (QEMU's own pointer signatures: the architected ones are slow to emulate)
+  accel=(-accel tcg,thread=multi -cpu "${VM_CPU:-max,pauth-impdef=on}")
 else
   accel=(-accel tcg,thread=multi -cpu "${VM_CPU:-Nehalem}")
 fi
@@ -63,17 +76,27 @@ if [ -n "${DISK:-}" ]; then
     disk=(-drive "file=$DISK,if=virtio,format=raw,cache=unsafe")
   fi
 fi
+# the board, its screen, and how a disc hangs off it (ARM's "virt" has no VGA, IDE or PS/2 keyboard)
+if [ "$ARCH" = aarch64 ]; then
+  board=(-machine "virt,gic-version=max" -device virtio-gpu-pci,xres=1280,yres=800)
+  cdrom=(-device virtio-scsi-pci -device scsi-cd,drive=cd,bootindex=0)
+  kbd=(-device usb-kbd)
+else
+  board=(-machine q35 -device virtio-vga,xres=1280,yres=800)
+  cdrom=(-device ide-cd,drive=cd,bootindex=0)
+  kbd=()
+fi
 cd_=()
-[ "$ISO" = none ] || cd_=(-drive "file=$ISO,media=cdrom,if=none,id=cd,readonly=on" -device ide-cd,drive=cd,bootindex=0)
+[ "$ISO" = none ] || cd_=(-drive "file=$ISO,media=cdrom,if=none,id=cd,readonly=on" "${cdrom[@]}")
 nic="user,model=virtio-net-pci${HOSTFWD:+,hostfwd=$HOSTFWD}"
 
-exec qemu-system-x86_64 -machine q35 "${accel[@]}" -smp "${VM_CPUS:-4}" -m "${VM_MEM:-6144}" \
+exec "qemu-system-$ARCH" "${board[@]}" "${accel[@]}" -smp "${VM_CPUS:-4}" -m "${VM_MEM:-6144}" \
   "${fw[@]}" \
   "${cd_[@]}" \
   "${disk[@]}" \
   -nic "$nic" \
-  -device virtio-vga,xres=1280,yres=800 -display none \
-  -device qemu-xhci -device usb-tablet \
+  -display none \
+  -device qemu-xhci "${kbd[@]}" -device usb-tablet \
   -device virtio-serial-pci \
   -chardev "socket,id=qga0,path=$VM_DIR/qga.sock,server=on,wait=off" \
   -device virtserialport,chardev=qga0,name=org.qemu.guest_agent.0 \
