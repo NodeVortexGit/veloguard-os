@@ -2,6 +2,12 @@ name: Build VeloGuardOS ISO
 
 on:
   workflow_dispatch:
+    inputs:
+      arch:
+        description: Which discs to build
+        type: choice
+        options: [all, x86_64, aarch64]
+        default: all
   push:
     tags: ['v*']
 
@@ -10,6 +16,7 @@ permissions:
 
 jobs:
   iso:
+    if: inputs.arch != 'aarch64'       # a tag has no inputs: everything
     # four discs (iso/flavours/): regular (VeloGuard Hyprland, real hardware),
     # vm (GNOME, guest tools), gaming (Steam's gamepad UI first) and theater
     # (VeloGuard TV, for a remote)
@@ -67,6 +74,7 @@ jobs:
     # inside Arch Linux ARM — its official root tarball, signature checked
     # against its build key. Gaming is x86_64 only (Steam is).
     name: iso-arm (${{ matrix.flavour }}, aarch64)
+    if: inputs.arch != 'x86_64'
     strategy:
       fail-fast: false
       matrix:
@@ -94,7 +102,8 @@ jobs:
           sudo cp -a "$GITHUB_WORKSPACE" /alarm/root/veloguard-os
           # archiso itself is Arch's ("any": shell scripts): Arch Linux ARM's is
           # too old to build ARM discs. Its version, from Arch's package page.
-          ARCHISO="$(curl -fsSL https://archlinux.org/packages/extra/any/archiso/json/ | python3 -c 'import json,sys; d=json.load(sys.stdin); print(f"{d[\"pkgver\"]}-{d[\"pkgrel\"]}")')"
+          ARCHISO="$(curl -fsSL https://archlinux.org/packages/extra/any/archiso/json/ | jq -r '"\(.pkgver)-\(.pkgrel)"')"
+          [[ "$ARCHISO" =~ ^[0-9][0-9.]*-[0-9.]+$ ]] || { echo "archiso's version: '$ARCHISO'?" >&2; exit 1; }
           echo "ARCHISO=$ARCHISO" >> "$GITHUB_ENV"
 
       - name: Tools in the ARM root (archiso, Rust)
