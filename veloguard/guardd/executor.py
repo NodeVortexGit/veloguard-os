@@ -28,7 +28,7 @@ WG_DIR = "/etc/wireguard"                      # where wg-quick reads <profile>.
 # WireGuard profile of that name exists; bin/veloguard-vpn drives them as the
 # desktop user and verifies the connection. Fixed path next to this package —
 # deliberately not overridable from the environment of a root process.
-APP_PROVIDERS = frozenset({"proton", "nord", "surfshark"})
+APP_PROVIDERS = frozenset({"proton"})
 DEFAULT_APP_FILE = "/etc/veloguard/vpn-default-app"
 VPN_HELPER = str(Path(__file__).resolve().parents[1] / "bin" / "veloguard-vpn")
 

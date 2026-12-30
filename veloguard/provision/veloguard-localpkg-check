@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # veloguard-localpkg-check — after every pacman transaction (pacman hook
 # 95-veloguard-localpkg.hook): can the packages pacman doesn't update itself —
-# VeloGuard's Hyprland fork, Albert, NordVPN — still load their libraries?
+# VeloGuard's Hyprland fork, Albert — still load their libraries?
 # Arch updates libraries continuously; now and then one changes its ABI, and a
 # program built against the old one stops starting. The running session keeps
 # working (it has the old library mapped), so this says so BEFORE you log out.

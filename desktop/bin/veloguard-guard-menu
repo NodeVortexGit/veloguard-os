@@ -9,7 +9,7 @@
 #
 #   veloguard-guard-menu           # top-level menu
 #   veloguard-guard-menu vpn       # jump straight to the VPN submenu
-#   veloguard-guard-menu do ACTION # one action, no menu (vpn-connect proton|surfshark|nord,
+#   veloguard-guard-menu do ACTION # one action, no menu (vpn-connect proton,
 #                                  # vpn-off, vpn-import, tor, trust-toggle, bgmode, status)
 set -euo pipefail
 
@@ -38,15 +38,10 @@ current_label() {  # "Wi-Fi (Nasko1_5G)" / "wired network (Wired connection 1)"
 }
 
 # Is <provider> carrying the traffic right now? Read as the user, no privilege:
-# Proton and Surfshark tunnels are NetworkManager connections named after the
-# provider; NordVPN keeps its own state. TYPE is asked for first so a Wi-Fi
-# NAMED like a provider never counts.
+# Proton's tunnels are NetworkManager connections named after it. TYPE is asked
+# for first so a Wi-Fi NAMED like a provider never counts.
 provider_up() {
   local want="$1" line
-  if [ "$want" = nord ]; then
-    command -v nordvpn >/dev/null 2>&1 && nordvpn status 2>/dev/null | grep -q 'Status: Connected'
-    return
-  fi
   while IFS= read -r line; do
     case "${line%%:*}" in vpn|wireguard|tun) ;; *) continue ;; esac
     line="${line#*:}"
@@ -69,16 +64,12 @@ vpn_menu() {
   local choice
   choice="$(printf '%s\n' \
     "$(vpn_label proton "Proton VPN")" \
-    "$(vpn_label surfshark "Surfshark")" \
-    "$(vpn_label nord "NordVPN")" \
     "Import config…" \
     "Tor fallback" \
     "Disconnect VPN" | menu "VeloGuard VPN")" || return 0
   case "$choice" in
     "Disconnect: "*)       vpn_off ;;
     "Connect: Proton VPN") vpn_connect proton "Proton VPN" ;;
-    "Connect: Surfshark")  vpn_connect surfshark "Surfshark" ;;
-    "Connect: NordVPN")    vpn_connect nord "NordVPN" ;;
     "Import config…")      "$VPN_UI" import ;;
     "Tor fallback")
       if pkexec "$VPN" tor; then note "Tor fallback enabled"; else note_err "Tor setup failed"; fi ;;
@@ -97,11 +88,7 @@ vpn_connect() {
     0) note "VPN up: $label (now the default)"; bar_refresh ;;
     5) # the app is there but wants you: sign in / connect in it
        "$VPN" app "$name" open || true
-       if [ "$name" = surfshark ]; then
-         note "Surfshark is open — connect there and turn on its Auto-connect; it then protects you by itself"
-       else
-         note "Sign in to $label (once) — after that VeloGuard connects it for you, auto-protect included"
-       fi ;;
+       note "Sign in to $label (once) — after that VeloGuard connects it for you, auto-protect included" ;;
     2) vpn_offer_app "$name" "$label" ;;
     *) note_err "VPN failed (code $rc) — try: veloguard-vpn status" ;;
   esac
@@ -113,17 +100,6 @@ vpn_offer_app() {  # no app, no WireGuard config: install the official app?
                         "Use a WireGuard config instead" | menu "$label")" || return 0
   case "$pick" in
     "Install the official"*)
-      if [ "$name" = nord ]; then
-        # AUR build: as this user, in a terminal (makepkg + sudo prompt)
-        local t; t="$(command -v alacritty || command -v foot || command -v kitty || command -v xterm || true)"
-        [ -n "$t" ] || { note "No terminal found — run: veloguard-vpn app nord install"; return 0; }
-        "$t" -e bash -c "$VPN app nord install; read -rp 'Press Enter to close…' _" || true
-        # Not `app nord open` right away: this session doesn't have the new
-        # nordvpn group yet, so `nordvpn login` would hit "permission denied".
-        "$VPN" app nord installed \
-          && note "NordVPN installed — log out and back in once, then VPN ▸ Connect: NordVPN signs you in"
-        return 0
-      fi
       note "Installing the $label app…"
       if pkexec "$VPN" app "$name" install; then
         "$VPN" app "$name" open || true
@@ -197,9 +173,7 @@ do_action() {
     vpn-connect)
       case "${2:-}" in
         proton)    vpn_connect proton "Proton VPN" ;;
-        surfshark) vpn_connect surfshark "Surfshark" ;;
-        nord)      vpn_connect nord "NordVPN" ;;
-        *)         echo "usage: veloguard-guard-menu do vpn-connect proton|surfshark|nord" >&2; return 2 ;;
+        *)         echo "usage: veloguard-guard-menu do vpn-connect proton" >&2; return 2 ;;
       esac ;;
     vpn-off)      vpn_off ;;
     vpn-import)   "$VPN_UI" import ;;

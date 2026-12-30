@@ -20,8 +20,7 @@ if command -v ip >/dev/null 2>&1; then
   vpn_iface="$(ip -br link show type wireguard 2>/dev/null \
     | awk 'NR==1{sub(/@.*/,"",$1); print $1}')"
 fi
-# …or a provider app's tunnel (Proton/Nord/Surfshark run theirs through
-# NetworkManager). A plain tun device only counts when it carries the default
+# …or Proton's app tunnel (it runs through NetworkManager). A plain tun device only counts when it carries the default
 # route — Tailscale, ZeroTier or a VM's tap is a tun too, and must not hide
 # the untrusted-Wi-Fi alarm.
 # Only TYPE and DEVICE are asked for — never the connection NAME: it's the

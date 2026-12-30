@@ -39,7 +39,7 @@ import {CheckBox} from 'resource:///org/gnome/shell/ui/checkBox.js';
 
 const PENDING = '/var/lib/veloguard/staged-kernel/pending.json';
 const ARM = ['pkexec', '/usr/local/bin/veloguard-arm-offline-update'];
-const PROVIDERS = [['Proton VPN', 'proton'], ['Surfshark', 'surfshark'], ['NordVPN', 'nord']];
+const PROVIDERS = [['Proton VPN', 'proton']];   // the one provider app VeloGuard supports
 
 const DBUS_IFACE = `
 <node>

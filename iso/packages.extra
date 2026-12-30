@@ -34,9 +34,8 @@ clamav
 firecracker
 squashfs-tools
 # Proton VPN's official app + CLI (Arch repos): sign in once in the app and
-# `veloguard-vpn connect proton` / auto-protect connect through it. NordVPN
-# (AUR, pinned) and Surfshark (Flathub) are added by the installer's
-# shellprocess@veloguardagents step (provision/install-vpn-apps.sh).
+# `veloguard-vpn connect proton` / auto-protect connect through it. Proton is
+# the one VPN provider VeloGuard supports.
 proton-vpn-gtk-app
 proton-vpn-cli
 

@@ -135,10 +135,17 @@ class VpnApps(unittest.TestCase):
         self.assertTrue(executor.VPN_HELPER.endswith("/bin/veloguard-vpn"))
 
     def test_default_target_follows_the_default_app(self):
-        Path(self.default_app).write_text("nord\n")
+        Path(self.default_app).write_text("proton\n")
         self.assertEqual(self.plan(None), f"[dry-run] {executor.VPN_HELPER} connect veloguard")
         Path(self.default_app).write_text("../../tmp/x\n")      # junk → plain WireGuard path
         self.assertEqual(self.plan(None), "[dry-run] wg-quick up veloguard")
+
+    def test_a_dropped_provider_left_as_default_is_no_app(self):
+        # An older VeloGuard could leave NordVPN or Surfshark as the default
+        # app; Proton is the only one now, so the WireGuard default protects.
+        for gone in ("nord", "surfshark"):
+            Path(self.default_app).write_text(f"{gone}\n")
+            self.assertEqual(self.plan(None), "[dry-run] wg-quick up veloguard")
 
     def test_default_app_is_asked_before_the_wireguard_default(self):
         # Both exist after an app connect: auto-protect must go through the
@@ -149,7 +156,9 @@ class VpnApps(unittest.TestCase):
         self.assertEqual(self.plan(None), f"[dry-run] {executor.VPN_HELPER} connect veloguard")
 
     def test_non_app_names_never_reach_the_helper(self):
-        self.assertEqual(self.plan("mullvad"), "[dry-run] wg-quick up mullvad")
+        self.assertEqual(self.plan("homewg"), "[dry-run] wg-quick up homewg")
+        # the dropped provider apps are plain WireGuard profile names now
+        self.assertEqual(self.plan("nord"), "[dry-run] wg-quick up nord")
 
 
 class StateDirModes(unittest.TestCase):
@@ -181,13 +190,13 @@ _SYSBIN: Path | None = None
 
 def sysbin_without_vpn_apps() -> Path:
     """/usr/bin (and /bin) as a test sees them: every tool except the real VPN
-    apps, so a machine with ProtonVPN or NordVPN installed tests like one
-    without — the stubs decide. Built once per run, symlinks only."""
+    app, so a machine with Proton VPN installed tests like one without — the
+    stubs decide. Built once per run, symlinks only."""
     global _SYSBIN
     if _SYSBIN is None:
         import atexit
         import shutil
-        hide = {"protonvpn", "protonvpn-app", "nordvpn", "flatpak"}
+        hide = {"protonvpn", "protonvpn-app"}
         d = Path(tempfile.mkdtemp(prefix="vg-sysbin-"))
         atexit.register(shutil.rmtree, d, True)
         for src in (Path("/usr/bin"), Path("/bin")):
@@ -339,15 +348,20 @@ class VpnHelperApps(unittest.TestCase):
         self.assertEqual(self.run_vpn("drop-auto").stdout.strip(), "kept")
         self.assertTrue(tun.exists())
 
-    def test_surfshark_only_counts_as_up_with_its_tunnel_active(self):
+    def test_dropped_providers_are_only_profile_names(self):
+        # Proton is the one provider app: "nord"/"surfshark" never run their
+        # apps any more — without a WireGuard profile of that name it's code 2.
+        self.stub("nordvpn", 'echo "Status: Connected"')       # stubs log their calls
         self.stub("flatpak", 'exit 0')
-        self.stub("nmcli", 'exit 0')                         # nothing active
-        self.assertEqual(self.run_vpn("connect", "surfshark").returncode, 5)
-        self.stub("nmcli", 'echo "wireguard:Surfshark WireGuard"')     # -t -f TYPE,NAME
-        self.assertEqual(self.run_vpn("connect", "surfshark").returncode, 0)
-        # A Wi-Fi NAMED like a tunnel is still Wi-Fi (nmcli escapes its ':').
-        self.stub("nmcli", 'echo "802-11-wireless:Surfshark\\:wireguard"')
-        self.assertEqual(self.run_vpn("connect", "surfshark").returncode, 5)
+        self.stub("nmcli", 'echo "wireguard:Surfshark WireGuard"')
+        for gone in ("nord", "surfshark"):
+            r = self.run_vpn("connect", gone)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn(f"import <file> {gone}", r.stderr)
+            self.assertEqual(self.run_vpn("app", gone, "install").returncode, 1)
+        calls = self.calls.read_text() if self.calls.exists() else ""
+        self.assertNotIn("nordvpn", calls)
+        self.assertNotIn("flatpak", calls)
 
     def wg_setup(self, *names, up=""):
         """WireGuard profiles in the temp WG dir + stub wg/wg-quick/timeout."""
@@ -371,31 +385,31 @@ class VpnHelperApps(unittest.TestCase):
         self.assertEqual(self.default_app.read_text().strip(), "proton")
 
     def test_preserved_default_gets_a_connectable_name(self):
-        self.wg_setup("veloguard", "mullvad")          # a REAL veloguard.conf + a named one
+        self.wg_setup("veloguard", "homewg")          # a REAL veloguard.conf + a named one
         self.default_app.write_text("proton\n")
-        r = self.run_vpn("connect", "mullvad")
+        r = self.run_vpn("connect", "homewg")
         self.assertEqual(r.returncode, 0, r.stderr)
         wg = self.d / "wireguard"
         self.assertTrue((wg / "vg-imported.conf").is_file())      # ≤15 chars: wg-quick accepts it
-        self.assertEqual(os.readlink(wg / "veloguard.conf"), str(wg / "mullvad.conf"))
+        self.assertEqual(os.readlink(wg / "veloguard.conf"), str(wg / "homewg.conf"))
         self.assertFalse(self.default_app.exists())                # a named profile is the default now
 
     def test_app_connect_takes_wireguard_down_and_restores_it_on_failure(self):
-        self.wg_setup("mullvad", up="mullvad")
+        self.wg_setup("homewg", up="homewg")
         self.stub("protonvpn", 'case "$1" in status) echo "Status: Disconnected";;\n'
                   'connect) echo "Connection failed."; exit 1;; esac')
         self.assertEqual(self.run_vpn("connect", "proton").returncode, 1)
         calls = self.calls.read_text()
-        self.assertIn("wg-quick down mullvad", calls)               # one tunnel at a time
-        self.assertIn("wg-quick up mullvad", calls)                 # …and it came back
+        self.assertIn("wg-quick down homewg", calls)               # one tunnel at a time
+        self.assertIn("wg-quick up homewg", calls)                 # …and it came back
 
     def test_wireguard_failure_brings_the_app_tunnel_back(self):
         # Proton (CLI) carries the traffic; a WireGuard connect tears it down,
         # its tunnel turns out dead → Proton must come back, not "no VPN".
-        self.wg_setup("mullvad")
+        self.wg_setup("homewg")
         self.stub("timeout", "exit 1")                 # the connectivity probe fails
         self.stub("protonvpn", 'case "$1" in status) echo "Status: Connected";; esac')
-        r = self.run_vpn("connect", "mullvad")
+        r = self.run_vpn("connect", "homewg")
         self.assertEqual(r.returncode, 4, r.stderr)
         calls = self.calls.read_text()
         self.assertIn("protonvpn disconnect", calls)

@@ -147,8 +147,8 @@ connect (NetworkManager dispatcher `provision/veloguard-nm-dispatcher`).
 
 **The VPN exit is a real endpoint, not peer-relay.** Routing users through each
 other (the Hola model) makes every user liable for strangers' traffic — we don't
-do that. Set a backend with `bin/veloguard-vpn` (Proton free tier, self-hosted,
-Mullvad/Surfshark), with **Tor** as the fallback.
+do that. Set a backend with `bin/veloguard-vpn` (Proton VPN — its app or its
+WireGuard configs — or your own WireGuard server), with **Tor** as the fallback.
 
 **AI memory** (`guardd/memory.py`) — SQLite trust store (networks, processes,
 prefs; always on) + optional **ChromaDB** for semantic recall of past decisions

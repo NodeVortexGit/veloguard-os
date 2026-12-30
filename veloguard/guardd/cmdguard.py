@@ -70,7 +70,7 @@ _RULES: list[tuple[str, str, str]] = [
      "stops or disables a VeloGuard service or the firewall"),
     ("deny", r"\bnft\b.*\b(flush\s+ruleset|(delete|flush|destroy)\s+table\s+(inet\s+)?veloguard)",
      "flushes the firewall or deletes the guard's nftables table"),
-    ("deny", r"\b(pkill|killall|kill)\b.*\b(veloguard|guardd|nordvpnd)\b",
+    ("deny", r"\b(pkill|killall|kill)\b.*\b(veloguard|guardd)\b",
      "kills the guard (or the VPN daemon)"),
     ("deny", r"\b(journalctl\b.*--vacuum|auditctl\s+-[de])",
      "erases or stops the system's audit trail"),

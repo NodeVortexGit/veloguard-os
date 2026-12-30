@@ -1,5 +1,5 @@
 # VeloGuardOS: after any upgrade, check that the packages pacman doesn't
-# update itself (the Hyprland fork, Albert, NordVPN) still load their libraries.
+# update itself (the Hyprland fork, Albert) still load their libraries.
 [Trigger]
 Operation = Install
 Operation = Upgrade
