@@ -1,0 +1,15 @@
+[package]
+name = "veloguard-fleet"
+version = "0.2.0"
+edition = "2024"
+description = "VeloGuardOS fleet: your main computer controls your other machines over SSH, one way"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[[bin]]
+name = "veloguard-fleet"
+path = "src/main.rs"

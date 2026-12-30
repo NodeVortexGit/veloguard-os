@@ -99,13 +99,15 @@ _RULES: list[tuple[str, str, str]] = [
      "loosens permissions on system files (or sets setuid)"),
     ("warn", r"\b(nc|ncat|socat)\b.*\s-(e|c)\b|/dev/tcp/",
      "opens a remote shell"),
+    ("warn", r"\bveloguard-fleet\b.*\b(run|shell|update|renew|init|join|leave)(\s|$)",
+     "acts on the other machines in your fleet (or changes which machine controls them)"),
 ]
 # Zero trust for data: where credentials live. Reading them is put to the
 # person (an agent rarely needs to; an injected one always wants to).
 SECRET_PATHS = (
     r"\.ssh/(id_|.*_key\b|.*\.pem)", r"\.ssh/?(\s|$|\*)", r"\.gnupg(/|\s|$)", r"\.local/share/keyrings/", r"\.password-store/",
     r"/etc/(shadow|gshadow|sudoers)", r"\.netrc\b", r"\.git-credentials", r"\.docker/config\.json",
-    r"\.aws/credentials", r"\.config/gcloud/", r"\.kube/config",
+    r"\.aws/credentials", r"\.config/gcloud/", r"\.kube/config", r"\.ssh/veloguard-fleet", r"/etc/veloguard/fleet/",
     r"\.claude/\.credentials\.json", r"\.codex/auth\.json", r"\.kimi-code/(credentials|auth|oauth)",
     r"\.hermes/\.env", r"\.openclaw/(credentials|auth|secrets)", r"\.config/veloguard/credentials\.json",
     r"/var/lib/veloguard/.*(key|secret|credential)", r"/etc/wireguard/", r"/var/lib/private/",
