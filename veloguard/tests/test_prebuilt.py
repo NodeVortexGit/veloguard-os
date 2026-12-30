@@ -43,6 +43,24 @@ class Prebuilt(unittest.TestCase):
         self.assertEqual({f"veloguard-{t}" for t in tools}, set(re.findall(r"^  (veloguard-\S+)", listed, re.M)))
 
 
+class HyprMigrate(unittest.TestCase):
+    """An account from before Hyprland read only Lua."""
+
+    def test_keeps_the_persons_settings_and_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Path(d) / ".config/hypr"; h.mkdir(parents=True)
+            (h / "hyprland.conf").write_text("source = /usr/share/veloguard/desktop/hypr/envs.conf\nbind = SUPER, Z, exec, zed\n")
+            (h / "input.conf").write_text("input {\n  kb_layout = us,bg\n}\nwindowrule = float, x\n")
+            run = lambda: subprocess.run([program("veloguard-hypr-migrate"), "--dir", d, str(REPO / "desktop/skel/.config/hypr"),
+                                          str(REPO / "desktop/defaults/hypr/legacy-skel")], capture_output=True, text=True, check=True).stdout
+            self.assertIn("1 file(s) need a look", run())
+            self.assertIn('kb_layout = "us,bg"', (h / "input.lua").read_text())
+            self.assertIn("-- windowrule = float, x", (h / "input.lua").read_text())
+            self.assertIn('hl.bind("SUPER + Z", hl.dsp.exec_cmd("zed"))', (h / "hyprland.lua").read_text())
+            self.assertIn("kb_layout = us,bg", (h / "input.conf").read_text())        # the original stays
+            self.assertIn("left alone", run())                                        # once
+
+
 class KimiUsage(unittest.TestCase):
     """Against a stand-in Kimi Code with a local server of its own."""
 

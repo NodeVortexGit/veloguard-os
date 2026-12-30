@@ -6,11 +6,14 @@
 //! and aarch64 alike. What each tool does is at the top of its own file.
 //! (c) VeloGuardOS — IVELINYTBG1
 mod bar;
+mod clean_config;
 mod glob;
+mod hypr_migrate;
 mod kimi;
 mod netid;
 mod usage;
 mod util;
+mod voice;
 mod x11;
 
 type Tool = fn(&[String]) -> i32;
@@ -18,8 +21,11 @@ type Tool = fn(&[String]) -> i32;
 const TOOLS: &[(&str, &str, Tool)] = &[
     ("veloguard-ai-usage", "how much every AI agent used today, and each plan's limits", usage::main),
     ("veloguard-bar", "the bar's buttons for polybar and the Xfce panel", bar::main),
+    ("veloguard-clean-config-buttons", "VeloGuard's buttons in Clean Config's quick panel", clean_config::main),
+    ("veloguard-hypr-migrate", "Hyprland accounts from hyprland.conf to Lua", hypr_migrate::main),
     ("veloguard-kimi-usage", "Kimi Code's plan usage, from its own local server", kimi::main),
     ("veloguard-netid", "which network this machine is on, as the guard sees it", netid::main),
+    ("veloguard-voice", "Hey Guard: its pop-up, Voice ID, on and off", voice::main),
 ];
 
 fn main() -> std::process::ExitCode {
@@ -41,7 +47,7 @@ fn main() -> std::process::ExitCode {
         None => {
             eprintln!("veloguard-tools NAME [ARGS…]");
             for (n, what, _) in TOOLS {
-                eprintln!("  {n:<22} {what}");
+                eprintln!("  {n:<31} {what}");
             }
             std::process::ExitCode::from(2)
         }

@@ -48,7 +48,8 @@ and not group/world-writable.
 | (new) the hardware plan                 | hw/ (veloguard-hwplan)   | **new** — which driver/firmware packages this machine needs, offline (devices → modules.alias → modinfo firmware → pacman's file lists; plan.toml rules); the installer drops the rest |
 | guardd/cmdguard.py                      | src/cmdguard.rs (bin veloguard-check) | **ported** — `check-command` (every agent hook) and MCP service_control; RustCmdGuard compares stdout + exit code with Python over ~2,000 commands/paths; ~3 ms vs ~63 ms a call. Python kept: the root helper and guard_hook.py import it in-process |
 | bin/veloguard-netid, desktop/bin/veloguard-bar, -ai-usage, -kimi-usage | tools/ (veloguard-tools) | **ported, Python deleted** — 132 runs compared with the Python on a made-up machine before it went |
-| desktop/bin/veloguard-voice, -hypr-migrate, provision/veloguard-clean-config-buttons, sysdeploy.py | — | **next** (tools/) |
+| desktop/bin/veloguard-voice, -hypr-migrate, provision/veloguard-clean-config-buttons | tools/ | **ported, Python deleted** — 29 migrated files, the quick panel and 14 voice runs compared with the Python first |
+| provision/sysdeploy.py                  | —                        | with the updater: older updaters call it by this path (`python3 -I …/sysdeploy.py`), so a stub stays there for a while |
 | bin/veloguard-elevate-root              | —                        | then (cmdguard is in Rust now) |
 | agent hooks (guard_hook.py, register.ts)| —                        | then: one `veloguard-hook` binary; deletes cmdguard.py with the root helper |
 | dispatch, actions, policy, authchan, executor | —                  | then: the guard actions (off the bridge) |

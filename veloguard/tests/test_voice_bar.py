@@ -257,7 +257,6 @@ class Anchor(unittest.TestCase):
         self.assertEqual(self.anchor(stubs={"i3-msg": "exit 1"}, I3SOCK="x"), ("top", 0, 0))      # no i3 to ask
 
 
-@unittest.skipIf(shutil.which("python3") is None, "needs python3")
 class VoiceToggle(unittest.TestCase):
     """`veloguard-voice toggle` asks the desktop's pop-up: GNOME's extension
     over D-Bus, else Quickshell's IPC."""
@@ -273,7 +272,7 @@ class VoiceToggle(unittest.TestCase):
                 (b / name).write_text(f"#!/bin/sh\n{body}\n")
                 (b / name).chmod(0o755)
             env = {"PATH": f"{b}:/usr/bin:/bin", "HOME": d, "XDG_RUNTIME_DIR": d}
-            r = subprocess.run(["python3", str(DESKTOP / "bin/veloguard-voice"), "toggle"], capture_output=True,
+            r = subprocess.run([program("veloguard-voice"), "toggle"], capture_output=True,
                                text=True, env=env, timeout=30, check=False)
             return r, (log.read_text() if log.exists() else "")
 

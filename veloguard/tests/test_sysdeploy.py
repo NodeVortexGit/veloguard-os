@@ -280,7 +280,13 @@ class Layout(unittest.TestCase):
             self.assertEqual(os.readlink(root / "usr/local/bin/veloguard-update"),
                              "/opt/veloguard/bin/veloguard-update")
             self.assertFalse((root / "usr/local/bin/veloguard-upgrade").is_symlink())   # folded into it
-            self.assertTrue(os.access(root / "usr/local/bin/veloguard-voice", os.X_OK))
+            # every tool on PATH leads to a program this release lays out
+            links = [l for l in (root / "usr/local/bin").iterdir() if l.is_symlink()]
+            self.assertIn("veloguard-voice", [l.name for l in links])
+            for link in links:
+                to = os.readlink(link)
+                if to.startswith("/opt/veloguard/"):
+                    self.assertTrue(os.access(root / to.lstrip("/"), os.X_OK), f"{mode}: {link.name} → {to}")
 
     def test_nothing_it_lays_out_is_on_the_deny_list(self):
         for name in ("installed", "vm-installed"):
