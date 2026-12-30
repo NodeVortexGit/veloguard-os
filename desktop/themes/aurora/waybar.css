@@ -1,0 +1,17 @@
+/* Aurora theme — Waybar colours: deep navy glass, the shield's blue and cyan */
+@define-color background rgba(7, 10, 22, 0.66);
+@define-color solid #070a16;
+@define-color foreground #e3e9ff;
+@define-color accent #4f7cff;
+@define-color accent2 #3ad7ff;
+@define-color muted #6d7899;
+@define-color ok #5ef0b0;
+@define-color warn #ffb547;
+@define-color alert #ff5d7a;
+
+/* Aurora's own touch: the shield's orange edge under the bar, and on the
+   VeloGuard button (selectors more specific than style.css's, so they win) */
+window#waybar.top { border-bottom: 1px solid alpha(#ff8a3d, 0.35); }
+window#waybar #custom-veloguard {
+  background-image: linear-gradient(135deg, #4f7cff, #3ad7ff 70%, #ff8a3d);
+}

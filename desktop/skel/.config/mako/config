@@ -4,12 +4,15 @@
 anchor=top-right
 group-by=app-name,summary,body
 default-timeout=5000
-width=420
-outer-margin=20
-padding=10,15
+width=400
+outer-margin=12
+margin=8
+padding=12,16
 border-size=2
-max-icon-size=32
-font=sans-serif 14px
+max-icon-size=40
+border-radius=12
+icon-location=left
+font=Noto Sans 13.5px
 
 # Fallback colors, then the active theme's (created/updated by `veloguard-theme`).
 # The include MUST stay up here in the global section: inside a [criteria]

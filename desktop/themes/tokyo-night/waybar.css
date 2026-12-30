@@ -2,3 +2,10 @@
 @define-color background #1a1b26;
 @define-color foreground #c0caf5;
 @define-color accent #7aa2f7;
+/* the rest of the palette the bar uses (Tokyo Night's own colours) */
+@define-color solid #16161e;
+@define-color accent2 #7dcfff;
+@define-color muted #565f89;
+@define-color ok #9ece6a;
+@define-color warn #e0af68;
+@define-color alert #f7768e;

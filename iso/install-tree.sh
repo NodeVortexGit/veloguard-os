@@ -166,7 +166,7 @@ if src "$SRC/owner"; then
 fi
 # the active theme on the very first login (useradd copies /etc/skel, links too)
 mkdir -p "$R/etc/skel/.config/veloguard"
-ln -sfn /usr/share/veloguard/themes/frost "$R/etc/skel/.config/veloguard/current"
+ln -sfn /usr/share/veloguard/themes/aurora "$R/etc/skel/.config/veloguard/current"
 
 # 6. the guard's tools on PATH (the launcher cd's into /opt/veloguard)
 for b in veloguard veloguard-install veloguard-install-gui veloguard-vpn veloguard-vpn-ui \

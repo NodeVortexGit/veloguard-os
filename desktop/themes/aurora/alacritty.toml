@@ -1,0 +1,32 @@
+# Aurora theme — alacritty colors (no opacity here: Hyprland sets it)
+[colors.primary]
+background = "#070a16"
+foreground = "#e3e9ff"
+
+[colors.cursor]
+text = "#070a16"
+cursor = "#3ad7ff"
+
+[colors.selection]
+background = "#2a3f86"
+foreground = "#ffffff"
+
+[colors.normal]
+black   = "#0d1224"
+red     = "#ff5d7a"
+green   = "#5ef0b0"
+yellow  = "#ffb547"
+blue    = "#4f7cff"
+magenta = "#a98bff"
+cyan    = "#3ad7ff"
+white   = "#c9d3f2"
+
+[colors.bright]
+black   = "#6d7899"
+red     = "#ff8296"
+green   = "#8cf6c8"
+yellow  = "#ffcb78"
+blue    = "#7c9dff"
+magenta = "#c4adff"
+cyan    = "#7de6ff"
+white   = "#ffffff"

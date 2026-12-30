@@ -1,0 +1,8 @@
+/* Aurora theme — the quick panel (swaync control centre) and notifications:
+   deep navy glass, Hyprland blurs behind (layer rule "swaync-*"). */
+@define-color glass rgba(7, 10, 22, 0.62);
+@define-color glass-strong rgba(7, 10, 22, 0.84);
+@define-color fg #e3e9ff;
+@define-color muted #6d7899;
+@define-color accent #4f7cff;
+@define-color accent2 #3ad7ff;

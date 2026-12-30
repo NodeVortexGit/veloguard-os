@@ -7,45 +7,79 @@
   border-radius: 0;
   min-height: 0;
   font-family: 'JetBrainsMono Nerd Font', 'Noto Sans CJK JP', sans-serif;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
+/* the bar sits flush on the screen's edge (no gaps, by the person's choice);
+   inside it, each group of things is a pill of its own */
 window#waybar {
   background: @background;
   color: @foreground;
-  border-bottom: 1px solid alpha(@accent, 0.45);
+  border-bottom: 1px solid alpha(@accent, 0.30);
 }
 
 tooltip {
-  background: alpha(@solid, 0.92);
-  border: 1px solid @accent;
+  background: alpha(@solid, 0.94);
+  border: 1px solid alpha(@accent, 0.70);
+  border-radius: 10px;
   color: @foreground;
 }
-tooltip label { padding: 6px 8px; }
+tooltip label { padding: 7px 10px; }
 
-.modules-left, .modules-right { margin: 0 6px; }
+.modules-left, .modules-right { margin: 0 5px; }
 
+#custom-veloguard, #custom-voice, #workspaces, #window, #clock,
+#custom-ai-usage, #custom-guard, #language, #network, #bluetooth, #pulseaudio,
+#backlight, #power-profiles-daemon, #battery, #tray, #custom-expand-icon,
+#custom-notifications, #custom-quickpanel {
+  margin: 4px 2px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background-color: alpha(@solid, 0.40);
+  transition: background-color 160ms ease-in-out, color 160ms ease-in-out;
+}
+#custom-voice:hover, #clock:hover, #custom-guard:hover, #language:hover, #network:hover,
+#bluetooth:hover, #pulseaudio:hover, #backlight:hover, #power-profiles-daemon:hover,
+#battery:hover, #custom-notifications:hover, #custom-ai-usage:hover {
+  background-color: alpha(@accent, 0.28);
+}
+/* nothing focused: no empty pill for the window title */
+window#waybar.empty #window { background-color: transparent; }
+
+#workspaces { padding: 0 3px; }
 #workspaces button {
   all: initial;
+  font-family: 'JetBrainsMono Nerd Font', sans-serif;
+  font-size: 13px;
+  min-width: 18px;
   padding: 0 7px;
+  margin: 3px 1px;
+  border-radius: 7px;
   color: @muted;
+  transition: all 200ms ease-in-out;
 }
-#workspaces button.active { color: @accent2; }
+#workspaces button.active {
+  color: @solid;
+  background-image: linear-gradient(90deg, @accent, @accent2);
+  padding: 0 13px;
+}
 #workspaces button.empty { opacity: 0.45; }
-#workspaces button:hover { color: @foreground; background: alpha(@accent, 0.25); }
+#workspaces button.urgent { color: @solid; background-color: @alert; }
+#workspaces button:hover { color: @foreground; background-color: alpha(@accent, 0.30); }
 
-#window { color: @muted; padding: 0 10px; }
-#clock { font-weight: bold; padding: 0 12px; }
+#window { color: @muted; padding: 0 12px; }
+#clock { font-weight: bold; padding: 0 14px; letter-spacing: 0.3px; }
 
-#custom-veloguard { font-size: 15px; color: @accent2; padding: 0 10px 0 4px; }
-/* Hey Guard: the voice card hangs from the bar under it */
-#custom-voice { font-size: 14px; color: @foreground; padding: 0 9px; }
-#custom-voice:hover { color: @accent2; background: alpha(@accent, 0.25); }
-
-#custom-ai-usage, #custom-guard, #language, #network, #bluetooth, #pulseaudio,
-#backlight, #power-profiles-daemon, #battery, #tray, #custom-expand-icon, #custom-notifications, #custom-quickpanel {
-  padding: 0 9px;
+/* the shield: VeloGuard's own button, in its colours */
+#custom-veloguard {
+  font-size: 15px;
+  color: @solid;
+  background-image: linear-gradient(135deg, @accent, @accent2);
+  padding: 0 11px 0 9px;
 }
+/* Hey Guard: the voice card hangs from the bar under it */
+#custom-voice { font-size: 14px; color: @foreground; padding: 0 10px; }
+#custom-voice:hover { color: @accent2; }
 
 #custom-ai-usage { color: @accent2; }
 #custom-ai-usage.high { color: @warn; }
@@ -56,7 +90,7 @@ tooltip label { padding: 6px 8px; }
   background-size: 18px 18px;
   background-position: 9px center;
   padding-left: 33px;
-  color: @fg;
+  color: @foreground;
 }
 #custom-ai-usage.claude-code { background-image: url("/usr/share/veloguard/agents/icons/claude-code.png"); }
 #custom-ai-usage.codex       { background-image: url("/usr/share/veloguard/agents/icons/codex.png"); }
@@ -65,12 +99,13 @@ tooltip label { padding: 6px 8px; }
 
 #custom-quickpanel {
   font-size: 14px;
-  background: alpha(@accent, 0.35);
-  padding: 0 12px;
+  background-color: alpha(@accent, 0.38);
+  padding: 0 13px;
 }
-#custom-quickpanel:hover { background: alpha(@accent, 0.6); }
+#custom-quickpanel:hover { background-color: alpha(@accent, 0.62); }
 
 #network.disconnected, #bluetooth.off, #bluetooth.disabled, #pulseaudio.muted { color: @muted; }
+#battery.charging, #battery.plugged { color: @ok; }
 #battery.warning { color: @warn; }
 #battery.critical:not(.charging) { color: @alert; }
 #power-profiles-daemon.performance { color: @warn; }

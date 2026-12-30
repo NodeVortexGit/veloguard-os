@@ -1,0 +1,27 @@
+-- Aurora theme — Hyprland: the active window's edge in the shield's three
+-- colours (electric blue → cyan → orange), turning slowly; everything else
+-- stays out of the way. No gaps (the person's call), so no rounding either.
+local active = { colors = { "rgba(4f7cffff)", "rgba(3ad7ffff)", "rgba(ff8a3dff)" }, angle = 45 }
+local inactive = "rgba(1a2240cc)"
+hl.config({
+  general = { border_size = 2, col = { active_border = active, inactive_border = inactive } },
+  decoration = {
+    rounding = 0,
+    active_opacity = 0.94,
+    inactive_opacity = 0.86,
+    fullscreen_opacity = 1.0,
+    -- floating windows and pop-ups lift off the desk; tiled ones touch, so
+    -- their shadows are hidden by their neighbours anyway
+    shadow = { enabled = true, range = 22, render_power = 3, color = "rgba(02040acc)", offset = { 0, 6 } },
+    blur = {
+      enabled = true, size = 7, passes = 3, vibrancy = 0.24, vibrancy_darkness = 0.35,
+      noise = 0.014, contrast = 1.02, brightness = 0.82, new_optimizations = true,
+      ignore_opacity = true, xray = false, popups = true, special = true,
+    },
+  },
+  group = { col = { border_active = active, border_inactive = inactive,
+                    border_locked_active = active, border_locked_inactive = inactive } },
+})
+-- the edge's colours drift around the window (one turn every ~30 s: calm,
+-- and cheap — only the active border redraws)
+hl.animation({ leaf = "borderangle", enabled = true, speed = 300, bezier = "linear", style = "loop" })

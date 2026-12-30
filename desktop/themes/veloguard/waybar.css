@@ -2,3 +2,10 @@
 @define-color background #13203a;
 @define-color foreground #e6edf7;
 @define-color accent #33ccff;
+/* the rest of the palette the bar uses */
+@define-color solid #0b1424;
+@define-color accent2 #00ff99;
+@define-color muted #7a8aa6;
+@define-color ok #00ff99;
+@define-color warn #ffcc66;
+@define-color alert #ff6b81;
