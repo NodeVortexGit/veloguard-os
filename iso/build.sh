@@ -7,7 +7,8 @@
 #   pacman -Sy --needed archiso
 #   bash iso/build.sh            # the regular ISO  → ./out/veloguardos-*.iso
 #   bash iso/build.sh vm         # for virtual machines → ./out/veloguardos-vm-*.iso
-#   bash iso/build.sh all        # both, one after the other
+#   bash iso/build.sh gaming     # boots into Steam  → ./out/veloguardos-gaming-*.iso
+#   bash iso/build.sh all        # every flavour, one after the other
 #   (FLAVOUR=vm, OUT=…, WORK=…, PROFILE=… work too)
 #
 # A flavour is iso/flavours/<name>/: flavour.conf (which desktop is on the disc,
@@ -18,7 +19,7 @@ set -eu
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 FLAVOUR="${1:-${FLAVOUR:-regular}}"
 if [ "$FLAVOUR" = all ]; then
-  for f in regular vm; do FLAVOUR="$f" WORK="${WORK:-$REPO/work}/$f" bash "$0" "$f"; done
+  for f in regular vm gaming; do FLAVOUR="$f" WORK="${WORK:-$REPO/work}/$f" bash "$0" "$f"; done
   exit 0
 fi
 [[ "$FLAVOUR" =~ ^[a-z0-9][a-z0-9-]*$ ]] && [ -f "$REPO/iso/flavours/$FLAVOUR/flavour.conf" ] \
@@ -85,6 +86,15 @@ sed -i "s/Arch Linux/$TITLE/g" "$PROFILE"/efiboot/loader/entries/*.conf 2>/dev/n
   | awk '!seen[$0]++' > "$PROFILE/packages.x86_64.new"
 mv "$PROFILE/packages.x86_64.new" "$PROFILE/packages.x86_64"
 echo "  $FLAVOUR: $(wc -l < "$PROFILE/packages.x86_64") packages, desktop $DESKTOP ($DESKTOP_LIST)"
+
+# 3.4 32-bit packages (the gaming disc: Steam): multilib for the build and
+#     for the installed system's own pacman.conf (so its updates keep them)
+if [ "$(fconf MULTILIB no)" = yes ]; then
+  sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' "$PROFILE/pacman.conf"
+  install -d "$PROFILE/airootfs/etc"
+  cp "$PROFILE/pacman.conf" "$PROFILE/airootfs/etc/pacman.conf"
+  grep -q '^\[multilib\]' "$PROFILE/airootfs/etc/pacman.conf" || { echo "ERROR: couldn't enable multilib" >&2; exit 1; }
+fi
 
 # 3.5 local package repo: calamares (+ ckbcomp) — the GUI installer is not in
 #     Arch's official repos and Chaotic-AUR dropped it, so we build it from AUR
@@ -326,13 +336,14 @@ WALLH="$("$IM" "$WALLSRC" -format %h info: 2>/dev/null || echo 941)"
 
 # The driver depot (/opt/veloguard/drivers): drivers that must not be active
 # on the live disc but install offline when the hardware plan adds them —
-# broadcom-wl (its blacklists would break b43/brcmfmac users), and on discs
+# broadcom-wl-dkms (its blacklists would break b43/brcmfmac users; Arch has it
+# only as DKMS, so dkms and the kernel headers come along), and on discs
 # that carry it NVIDIA's driver (flavour.conf DRIVERS). The packages and
 # whatever they need that the disc doesn't carry, with Arch's signatures, as
 # a pacman repo (desktop/hardware/drivers.sh installs from it).
 DEPOT="$PROFILE/airootfs/opt/veloguard/drivers"
 mkdir -p "$DEPOT"
-read -r -a DRIVERS <<< "$(fconf DRIVERS "$([ "$HARDWARE" = yes ] && echo broadcom-wl)")"
+read -r -a DRIVERS <<< "$(fconf DRIVERS "$([ "$HARDWARE" = yes ] && echo broadcom-wl-dkms)")"
 if [ "${#DRIVERS[@]}" -eq 0 ]; then
   echo "  (no driver depot on the $FLAVOUR disc)"
 else

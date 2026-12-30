@@ -71,7 +71,7 @@ driver. **The installed system keeps only what its own devices need.**
   helper (`[bluetooth_helpers]`), not every vendor's.
 - **Driver packages follow `hardware/plan.toml`'s rules**: microcode by CPU
   vendor, Vulkan/VA-API by GPU vendor, NVIDIA's open driver for Turing and
-  newer, `broadcom-wl` only for wl-only chips, SOF firmware when an SOF audio
+  newer, `broadcom-wl-dkms` only for wl-only chips, SOF firmware when an SOF audio
   driver binds, thermald on Intel laptops, the sensor, fingerprint and
   Thunderbolt helpers when the hardware is there, each hypervisor's guest tools
   only in that hypervisor's VMs.
@@ -86,7 +86,7 @@ firmware, and ~400 MiB in a VM.
 
 The installer (`calamares-hardware.sh`) removes what the plan drops, installs
 what it adds from the disc's **driver depot** (`/opt/veloguard/drivers`: a
-local pacman repo with Arch's signatures — `broadcom-wl` on every hardware
+local pacman repo with Arch's signatures — `broadcom-wl-dkms` on every hardware
 disc, NVIDIA's driver where the flavour's `DRIVERS` carries it), and applies
 the hardware layer's settings — all offline. The first boot with a network
 (`veloguard-hardware.service`, `hardware/all.sh`) upgrades the system and

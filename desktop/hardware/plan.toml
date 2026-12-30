@@ -81,10 +81,12 @@ why = "NVIDIA GPU (Mesa's NVK)"
 
 # --- Wi-Fi: Broadcom chips with no in-kernel driver ---------------------------
 # broadcom-wl blacklists b43/brcmsmac/bcma, so it must never be on a machine
-# that doesn't need it — it comes from the driver cache, never installed live
+# that doesn't need it — it comes from the driver cache, never installed live.
+# Arch has it only as broadcom-wl-dkms: the depot carries dkms and the kernel
+# headers it builds against too
 [[rule]]
-keep = ["broadcom-wl"]
-add = ["broadcom-wl"]
+keep = ["broadcom-wl-dkms"]
+add = ["broadcom-wl-dkms", "linux-headers"]
 when = ["wifi_broadcom_wl"]
 why = "Broadcom Wi-Fi with no in-kernel driver"
 
