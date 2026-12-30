@@ -1,0 +1,23 @@
+# remove from airootfs!
+# Build time only (releng's zzzz99 hook deletes every hook carrying the line
+# above). archiso builds with SOURCE_DATE_EPOCH set, and fontconfig clamps
+# every folder's timestamp to it — so once the first font cache exists, its
+# "has this folder changed?" check always says no, and the fonts installed
+# after it (the Nerd Font the bar's icons come from, DejaVu, Noto) never make
+# it into the cache: the disc drew boxes instead of icons. Rebuild every
+# cache from scratch after fontconfig's own hook (this name sorts after
+# fontconfig.hook). (c) VeloGuardOS — IVELINYTBG1
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = etc/fonts/conf.d/*
+Target = usr/share/fonts/*
+Target = usr/share/fontconfig/conf.avail/*
+Target = usr/share/fontconfig/conf.default/*
+
+[Action]
+Description = Rebuilding every font cache (SOURCE_DATE_EPOCH hides changed folders)...
+When = PostTransaction
+Exec = /usr/bin/fc-cache -f -s
