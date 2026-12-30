@@ -1,0 +1,11 @@
+// VeloGuardOS: switching between the gaming (or TV) session and the desktop —
+// Steam's "Switch to Desktop", "Return to Gaming Mode" — needs no password
+// from the person sitting at the machine. veloguard-session-switch only
+// changes the session of an automatic login that is theirs already.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.policykit.exec" &&
+        action.lookup("program") == "/usr/local/bin/veloguard-session-switch" &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=VeloGuard TV
+Comment=The home-theater screen: big tiles you drive with a remote
+Exec=/usr/local/bin/veloguard-tv-session
+TryExec=qs
+Type=Application
+DesktopNames=Hyprland

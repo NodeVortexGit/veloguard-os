@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# veloguard-tv-session — the home-theater session: Hyprland with VeloGuard TV's
+# own config (desktop/defaults/tv/hyprland.lua): the launcher full screen, apps
+# full screen over it, a remote's keys (HDMI-CEC through veloguard-cec-keys;
+# IR and Bluetooth remotes are keyboards already).
+# (c) VeloGuardOS — IVELINYTBG1
+exec Hyprland --config /usr/share/veloguard/desktop/tv/hyprland.lua

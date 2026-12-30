@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# veloguard-tv-web URL — a web app on the big screen: Chromium in kiosk mode
+# with a TV's user agent (YouTube's /tv is its remote-friendly 10-foot site).
+# Back (Esc) leaves full screen; Home closes it.
+# (c) VeloGuardOS — IVELINYTBG1
+url="${1:-https://www.youtube.com/tv}"
+case "$url" in https://*|about:blank) ;; *) echo "veloguard-tv-web: https URLs only" >&2; exit 2 ;; esac
+b="$(command -v chromium || command -v brave || command -v google-chrome-stable)" || { notify-send "VeloGuard TV" "No browser on this machine"; exit 1; }
+exec "$b" --kiosk --ozone-platform-hint=auto --noerrdialogs --disable-session-crashed-bubble \
+  --user-data-dir="${XDG_CONFIG_HOME:-$HOME/.config}/veloguard-tv-web" \
+  --user-agent="Mozilla/5.0 (SMART-TV; Linux; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) 108.0.5359.1/7.0 TV Safari/537.36" \
+  "$url"

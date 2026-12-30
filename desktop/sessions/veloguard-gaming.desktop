@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=VeloGuard Gaming (Steam)
+Comment=Steam's gamepad UI as the whole screen, under gamescope — like a console
+Exec=/usr/local/bin/veloguard-gaming-session
+TryExec=gamescope
+Type=Application
+DesktopNames=gamescope

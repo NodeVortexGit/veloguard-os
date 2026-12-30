@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Return to VeloGuard TV
+Comment=Back to the home-theater screen (the session this machine starts in)
+Exec=sh -c 'pkexec /usr/local/bin/veloguard-session-switch veloguard-tv && hyprctl dispatch "hl.dsp.exit()"'
+TryExec=kodi
+Icon=video-display
+Categories=AudioVideo;

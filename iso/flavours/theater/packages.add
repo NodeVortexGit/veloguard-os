@@ -1,0 +1,15 @@
+# On top of iso/packages.extra + iso/packages.hardware, for the theater ISO.
+#
+# Kodi: the media centre (films, series, music, photos; speaks HDMI-CEC itself)
+kodi
+# the TV's own remote over HDMI-CEC (cec-client: veloguard-cec-keys), IR
+# remotes' keymaps (ir-keytable), and keys typed on the Wayland session (wtype)
+libcec
+v4l-utils
+wtype
+# web apps on the big screen in kiosk mode (YouTube's TV site, the web)
+chromium
+# hardware video decoding for 4K/HDR on every GPU vendor (the drivers are
+# packages.hardware's; these are the players' paths to them)
+libvdpau-va-gl
+gst-plugin-va

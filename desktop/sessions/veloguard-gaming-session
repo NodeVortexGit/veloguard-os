@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+#
+# veloguard-gaming-session — the gaming session: gamescope (Valve's
+# compositor, straight on the display) with Steam's gamepad UI as the only
+# thing on screen. Started by the display manager (veloguard-gaming.desktop).
+#
+# -steamos3 makes Steam offer "Switch to Desktop" in its power menu, which runs
+# steamos-session-select (VeloGuard's: the desktop for the next login, then
+# Steam quits and the display manager logs straight into it).
+# Steam quitting ends the session.
+# (c) VeloGuardOS — IVELINYTBG1
+set -u
+export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=gamescope
+# MangoHud's overlay on by Steam's per-game toggle, not forced on everything
+export MANGOHUD_CONFIGFILE="${MANGOHUD_CONFIGFILE:-/usr/share/veloguard/desktop/gaming/MangoHud.conf}"
+# the guard's desktop pieces that make sense here (notifications from the
+# guard stay quiet in a game; its services run regardless)
+LOG="${XDG_RUNTIME_DIR:-/tmp}/veloguard-gaming.log"
+args=(-e --xwayland-count 2 --adaptive-sync)
+# a refresh rate / resolution the person pinned (veloguard-gaming-session.conf)
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/veloguard/gaming.conf"
+if [ -r "$CONF" ]; then
+  # KEY=value lines, read — never sourced
+  w="$(sed -n 's/^WIDTH=\([0-9]\{3,5\}\)$/\1/p' "$CONF" | head -1)"
+  h="$(sed -n 's/^HEIGHT=\([0-9]\{3,5\}\)$/\1/p' "$CONF" | head -1)"
+  r="$(sed -n 's/^REFRESH=\([0-9]\{2,3\}\)$/\1/p' "$CONF" | head -1)"
+  [ -n "$w" ] && [ -n "$h" ] && args+=(-W "$w" -H "$h")
+  [ -n "$r" ] && args+=(-r "$r")
+fi
+exec gamescope "${args[@]}" -- steam -gamepadui -steamos3 >>"$LOG" 2>&1

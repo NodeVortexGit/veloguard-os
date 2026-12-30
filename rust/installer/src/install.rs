@@ -397,6 +397,12 @@ fn desktop(cfg: &Config, r: &Runner, target: &Path) -> Res<()> {
     if let Some(l) = out.lines().rev().find(|l| l.starts_with("desktop step done") || l.contains("first online boot")) {
         r.note(l.trim());
     }
+    // a disc that starts in a session of its own (gaming: Steam) logs straight into it
+    if let Ok(o) = r.chroot(target, "bash", &[&format!("{PROVISION}/flavour-session.sh"), &cfg.user.name], &[])
+        && let Some(l) = o.lines().find(|l| l.starts_with("automatic login"))
+    {
+        r.note(l.trim());
+    }
     Ok(())
 }
 

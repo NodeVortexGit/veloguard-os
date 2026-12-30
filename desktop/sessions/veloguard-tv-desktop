@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# veloguard-tv-desktop — VeloGuard TV's "Desktop" tile: the next login is the
+# VeloGuard Hyprland desktop, and this session ends so the automatic login
+# takes you there (its "Return to TV" — veloguard-session-switch veloguard-tv —
+# brings the TV back).
+# (c) VeloGuardOS — IVELINYTBG1
+pkexec /usr/local/bin/veloguard-session-switch hyprland || { notify-send "VeloGuard TV" "Couldn't switch to the desktop"; exit 1; }
+hyprctl dispatch 'hl.dsp.exit()' >/dev/null 2>&1

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Return to Gaming Mode
+Comment=Back to Steam's gamepad UI (the session this machine starts in)
+Exec=/usr/local/bin/steamos-session-select gamescope
+TryExec=gamescope
+Icon=steam
+Categories=Game;

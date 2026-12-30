@@ -1,0 +1,22 @@
+# On top of iso/packages.extra + iso/packages.hardware, for the gaming ISO.
+#
+# Steam, and the session that starts it (desktop/sessions: gamescope runs
+# Steam's gamepad UI as the whole screen)
+steam
+gamescope
+# 32-bit Vulkan and GL for every GPU vendor (Steam and most games are 32-bit
+# underneath); NVIDIA's comes with its driver from the depot
+lib32-mesa
+lib32-vulkan-intel
+lib32-vulkan-radeon
+lib32-vulkan-nouveau
+lib32-pipewire
+lib32-libpulse
+# the overlay (FPS, temperatures) and CPU/GPU performance mode while playing
+mangohud
+lib32-mangohud
+gamemode
+lib32-gamemode
+# fonts Steam's UI falls back on (Latin, CJK)
+ttf-liberation
+wqy-zenhei
