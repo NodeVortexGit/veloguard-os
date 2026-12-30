@@ -20,9 +20,6 @@ text-color=#ffffff
 border-color=#33ccff
 include=~/.config/veloguard/current/mako.ini
 
-[app-name=Spotify]
-invisible=1
-
 [mode=do-not-disturb]
 invisible=true
 

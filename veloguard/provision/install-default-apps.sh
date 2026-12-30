@@ -4,8 +4,9 @@
 #
 # Browser: Brave (NOT Firefox). Plus the everyday basics, mostly as Flatpaks so
 # they're identical across whatever base distro the image is built on:
-#   Brave · Discord · Dolphin (files) · Viber · ZapZap (WhatsApp) · LibreOffice
-#   · Transmission · Waydroid (Android apps) · GNOME Software + Flatpak
+#   Brave · Tor Browser · Discord · Dolphin (files) · Viber · ZapZap (WhatsApp)
+#   · LibreOffice · Transmission · Waydroid (Android apps) · GNOME Software + Flatpak
+# (No Spotify: Tor Browser took its place.)
 #
 #   sudo ./install-default-apps.sh
 #
@@ -141,6 +142,20 @@ install_waydroid() {
   command -v waydroid >/dev/null && say "Waydroid installed — first run: 'waydroid init' (downloads ~1GB Android image)"
 }
 
+# Tor Browser: the distribution's torbrowser-launcher (on the VeloGuard disc
+# already — iso/packages.extra) fetches the browser from the Tor Project and
+# checks its signature; where the distro has none, the same launcher from Flathub.
+install_tor_browser() {
+  command -v torbrowser-launcher >/dev/null && { say "Tor Browser launcher already present"; return 0; }
+  say "installing the Tor Browser launcher…"
+  if   command -v pacman  >/dev/null; then priv pacman -S --noconfirm --needed torbrowser-launcher && return 0
+  elif command -v dnf     >/dev/null; then priv dnf install -y torbrowser-launcher && return 0
+  elif command -v apt-get >/dev/null; then priv apt-get install -y torbrowser-launcher && return 0
+  fi
+  flatpak install -y --noninteractive --system flathub org.torproject.torbrowser-launcher \
+    || warn "Tor Browser not installed — sudo pacman -S torbrowser-launcher"
+}
+
 # --- 4. defaults: Brave browser + Dolphin file manager ---------------------
 set_defaults() {
   say "setting Brave as the default browser, Dolphin as the file manager (for $USER_NAME)…"
@@ -169,6 +184,7 @@ main() {
   ensure_flatpak
   install_flatpaks
   install_store
+  install_tor_browser
   install_waydroid
   set_defaults
   install_bulgarian_mode

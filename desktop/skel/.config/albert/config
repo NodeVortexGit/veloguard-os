@@ -107,9 +107,6 @@ enabled=true
 [python.x_window_switcher]
 enabled=true
 
-[spotify]
-enabled=true
-
 [ssh]
 enabled=true
 

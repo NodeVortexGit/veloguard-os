@@ -24,6 +24,9 @@ zram-generator
 wireguard-tools
 bubblewrap
 tor
+# Tor Browser, a default app (replaces Spotify): the launcher fetches the
+# browser from the Tor Project and checks its signature on first start
+torbrowser-launcher
 # veloguard watch: ClamAV scans every download (clamscan per batch, no daemon);
 # Firecracker runs suspicious samples in a no-network micro-VM (images built by
 # install-sandbox.sh --firecracker, which needs squashfs-tools)

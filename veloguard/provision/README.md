@@ -290,6 +290,7 @@ the everyday basics, mostly Flatpaks for cross-distro consistency:
 | App | Source | Role |
 |-----|--------|------|
 | **Brave** | `com.brave.Browser` | default browser |
+| **Tor Browser** | `torbrowser-launcher` (Arch, on the disc) | private browsing over Tor — replaces Spotify |
 | Discord | `com.discordapp.Discord` | chat |
 | **Dolphin** | `org.kde.dolphin` | default file manager |
 | Viber | `com.viber.Viber` | messaging |
