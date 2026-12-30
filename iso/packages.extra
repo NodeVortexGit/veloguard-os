@@ -55,6 +55,9 @@ sane
 sane-airscan
 simple-scan
 
+# GTK 4: the guard's approval dialog (veloguard-ask, rust/ask) is a GTK 4 app
+gtk4
+
 # AI agents as the guard's brain (agent plugins, desktop/agents/plugins): Codex
 # is in [extra]; the runtimes the others install with (npm for OpenClaw, uv for
 # Kimi Code) are on the disc so only the agents themselves need the network.

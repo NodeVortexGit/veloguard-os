@@ -63,13 +63,29 @@ main() {
   if [ -e /var/lib/pacman/db.lck ] && ! pgrep -x pacman >/dev/null 2>&1; then
     rm -f /var/lib/pacman/db.lck; log "removed a stale pacman lock"
   fi
-  # Keyring first (the one sanctioned partial update): the disc's
-  # archlinux-keyring predates every packager who joined since, and their
-  # packages would fail signature checks in the -Syu below.
-  pacman -Sy --noconfirm --needed archlinux-keyring >>"$LOG" 2>&1 || true
-  if ! pacman -Syu --noconfirm >>"$LOG" 2>&1; then
-    log "system sync/upgrade failed (offline?) — will retry on next boot"
-    exit 75
+  if [ "${VELOGUARD_HW_OFFLINE:-0}" = 1 ]; then
+    # the installer: what the disc's driver depot has, the settings — no
+    # network, no waiting; the first online boot finishes the rest
+    log "offline run (the installer): no system upgrade, the driver depot only"
+  else
+    # Keyring first (the one sanctioned partial update): the disc's
+    # archlinux-keyring predates every packager who joined since, and their
+    # packages would fail signature checks in the -Syu below.
+    pacman -Sy --noconfirm --needed archlinux-keyring >>"$LOG" 2>&1 || true
+    if ! pacman -Syu --noconfirm >>"$LOG" 2>&1; then
+      log "system sync/upgrade failed (offline?) — will retry on next boot"
+      exit 75
+    fi
+  fi
+
+  # What this machine's hardware plan adds (veloguard-hwplan): NVIDIA's driver
+  # for a GSP GPU, broadcom-wl, firmware for hardware plugged in since the
+  # install — from the disc's driver depot, else the network.
+  log "── drivers.sh"
+  if [ "${VELOGUARD_HW_OFFLINE:-0}" = 1 ]; then
+    bash "$HW_DIR/drivers.sh" --offline >>"$LOG" 2>&1 || log "   WARN: drivers.sh (offline) incomplete"
+  else
+    bash "$HW_DIR/drivers.sh" >>"$LOG" 2>&1 || log "   WARN: drivers.sh exited non-zero (continuing)"
   fi
 
   # Broadly-applicable driver/hardware scripts (order matters: network first).

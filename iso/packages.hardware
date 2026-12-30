@@ -1,0 +1,24 @@
+# VeloGuardOS — every driver a real machine might need, on the disc so the
+# installation never downloads one (discs with HARDWARE=yes in flavour.conf;
+# not the VM disc). The installer keeps only what THIS machine needs — the
+# hardware plan, desktop/hardware/plan.toml (veloguard-hwplan) — and removes
+# the rest from the new system. Firmware comes from releng's linux-firmware
+# (every family) plus sof-firmware.
+#
+# Graphics: Vulkan and video decoding for each GPU vendor (NVIDIA's own
+# driver is in the driver depot or fetched on the first online boot: it would
+# take over the live session on every NVIDIA machine, old ones included)
+vulkan-intel
+vulkan-radeon
+vulkan-nouveau
+intel-media-driver
+libva-intel-driver
+libva-utils
+# Sound cards whose firmware isn't in linux-firmware
+alsa-firmware
+# Laptops: power profiles (the bar's switch), Intel thermal management,
+# rotation/light sensors, fingerprint readers (Thunderbolt's bolt is releng's)
+power-profiles-daemon
+thermald
+iio-sensor-proxy
+fprintd

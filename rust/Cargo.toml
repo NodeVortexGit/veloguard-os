@@ -32,4 +32,4 @@ panic = "abort"
 strip = true
 
 [workspace]
-members = ["ask"]
+members = ["ask", "hw"]

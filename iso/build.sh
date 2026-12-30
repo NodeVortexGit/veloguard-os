@@ -72,6 +72,7 @@ sed -i "s/Arch Linux/$TITLE/g" "$PROFILE"/efiboot/loader/entries/*.conf 2>/dev/n
 {
   grep -vxF archinstall "$PROFILE/packages.x86_64" || true
   cat "$REPO/iso/packages.extra"
+  if [ "$HARDWARE" = yes ]; then cat "$REPO/iso/packages.hardware"; fi
   cat "$REPO/desktop/$DESKTOP_LIST"
   if [ -f "$FDIR/packages.add" ]; then cat "$FDIR/packages.add"; fi
 } | sed 's/#.*//; s/[[:space:]]//g; /^$/d' \
@@ -112,6 +113,36 @@ fi
 #      /usr/share/veloguard/repo there too.) What follows here is the live
 #      ISO's own business: which services are on, the live user, the art.
 bash "$REPO/iso/install-tree.sh" --src "$REPO" --root "$PROFILE/airootfs" --mode live --flavour "$FLAVOUR"
+
+# 4a. the Rust helpers (rust/PORTING.md): the agent command guard, the
+#     integrity checker, the MCP server, the approval dialog, the hardware
+#     plan. Built here so every disc carries them; the Python versions stay
+#     only as fallbacks for what isn't ported yet.
+command -v cargo >/dev/null || { echo "ERROR: cargo is missing (pacman -S rust) — the disc needs the Rust helpers" >&2; exit 1; }
+cargo build --release --locked --manifest-path "$REPO/rust/Cargo.toml" --workspace
+RB="$REPO/rust/target/release"
+install -Dm755 "$RB/veloguard-check"     "$PROFILE/airootfs/opt/veloguard/bin/veloguard-check"
+install -Dm755 "$RB/veloguard-integrity" "$PROFILE/airootfs/opt/veloguard/bin/veloguard-integrity"
+install -Dm755 "$RB/veloguard-mcp"       "$PROFILE/airootfs/opt/veloguard/bin/veloguard-mcp-rs"
+install -Dm755 "$RB/veloguard-ask"       "$PROFILE/airootfs/opt/veloguard/bin/veloguard-ask"
+install -Dm755 "$RB/veloguard-hwplan"    "$PROFILE/airootfs/opt/veloguard/bin/veloguard-hwplan"
+ln -sf /opt/veloguard/bin/veloguard-hwplan "$PROFILE/airootfs/usr/local/bin/veloguard-hwplan"
+
+# 4a'. the firmware index: which package holds each firmware file, for every
+#      firmware family in Arch's repos — so an installed system that dropped
+#      a family still knows which package to fetch when hardware needing it
+#      shows up (veloguard-hwplan --add)
+FWIDX="$PROFILE/airootfs/usr/share/veloguard/hardware/firmware-index.tsv"
+if pacman -Fy >/dev/null 2>&1; then
+  mapfile -t fwpkgs < <(pacman -Slq core extra 2>/dev/null | grep -E '^(linux-firmware-.+|sof-firmware|alsa-firmware)$' | sort -u)
+  { echo "# veloguard-hwplan firmware index: package<TAB>firmware name (iso/build.sh, $(date -u +%F))"
+    pacman -Fl "${fwpkgs[@]}" | awk '$2 ~ /^usr\/lib\/firmware\/.*[^\/]$/ {
+      n = $2; sub(/^usr\/lib\/firmware\//, "", n); sub(/\.(zst|xz|gz)$/, "", n); print $1 "\t" n }'
+  } > "$FWIDX"
+  echo "  firmware index: $(grep -vc '^#' "$FWIDX") files in ${#fwpkgs[@]} packages"
+else
+  echo "  (no firmware index: pacman -Fy failed — the repo's copy stays)"
+fi
 
 # 4b/5b. KEEP SCRIPTS EXECUTABLE: mkarchiso copies airootfs with
 # --no-preserve=mode and restores ONLY the paths listed in profiledef.sh's
@@ -285,21 +316,45 @@ WALLH="$("$IM" "$WALLSRC" -format %h info: 2>/dev/null || echo 941)"
   -background none -gravity center -extent 256x256 \
   "$PROFILE/airootfs/etc/calamares/branding/veloguardos/veloguard-icon.png" || true
 
-# wifi-on-any-hardware: stock the offline driver depot (the autodetect service
-# itself is in install-tree.sh) — broadcom-wl can't be preinstalled (its
-# blacklists would break b43/brcmfmac users), so autodetect installs it only
-# when a wl-only Broadcom chip is actually present.
-mkdir -p "$PROFILE/airootfs/opt/veloguard/drivers"
-if [ "$HARDWARE" != yes ]; then
-  echo "  (no Broadcom driver depot on the $FLAVOUR disc)"
-elif pacman -Sw --noconfirm --cachedir "$PROFILE/airootfs/opt/veloguard/drivers" broadcom-wl >/dev/null 2>&1; then
-  # -Sw downloads DEPENDENCIES too (incl. the 154MB 'linux' pkg) — keep only
-  # the wl driver itself; everything it depends on is already in the image.
-  find "$PROFILE/airootfs/opt/veloguard/drivers" -type f \
-       ! -name 'broadcom-wl-*.pkg.tar.zst' -delete
-  echo "  driver depot: $(ls "$PROFILE/airootfs/opt/veloguard/drivers")"
+# The driver depot (/opt/veloguard/drivers): drivers that must not be active
+# on the live disc but install offline when the hardware plan adds them —
+# broadcom-wl (its blacklists would break b43/brcmfmac users), and on discs
+# that carry it NVIDIA's driver (flavour.conf DRIVERS). The packages and
+# whatever they need that the disc doesn't carry, with Arch's signatures, as
+# a pacman repo (desktop/hardware/drivers.sh installs from it).
+DEPOT="$PROFILE/airootfs/opt/veloguard/drivers"
+mkdir -p "$DEPOT"
+read -r -a DRIVERS <<< "$(fconf DRIVERS "$([ "$HARDWARE" = yes ] && echo broadcom-wl)")"
+if [ "${#DRIVERS[@]}" -eq 0 ]; then
+  echo "  (no driver depot on the $FLAVOUR disc)"
 else
-  echo "  (broadcom-wl depot skipped — package unavailable)"
+  tdb="$(mktemp -d)"; mkdir -p "$tdb/sync"
+  cp /var/lib/pacman/sync/*.db "$tdb/sync/"
+  # every package the disc installs, and every package the drivers pull in
+  pacman -Sp --dbpath "$tdb" --print-format '%n' $(grep -vxE 'calamares|ckbcomp|hyprland-multicursor|albert|brother-dcpt530dw' "$PROFILE/packages.x86_64") \
+    2>/dev/null | sort -u > "$tdb/disc" || true
+  mapfile -t need < <(pacman -Sp --dbpath "$tdb" --print-format '%n' "${DRIVERS[@]}" 2>/dev/null | sort -u | comm -23 - "$tdb/disc")
+  if [ "${#need[@]}" -gt 0 ] && pacman -Sw --noconfirm --dbpath "$tdb" --cachedir "$DEPOT" "${need[@]}" >/dev/null 2>&1; then
+    # -Sw also fetched packages the disc already has: only the depot's own stay
+    for f in "$DEPOT"/*.pkg.tar.zst; do
+      n="$(bsdtar -xOf "$f" .PKGINFO | sed -n 's/^pkgname = //p')"
+      printf '%s\n' "${need[@]}" | grep -qxF "$n" || rm -f "$f"
+    done
+    # Arch's detached signatures, so the depot is verified like any repo
+    for f in "$DEPOT"/*.pkg.tar.zst; do
+      n="$(basename "$f")"
+      # -dd: the package's own URL, not its dependencies' first
+      url="$(pacman -Sp -dd --dbpath "$tdb" --print-format '%l' "$(bsdtar -xOf "$f" .PKGINFO | sed -n 's/^pkgname = //p')" 2>/dev/null | head -1)"
+      if [ "${url##*/}" = "$n" ] && curl -fsSL --retry 3 -o "$f.sig" "$url.sig"; then :; else
+        echo "ERROR: no signature for $n — the depot is installed with signatures required" >&2; exit 1
+      fi
+    done
+    repo-add -q --include-sigs "$DEPOT/veloguard-drivers.db.tar.gz" "$DEPOT"/*.pkg.tar.zst
+    echo "  driver depot: $(ls "$DEPOT" | grep -c 'pkg.tar.zst$') packages ($(du -sh "$DEPOT" | cut -f1)) for: ${DRIVERS[*]}"
+  else
+    echo "  (driver depot skipped — ${DRIVERS[*]} unavailable)"
+  fi
+  rm -rf "$tdb"
 fi
 
 # build stamp — lets veloguard-wifi-doctor (and humans) tell stale ISOs apart:

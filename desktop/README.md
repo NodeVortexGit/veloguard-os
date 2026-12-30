@@ -53,14 +53,52 @@ Hyprland 0.57 removed `hyprland.conf`: it reads only `~/.config/hypr/hyprland.lu
 - `hyprctl dispatch` takes Lua since 0.57 (`hl.dsp.exit()`), so scripts go
   through `veloguard-hypr dpms on|off|toggle` / `veloguard-hypr exit`.
 
-## Hardware / drivers (Omarchy-derived)
+## Hardware / drivers: only what this machine needs
 
-`hardware/all.sh` runs once on **first boot** (`veloguard-hardware.service`) and
-installs the drivers this machine actually needs — NVIDIA (matched to GPU gen),
-Vulkan (Intel/AMD), Broadcom Wi-Fi, Bluetooth, wireless reg-domain, F-keys,
-Synaptics touchpad — then regenerates the initramfs. Re-run any time with
-`sudo veloguard-hardware`. Derived from Omarchy's `install/hardware/` with its
-`omarchy-*` helpers reimplemented self-contained (`hardware/lib.sh`).
+The disc carries every driver a real machine might need — every firmware
+family, Vulkan and video decoding for Intel, AMD and NVIDIA (Mesa's NVK), CPU
+microcode for both vendors, laptop and VM helpers (`iso/packages.hardware`) —
+so the live session boots anything and the installation never downloads a
+driver. **The installed system keeps only what its own devices need.**
+
+`veloguard-hwplan` (Rust, `rust/hw`) decides, offline, in well under a second:
+
+- **Firmware is measured, not listed.** For every device in sysfs it finds the
+  kernel modules that bind it (the kernel's own `modules.alias`), follows their
+  dependencies, and collects the firmware files those modules declare. Every
+  installed package holding firmware is kept when it holds one of those files
+  and dropped otherwise. A USB Bluetooth radio counts only its own vendor's
+  helper (`[bluetooth_helpers]`), not every vendor's.
+- **Driver packages follow `hardware/plan.toml`'s rules**: microcode by CPU
+  vendor, Vulkan/VA-API by GPU vendor, NVIDIA's open driver for Turing and
+  newer, `broadcom-wl` only for wl-only chips, SOF firmware when an SOF audio
+  driver binds, thermald on Intel laptops, the sensor, fingerprint and
+  Thunderbolt helpers when the hardware is there, each hypervisor's guest tools
+  only in that hypervisor's VMs.
+- Nothing a kept package depends on is dropped; the `linux-firmware` meta
+  package goes when its families do. `linux-firmware-realtek` and `-mediatek`
+  always stay, for a USB Wi-Fi stick plugged in later (no network to fetch
+  firmware with otherwise).
+
+`veloguard-hwplan` prints the plan with a reason for every package
+(`--json`, `--drop`, `--add`). On a typical Intel laptop it drops ~150 MiB of
+firmware, and ~400 MiB in a VM.
+
+The installer (`calamares-hardware.sh`) removes what the plan drops, installs
+what it adds from the disc's **driver depot** (`/opt/veloguard/drivers`: a
+local pacman repo with Arch's signatures — `broadcom-wl` on every hardware
+disc, NVIDIA's driver where the flavour's `DRIVERS` carries it), and applies
+the hardware layer's settings — all offline. The first boot with a network
+(`veloguard-hardware.service`, `hardware/all.sh`) upgrades the system and
+fetches what the depot didn't have (NVIDIA's driver on discs without it); it
+runs `hardware/drivers.sh` too, which also installs firmware for hardware
+plugged in since the install, using the firmware index
+(`hardware/firmware-index.tsv`: which package holds each firmware file,
+rewritten by every ISO build). Re-run any time with `sudo veloguard-hardware`.
+
+The per-device scripts in `hardware/` are derived from Omarchy's
+`install/hardware/` (MIT), with its `omarchy-*` helpers reimplemented
+self-contained (`hardware/lib.sh`).
 
 ## Printing
 

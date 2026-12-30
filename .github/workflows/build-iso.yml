@@ -23,8 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install archiso
-        run: pacman -Sy --noconfirm --needed archiso
+      - name: Install archiso and the Rust toolchain
+        run: pacman -Syu --noconfirm --needed archiso rust git gtk4 pkgconf
 
       - name: Build the ${{ matrix.flavour }} ISO
         run: OUT=/tmp/out WORK=/tmp/work bash iso/build.sh ${{ matrix.flavour }}

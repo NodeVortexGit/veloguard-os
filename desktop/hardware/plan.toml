@@ -1,0 +1,138 @@
+# VeloGuardOS hardware plan — what an installed system keeps of the driver and
+# firmware packages the disc carries, by what the machine has.
+#
+# Read by veloguard-hwplan (rust/hw): the installer drops what it lists from
+# the new system (offline, nothing downloaded), and the installed system
+# re-plans when the hardware changes. `veloguard-hwplan` shows the plan for the
+# machine it runs on, with the reason for every package.
+#
+# FIRMWARE is measured, not listed: every installed package with files in
+# /usr/lib/firmware is kept when a driver bound to a device present here — or a
+# module that driver depends on — declares a file it holds, and dropped
+# otherwise. DRIVER packages follow the rules below: a package named in a
+# rule's `keep` stays when one of its rules holds, and goes otherwise. Nothing
+# else is ever touched, and nothing a kept package depends on is dropped.
+#
+# Facts (veloguard-hwplan prints them): laptop desktop vm battery cpu_intel
+# cpu_amd cpu_arm gpu_intel gpu_amd gpu_nvidia nvidia_gsp nvidia_legacy
+# hybrid_gpu wifi wifi_broadcom_wl bluetooth touchpad touchscreen sensors
+# fingerprint thunderbolt, virt_<hypervisor> (virt_kvm, virt_vmware…), and
+# `always`. A rule holds when every `when` fact is true, at least one `any`
+# fact is (if it lists any), no `unless` fact is, and — with `modules` — a
+# kernel module bound to a device here matches one of its patterns.
+
+[firmware]
+always = ["linux-firmware-whence", "wireless-regdb"]
+# A USB Wi-Fi stick plugged in after the install has no network to fetch its
+# firmware with: the two families most sticks use stay on every machine.
+spare = ["linux-firmware-realtek", "linux-firmware-mediatek"]
+
+# btusb depends on every vendor's Bluetooth helper. For a radio whose USB
+# vendor is one of these, only that vendor's helper (and its firmware) counts;
+# an OEM vendor id (Foxconn, IMC, Lite-On, …) keeps them all.
+[bluetooth_helpers]
+btintel = ["8087"]
+btrtl = ["0bda"]
+btmtk = ["0e8d"]
+btbcm = ["0a5c"]
+btqca = ["0cf3"]
+
+# --- CPU microcode (an early initrd image per vendor) ------------------------
+[[rule]]
+keep = ["intel-ucode"]
+when = ["cpu_intel"]
+why = "Intel CPU"
+
+[[rule]]
+keep = ["amd-ucode"]
+when = ["cpu_amd"]
+why = "AMD CPU"
+
+# --- graphics: Vulkan and video decoding, per GPU vendor ---------------------
+[[rule]]
+keep = ["vulkan-intel", "lib32-vulkan-intel", "intel-media-driver", "libva-intel-driver"]
+when = ["gpu_intel"]
+why = "Intel graphics"
+
+[[rule]]
+keep = ["vulkan-radeon", "lib32-vulkan-radeon"]
+when = ["gpu_amd"]
+why = "AMD graphics"
+
+# NVIDIA Turing and newer: the open kernel modules + NVIDIA's userspace (from
+# the disc's driver cache where the flavour carries it, else first boot)
+[[rule]]
+keep = ["nvidia-open", "nvidia-utils", "lib32-nvidia-utils", "libva-nvidia-driver"]
+add = ["nvidia-open", "nvidia-utils", "libva-nvidia-driver"]
+when = ["nvidia_gsp"]
+why = "NVIDIA GPU with GSP (Turing or newer)"
+
+[[rule]]
+keep = ["nvidia-prime"]
+add = ["nvidia-prime"]
+when = ["nvidia_gsp", "hybrid_gpu"]
+why = "hybrid graphics: prime-run puts an app on the NVIDIA GPU"
+
+# older NVIDIA (no GSP): Mesa's nouveau + NVK
+[[rule]]
+keep = ["vulkan-nouveau", "lib32-vulkan-nouveau"]
+when = ["gpu_nvidia"]
+why = "NVIDIA GPU (Mesa's NVK)"
+
+# --- Wi-Fi: Broadcom chips with no in-kernel driver ---------------------------
+# broadcom-wl blacklists b43/brcmsmac/bcma, so it must never be on a machine
+# that doesn't need it — it comes from the driver cache, never installed live
+[[rule]]
+keep = ["broadcom-wl"]
+add = ["broadcom-wl"]
+when = ["wifi_broadcom_wl"]
+why = "Broadcom Wi-Fi with no in-kernel driver"
+
+# --- audio --------------------------------------------------------------------
+# Intel's SOF DSP firmware is chosen at run time, so its drivers declare none
+[[rule]]
+keep = ["sof-firmware"]
+modules = ["snd_sof*", "snd_soc_sof*"]
+why = "Intel SOF audio DSP"
+
+# --- laptops and their sensors ------------------------------------------------
+[[rule]]
+keep = ["thermald"]
+when = ["cpu_intel", "laptop"]
+why = "Intel laptop: thermal management"
+
+[[rule]]
+keep = ["iio-sensor-proxy"]
+when = ["sensors"]
+why = "accelerometer / light sensor (2-in-1 rotation, auto brightness)"
+
+[[rule]]
+keep = ["fprintd"]
+when = ["fingerprint"]
+why = "fingerprint reader"
+
+[[rule]]
+keep = ["bolt"]
+when = ["thunderbolt"]
+why = "Thunderbolt devices"
+
+# --- virtual machines: each hypervisor's guest tools, nothing on bare metal ---
+[[rule]]
+keep = ["qemu-guest-agent", "spice-vdagent"]
+any = ["virt_kvm", "virt_qemu"]
+why = "a QEMU/KVM virtual machine"
+
+[[rule]]
+keep = ["open-vm-tools"]
+any = ["virt_vmware"]
+why = "a VMware virtual machine"
+
+[[rule]]
+keep = ["virtualbox-guest-utils", "virtualbox-guest-utils-nox"]
+any = ["virt_oracle"]
+why = "a VirtualBox virtual machine"
+
+[[rule]]
+keep = ["hyperv"]
+any = ["virt_microsoft"]
+why = "a Hyper-V virtual machine"

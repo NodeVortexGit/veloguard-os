@@ -1,0 +1,16 @@
+[package]
+name = "veloguard-hw"
+version = "0.2.0"
+edition = "2024"
+description = "VeloGuardOS hardware plan: which driver and firmware packages this machine needs (offline)"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+[[bin]]
+name = "veloguard-hwplan"
+path = "src/bin/veloguard-hwplan.rs"

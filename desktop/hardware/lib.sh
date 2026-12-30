@@ -18,6 +18,12 @@ vg_pkg_add() {
   local p missing=() repo=() aur=() rc=0
   for p in "$@"; do pacman -Q "$p" &>/dev/null || missing+=("$p"); done
   ((${#missing[@]})) || return 0
+  # The installer runs the hardware layer offline (VELOGUARD_HW_OFFLINE=1):
+  # what isn't installed yet waits for the first online boot.
+  if [ "${VELOGUARD_HW_OFFLINE:-0}" = 1 ]; then
+    echo "vg-hardware: offline — left for the first online boot: ${missing[*]}"
+    return 0
+  fi
   for p in "${missing[@]}"; do
     if pacman -Si "$p" &>/dev/null; then repo+=("$p"); else aur+=("$p"); fi
   done
