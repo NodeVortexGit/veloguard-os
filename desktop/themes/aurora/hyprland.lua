@@ -22,6 +22,6 @@ hl.config({
   group = { col = { border_active = active, border_inactive = inactive,
                     border_locked_active = active, border_locked_inactive = inactive } },
 })
--- the edge's colours drift around the window (one turn every ~30 s: calm,
--- and cheap — only the active border redraws)
-hl.animation({ leaf = "borderangle", enabled = true, speed = 300, bezier = "linear", style = "loop" })
+-- the edge's colours drift around the window (one turn every 10 s — the
+-- slowest Hyprland allows; cheap: only the active border redraws)
+hl.animation({ leaf = "borderangle", enabled = true, speed = 100, bezier = "linear", style = "loop" })
