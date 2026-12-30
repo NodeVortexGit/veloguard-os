@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 #
 # veloguard-update — the updater: VeloGuard from its signed release, Arch
-# underneath (pacman -Syu), and the kernel — nobody's data touched. A thin
-# wrapper over `guardd update` (guardd/updater.py), so it runs on the guard's
-# Python.
+# underneath (pacman -Syu), and the kernel — nobody's data touched. The same
+# as `veloguard update`.
 #
 #   veloguard-update check [--json]       # what's new; read-only, safe to poll
 #   veloguard-update status               # which VeloGuard this system runs

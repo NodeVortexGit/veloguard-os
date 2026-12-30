@@ -15,8 +15,8 @@ from pathlib import Path
 
 from tests.programs import REPO, program
 
-PROGRAMS = {"veloguard-tools", "veloguard-check", "veloguard-integrity", "veloguard-mcp-rs", "veloguard-hwplan", "veloguard-fleet",
-            "veloguard-hook", "veloguard-elevate-root"}
+PROGRAMS = {"veloguard", "veloguard-tools", "veloguard-check", "veloguard-integrity", "veloguard-mcp", "veloguard-hwplan", "veloguard-fleet",
+            "veloguard-hook", "veloguard-elevate-root", "veloguard-voiced"}
 
 
 class Prebuilt(unittest.TestCase):
@@ -35,7 +35,11 @@ class Prebuilt(unittest.TestCase):
                     self.assertEqual((b[:4], struct.unpack_from("<H", b, 18)[0]), (b"\x7fELF", machine), p)
                     off, size, n = struct.unpack_from("<Q", b, 32)[0], *struct.unpack_from("<HH", b, 54)
                     kinds = [struct.unpack_from("<I", b, off + i * size)[0] for i in range(n)]
-                    self.assertNotIn(3, kinds, f"{p} wants a dynamic loader (PT_INTERP)")
+                    if p == "veloguard-voiced":             # (it loads the speech library: the one that can't be static)
+                        glibc = {tuple(map(int, v.split(b"."))) for v in re.findall(rb"\0GLIBC_([0-9.]+)", b)}
+                        self.assertTrue(3 in kinds and glibc and max(glibc) <= (2, 28), f"{p}: {max(glibc, default=None)}")
+                    else:
+                        self.assertNotIn(3, kinds, f"{p} wants a dynamic loader (PT_INTERP)")
 
     def test_a_release_lays_them_out_under_every_name(self):
         layout = (REPO / "iso/install-tree.sh").read_text()

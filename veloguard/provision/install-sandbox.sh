@@ -61,7 +61,7 @@ if [ "${1:-}" = "--gvisor" ] || [ "${1:-}" = "--all" ]; then
 fi
 
 # vm tier — Firecracker micro-VM: a separate kernel, no network device, a
-# read-only root. guardd/microvm.py "detonates" a suspicious file in it and
+# read-only root. `veloguard detonate` runs a suspicious file in it and
 # reports what it did. Guest images: Firecracker's own published CI kernel +
 # Ubuntu rootfs (its getting-started images), with VeloGuard's /vg-init added.
 if [ "${1:-}" = "--firecracker" ] || [ "${1:-}" = "--all" ]; then

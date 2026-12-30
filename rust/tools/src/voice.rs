@@ -1,6 +1,6 @@
 //! veloguard-voice — "Hey Guard", its pop-up and Voice ID.
 //!
-//! The daemon is `veloguard voice` (guardd/voice.py); this helper is what the
+//! The daemon is `veloguard voice` (rust/voice); this helper is what the
 //! pop-ups, the bar's button and the person run. HELP below is its manual.
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -194,7 +194,7 @@ fn toggle() -> i32 {
 }
 
 fn on() -> i32 {
-    if !env_dir("VELOGUARD_VOICE_MODELS", "/opt/veloguard/voice-models".into()).join("kws").is_dir() {
+    if !env_dir("VELOGUARD_VOICE_MODELS", "/opt/veloguard/voice-models".into()).join("lib").is_dir() {
         note("Voice isn't installed yet — run: sudo /opt/veloguard/provision/install-voice.sh");
         return 1;
     }

@@ -476,6 +476,12 @@ fn usage() -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    // a reader that goes away (`… | head -1`) ends us quietly, as for any tool
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        if p.payload().downcast_ref::<String>().is_some_and(|m| m.starts_with("failed printing to std")) { std::process::exit(141); }
+        usual(p);
+    }));
     let args: Vec<String> = std::env::args().skip(1).collect();
     // options may come anywhere before "--"; what follows "--" is the remote command
     let (head, tail): (&[String], Option<&[String]>) = match args.iter().position(|a| a == "--") {

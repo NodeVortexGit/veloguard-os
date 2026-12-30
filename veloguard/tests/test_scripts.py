@@ -99,7 +99,7 @@ class VeloguardAgent(unittest.TestCase):
             bindir = Path(d) / "bin"
             bindir.mkdir()
             fake = bindir / "veloguard"
-            fake.write_text('#!/bin/sh\necho "veloguard $*"\n')
+            fake.write_text('#!/bin/sh\n[ "$*" = "agents tsv" ] && exec printf "hermes\\tHermes\\t1\\t0\\t\\t\\n"\necho "veloguard $*"\n')
             fake.chmod(0o755)
             env = {**os.environ, "HOME": d, "VELOGUARD_HOME": str(REPO / "veloguard"),
                    "PATH": f"{bindir}:{os.environ.get('PATH', '/usr/bin:/bin')}"}

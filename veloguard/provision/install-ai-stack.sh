@@ -80,13 +80,12 @@ install_ollama() {
 #    (The installer only lays the infrastructure; the choice is the wizard's.)
 # ---------------------------------------------------------------------------
 launch_setup() {
-  local here; here="$(cd "$(dirname "$0")/.." && pwd)"
   if [ -t 0 ] && [ -t 1 ]; then
     say "Launching the VeloGuard setup screen…"
-    ( cd "$here" && python3 -m guardd setup )
+    /opt/veloguard/bin/veloguard setup
   else
     say "Stack installed. The setup screen runs on first boot,"
-    say "or launch it now:  cd $here && python3 -m guardd setup"
+    say "or launch it now:  veloguard setup"
   fi
 }
 

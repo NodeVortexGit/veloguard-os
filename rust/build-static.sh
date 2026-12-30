@@ -2,8 +2,8 @@
 #
 # rust/build-static.sh [--check] [ARCH…] — VeloGuard's compiled programs for a
 # release: static (musl), so they run whatever library versions a machine has,
-# for x86_64 and aarch64, both from one machine (Rust brings its own linker and
-# C runtime; no cross compiler). Into rust/prebuilt/ARCH.tar.zst, which
+# for x86_64 and aarch64, both from one x86_64 machine (Rust brings its own linker
+# and C runtime; no cross compiler). Into rust/prebuilt/ARCH.tar.zst, which
 # iso/install-tree.sh lays out — so veloguard-update brings them to every
 # installed system together with the scripts they replaced.
 #
@@ -17,6 +17,11 @@
 # SOURCE, a hash of the Rust source it was built from: a stale archive fails
 # the tests (veloguard/tests/test_prebuilt.py) without building anything.
 #
+# One isn't static: veloguard-voiced loads the speech library as it runs, which
+# takes the C library's own loader. It wants a glibc of 2018 or later, and is
+# linked by zig — a pinned one, from PyPI — which knows that interface for both
+# architectures (voice/zig-link.sh).
+#
 # Not here: the approval dialog and the installer's window (GTK: they link the
 # system's libraries, so the disc's build makes them).
 #
@@ -29,14 +34,16 @@ CHECK=no; [ "${1:-}" = --check ] && { CHECK=yes; shift; }
 ARCHES=("$@"); [ ${#ARCHES[@]} -gt 0 ] || ARCHES=(x86_64 aarch64)
 # built → its name in /opt/veloguard/bin
 PROGRAMS=(veloguard-tools:veloguard-tools veloguard-check:veloguard-check veloguard-integrity:veloguard-integrity
-          veloguard-mcp:veloguard-mcp-rs veloguard-hwplan:veloguard-hwplan
+          veloguard:veloguard veloguard-mcp:veloguard-mcp veloguard-hwplan:veloguard-hwplan
           veloguard-fleet:veloguard-fleet veloguard-hook:veloguard-hook
           veloguard-elevate-root:veloguard-elevate-root)
 PACKAGES=(-p veloguard -p veloguard-hw -p veloguard-fleet -p veloguard-tools)
+ZIG_WHEEL=59/e3/2a34676370a11c36b7cd04ffb2439c1089c0530cf4b01408c77cf7f8d9c3/ziglang-0.17.1-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl
+ZIG_SUM=ea6cc5d87b033cf0aedfbc8f9549a908cae6c50ac31f1698188fa48a74524b54
 
 # every file these programs are built from
 source_hash() {
-  find Cargo.toml Cargo.lock build-static.sh src hw fleet tools -type f -print0 | LC_ALL=C sort -z \
+  find Cargo.toml Cargo.lock build-static.sh src hw fleet tools voice -type f -print0 | LC_ALL=C sort -z \
     | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
 }
 if [ "${1:-}" = --source-hash ]; then source_hash; exit 0; fi
@@ -49,15 +56,34 @@ rm -rf "$W/rust" "$W/out"; mkdir -p "$W/rust" "$W/out"
 tar -cf - --exclude=./target --exclude=./prebuilt . | tar -xf - -C "$W/rust"
 HERE="$PWD"; OUT="$W/out"
 export CARGO_HOME="$W/cargo"
+export ZIG="$W/zig-$ZIG_SUM/ziglang/zig" ZIG_GLOBAL_CACHE_DIR="$W/zig-cache" ZIG_LOCAL_CACHE_DIR="$W/zig-cache"
+if [ ! -x "$ZIG" ]; then
+  curl -fsSL --retry 3 -o "$W/zig.whl" "https://files.pythonhosted.org/packages/$ZIG_WHEEL"
+  echo "$ZIG_SUM  $W/zig.whl" | sha256sum -c --quiet -
+  rm -rf "$W/zig.new"; unzip -q "$W/zig.whl" -d "$W/zig.new"; chmod +x "$W/zig.new/ziglang/zig"
+  mv "$W/zig.new" "$W/zig-$ZIG_SUM"; rm "$W/zig.whl"
+fi
+
+# build TARGET RUSTFLAGS PACKAGE…
+build() {
+  (cd "$W/rust" && RUSTFLAGS="$2 -C strip=symbols --remap-path-prefix=$W/cargo/registry/src=/cargo --remap-path-prefix=$W/rust=/veloguard/rust" \
+    cargo "+$TOOLCHAIN" build --release --locked --target "$1" --target-dir "$W/target" "${@:3}")
+}
+targets=(); for arch in "${ARCHES[@]}"; do targets+=("$arch-unknown-linux-musl" "$arch-unknown-linux-gnu"); done
+rustup target add --toolchain "$TOOLCHAIN" "${targets[@]}" >/dev/null 2>&1
+(cd "$W/rust" && cargo "+$TOOLCHAIN" fetch --locked)
+jobs=()
+for arch in "${ARCHES[@]}"; do
+  build "$arch-unknown-linux-musl" "-C linker=rust-lld -C link-self-contained=yes -C target-feature=+crt-static" "${PACKAGES[@]}" & jobs+=($!)
+  ZIG_TARGET="$arch-linux-gnu.2.28" build "$arch-unknown-linux-gnu" "-C linker=$W/rust/voice/zig-link.sh" -p veloguard-voice & jobs+=($!)
+done
+for j in "${jobs[@]}"; do wait "$j"; done
+
 rc=0
 for arch in "${ARCHES[@]}"; do
-  target="$arch-unknown-linux-musl"
-  rustup target add --toolchain "$TOOLCHAIN" "$target" >/dev/null 2>&1
-  (cd "$W/rust" && RUSTFLAGS="-C linker=rust-lld -C link-self-contained=yes -C target-feature=+crt-static -C strip=symbols \
-      --remap-path-prefix=$W/cargo/registry/src=/cargo --remap-path-prefix=$W/rust=/veloguard/rust" \
-    cargo "+$TOOLCHAIN" build --release --locked --target "$target" --target-dir "$W/target" "${PACKAGES[@]}")
   d="$OUT/$arch"; mkdir -p "$d"
-  for p in "${PROGRAMS[@]}"; do install -m755 "$W/target/$target/release/${p%%:*}" "$d/${p##*:}"; done
+  for p in "${PROGRAMS[@]}"; do install -m755 "$W/target/$arch-unknown-linux-musl/release/${p%%:*}" "$d/${p##*:}"; done
+  install -m755 "$W/target/$arch-unknown-linux-gnu/release/veloguard-voiced" "$d/veloguard-voiced"
   source_hash > "$d/SOURCE"
   if [ "$CHECK" = yes ]; then
     mkdir -p "$OUT/have-$arch"; tar --zstd -xf "$HERE/prebuilt/$arch.tar.zst" -C "$OUT/have-$arch"

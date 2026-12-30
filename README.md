@@ -90,11 +90,11 @@ do anything outside policy.
 
 ```bash
 cd veloguard
-python3 -m guardd setup                 # pick your AI plane (local or API)
-python3 -m guardd "block the ssh scanner at 203.0.113.10"   # dry-run by default
-python3 -m guardd run-safe ./sketchy.AppImage               # isolate an app
-python3 -m guardd honeypot --analyze --block                # decoy + AI report
-python3 -m guardd help
+veloguard setup                         # pick your AI plane (local or API)
+veloguard "block the ssh scanner at 203.0.113.10"           # dry-run by default
+veloguard run-safe ./sketchy.AppImage                       # isolate an app
+veloguard honeypot --analyze --block                        # decoy + AI report
+veloguard help
 ```
 
 Everything is **dry-run by default**; add `--apply` (and root) to enforce for
@@ -206,7 +206,7 @@ The MCP server exposes every kernel-tool action (`block_ip`, `vpn_up`,
 **Or run the built-in autonomous loop:**
 
 ```bash
-guardd agent --autonomy full "lock this box down: block 203.0.113.10 and raise the VPN"
+veloguard agent --autonomy full "lock this box down: block 203.0.113.10 and raise the VPN"
 ```
 
 ### Autonomy — "full" without "suicidal"

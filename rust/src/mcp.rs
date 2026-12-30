@@ -11,7 +11,7 @@
 //! Environment (set by whoever launches it):
 //!   VELOGUARD_AGENT_AUTONOMY = read | guarded | full   (default guarded)
 //!   VELOGUARD_APPLY          = 1 to let guard actions touch the kernel (default dry-run)
-//!   VELOGUARD_CLIENT_CWD     = the folder the agent works in (the launcher sets it)
+//!   VELOGUARD_CLIENT_CWD     = the folder the agent works in (default: where the server starts)
 
 use crate::dispatch::{self, Call};
 use crate::elevation::Ctx;
@@ -49,7 +49,8 @@ pub struct Server {
 
 impl Server {
     pub fn new() -> Self {
-        let cwd = std::env::var("VELOGUARD_CLIENT_CWD").ok().filter(|d| std::path::Path::new(d).is_dir());
+        let cwd = std::env::var("VELOGUARD_CLIENT_CWD").ok().or_else(|| std::env::current_dir().ok()?.to_str().map(str::to_string))
+            .filter(|d| std::path::Path::new(d).is_dir());
         Server { ctx: RwLock::new(Ctx { cwd, ..Default::default() }), out: Mutex::new(std::io::stdout()) }
     }
 

@@ -174,9 +174,14 @@ fn guard() -> Value {
         matches!(l.pointer("/linkinfo/info_kind").and_then(Value::as_str), Some("wireguard" | "tun"))
     }).map(|l| json!({"name": l.get("ifname"), "kind": l.pointer("/linkinfo/info_kind"), "state": l.get("operstate")}))
       .collect();
+    // which sandbox tiers this machine has: said up front, not when a
+    // sandbox_run fails (a Pi may have no micro-VM: Firecracker, KVM)
+    let vm = crate::microvm::ready();
+    let mut sandbox = json!({"namespaces": sys::which("bwrap").is_some(), "microvm": vm.is_ok()});
+    if let Err(why) = vm { sandbox["microvm_missing"] = why.into(); }
     json!({"root_grant": grant, "units": states,
            "integrity_check": if integ == "failed" { "failed — see journal unit veloguard-integrity".to_string() } else { integ.to_string() },
-           "vpn_links": vpn})
+           "vpn_links": vpn, "config_updates_waiting": crate::updater::Updater::system().pending_merges(), "sandbox": sandbox})
 }
 
 pub fn system_state() -> Value {
@@ -356,7 +361,7 @@ pub enum ServiceDecision {
     Refuse(String),
 }
 
-/// What service_control would do (guardd/osstate.py check_service): what
+/// What service_control would do: what
 /// cmdguard says of `systemctl --user ACTION UNIT`, and a stop or restart of
 /// anything named veloguard/guardd is the person's call too.
 pub fn check_service(unit: &str, action: &str, scope: &str) -> ServiceDecision {
@@ -410,6 +415,15 @@ mod tests {
     #[test]
     fn nmcli_fields_keep_escaped_colons() {
         assert_eq!(split_nmcli(r"yes:My\:Net:97"), vec!["yes", "My:Net", "97"]);
+    }
+
+    #[test]
+    fn the_guard_section_names_sandbox_tiers_and_waiting_configs() {
+        let g = guard();
+        assert!(g["config_updates_waiting"].is_array(), "{g}");
+        let s = &g["sandbox"];
+        assert_eq!((&s["namespaces"], &s["microvm"]), (&json!(sys::which("bwrap").is_some()), &json!(crate::microvm::ready().is_ok())), "{g}");
+        if let Err(why) = crate::microvm::ready() { assert_eq!(s["microvm_missing"], why); }
     }
 
     #[test]

@@ -22,5 +22,4 @@ command -v nmcli >/dev/null || { echo "nmcli not found" >&2; exit 0; }
 IFS=$'\t' read -r kind key label sec iface < <("$HOME_DIR/bin/veloguard-netid" --resolve 2>/dev/null)
 case "${kind:-}" in wifi|wired) ;; *) exit 0 ;; esac   # offline — nothing to do
 
-cd "$HOME_DIR"
-exec python3 -m guardd net --ssid "$key" --security "${sec:-open}" --yes --apply
+exec "$HOME_DIR/bin/veloguard" net --ssid "$key" --security "${sec:-open}" --yes --apply

@@ -1,9 +1,9 @@
 //! JSON exactly as Python's `json.dumps(v, sort_keys=True)` writes it.
 //!
-//! The guard's audit log is hash-chained over that text (guardd/audit.py:
-//! sha256(prev + "\n" + json.dumps(entry, sort_keys=True, default=str))), and
-//! `veloguard audit verify` re-computes it in Python. An entry written from
-//! Rust must hash to the same bytes, so this mirrors Python's encoder: keys
+//! The guard's audit log is hash-chained over that text
+//! (sha256(prev + "\n" + text of the entry)), and logs that began under the
+//! Python guard stay one chain only if every entry hashes to the same bytes.
+//! So this mirrors Python's encoder: keys
 //! sorted, ", " and ": " separators, ensure_ascii (\uXXXX, surrogate pairs,
 //! lower-case hex), Python's float repr for the timestamps.
 

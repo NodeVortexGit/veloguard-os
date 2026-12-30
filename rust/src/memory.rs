@@ -3,8 +3,7 @@
 //! One SQLite file, memory.db, beside the rest of the guard's state: networks
 //! and processes with their trust, preferences, and a log of decisions. Exact
 //! lookups for the yes/no facts, and `recall` over the log for "have we seen
-//! something like this before?" (ranked by shared words, rare ones first —
-//! what an optional ChromaDB did before, now always there and without Python).
+//! something like this before?" (ranked by shared words, rare ones first).
 //!
 //! It goes through the `sqlite3` program, which every Arch system has (pacman's
 //! own gnupg needs its package), rather than a C library built into a static

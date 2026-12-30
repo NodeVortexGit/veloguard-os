@@ -363,13 +363,9 @@ IM="$(command -v magick || command -v convert || true)"
 [ -n "$IM" ] || { pacman -S --noconfirm --needed imagemagick; \
                   IM="$(command -v magick || command -v convert)"; }
 WALLSRC="$PROFILE/airootfs/usr/share/backgrounds/veloguard/default.png"
-install -d "$PROFILE/airootfs/usr/share/pixmaps"
 # BIOS (syslinux) boot-menu background — overwrite the Arch splash.
 "$IM" "$WALLSRC" -resize 640x480^ -gravity center -extent 640x480 \
   "$PROFILE/syslinux/splash.png" || echo "  (splash gen skipped)"
-# GDM login-screen / About logo.
-"$IM" "$WALLSRC" -resize 480x \
-  "$PROFILE/airootfs/usr/share/pixmaps/veloguardos.png" || echo "  (logo gen skipped)"
 # Calamares installer branding: the wide artwork for the welcome page, and a
 # SQUARE crop of the shield for the sidebar logo / window icon (Calamares
 # draws those square — the wide picture came out squashed). Fitted to the
@@ -432,7 +428,8 @@ fi
 # build stamp — lets veloguard-wifi-doctor (and humans) tell stale ISOs apart:
 # the date, the commit (veloguard-update's floor on a fresh install), the flavour
 { date -u +'%Y-%m-%dT%H:%MZ'
-  git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown
+  # (root, in CI's container, over somebody else's checkout: git wants to be told)
+  git -c safe.directory='*' -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown
   echo "$FLAVOUR"
 } > "$PROFILE/airootfs/etc/veloguard-build"
 

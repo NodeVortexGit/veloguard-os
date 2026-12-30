@@ -4,8 +4,7 @@
 //! agent wants, who it is (read from the process tree) and why it was stopped.
 //! Deny is the default; no answer within the timeout is a Deny. Root commands
 //! keep their own dialog, drawn by root (veloguard-elevate-root).
-//! Shares guardd/approve.py's lock ($XDG_RUNTIME_DIR/veloguard/ask.lock): one
-//! question at a time, whichever language asks.
+//! One lock ($XDG_RUNTIME_DIR/veloguard/ask.lock): one question at a time.
 
 use crate::agentid::Who;
 use crate::sys::{self, escape as e};
@@ -181,6 +180,14 @@ mod tests {
         assert!(t.contains("&lt;b&gt;") && t.contains("rm &lt;x&gt;") && !t.contains("<b><"));
         let q = question_text("Codex", "Delete <b>build</b>?", "rm -rf build", None);
         assert!(q.contains("Delete &lt;b&gt;build&lt;/b&gt;?"));
+    }
+
+    #[test]
+    fn a_command_cant_push_itself_off_the_dialog() {
+        let what = format!("echo ok{}; rm -rf ~/.config/veloguard", "\n".repeat(40));
+        let t = text_for("Codex", &what, "rewrites the guard", "tamper", Some("/home/x"), None);
+        assert!(!t.split("</tt>").next().unwrap().contains("\n\n\n") && t.contains("show on screen"), "{t}");
+        assert!(!text_for("Codex", "ls -la", "x", "tamper", Some("/home/x"), None).contains("show on screen"));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 This directory is the VeloGuardOS **desktop**: an Omarchy-derived Hyprland
 (Wayland tiling) environment, re-branded and made **self-contained** so the ISO
 builds hermetically from official Arch repos. It replaces the old GNOME/GDM
-desktop while the VeloGuard **guard** (kernel, `guardd`, VPN, honeypot, updater,
+desktop while the VeloGuard **guard** (kernel, `veloguard`, VPN, honeypot, updater,
 installer) is unchanged and is wired into the desktop.
 
 Derived from Omarchy (MIT, © David Heinemeier Hansson / 37signals). See
@@ -17,6 +17,7 @@ Derived from Omarchy (MIT, © David Heinemeier Hansson / 37signals). See
 | `defaults/hypr/` | `/usr/share/veloguard/desktop/hypr/` | Shipped Hyprland defaults (envs, autostart, look'n'feel, window rules, keybindings). Read-only. |
 | `skel/.config/` | `/etc/skel/.config/` → every user's `~/.config` | Per-user configs: Hyprland entry + overrides, Waybar, mako, wofi, alacritty, hyprlock, hypridle. |
 | `themes/<name>/` | `/usr/share/veloguard/themes/<name>/` | Themes (colors for Hyprland/Waybar/mako/alacritty/hyprlock). Default: `veloguard`. |
+| `art/` | `/usr/share/pixmaps/veloguard*.svg` | The logo as vectors (GNOME's login screen and About page), and the scripts that draw it and Aurora's wallpaper. |
 | `hardware/` | `/usr/share/veloguard/hardware/` | Omarchy-derived driver/hardware setup, run once at first boot (see below). |
 | `agents/` | `/usr/share/veloguard/agents/` | Agent plugin: MCP config + skill for driving the guard (see below). |
 | `bin/` | `/usr/local/bin/` | Guard↔desktop helpers (see below). |
@@ -120,7 +121,7 @@ scanning) works through `sane-airscan` in Document Scanner.
 
 `veloguard-agent` launches VeloGuard's guarded autonomous agent Omarchy-style
 (`Super+Shift+A`, or the guard menu → "AI agent…"). Two brains, both restored in
-the guard (`veloguard/guardd/ai_adapter.py`): **claude** (API) and **ollama**
+the guard (`rust/src/ai.rs`): **claude** (API) and **ollama**
 (local). Everything the agent does still goes through the guard. External coding
 agents (Claude Code, Codex) can drive the guard over MCP — see `agents/`.
 

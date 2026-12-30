@@ -5,7 +5,7 @@
 # analysis, voice) and opens with Super+Shift+A.
 #
 # Brains:
-#   claude       Anthropic API, in the guard (needs a key: guardd key claude <KEY>)
+#   claude       Anthropic API, in the guard (needs a key: veloguard key claude <KEY>)
 #   ollama       a LOCAL model via Ollama (private, free)
 #   claude-code  codex  kimi  hermes  openclaw
 #                coding agents, via their agent plugins
@@ -51,32 +51,14 @@ clip_get() { if [ -n "${WAYLAND_DISPLAY:-}" ]; then wl-paste -n 2>/dev/null; els
 clip_put() { if [ -n "${WAYLAND_DISPLAY:-}" ]; then wl-copy 2>/dev/null; else xclip -selection clipboard 2>/dev/null; fi; }
 
 # Agent plugins as TSV: name label installed(1/0) signed-in(1/0) bin signin
-plugins_tsv() {
-  ( cd "$GUARD_HOME" && python3 -I -c '
-import sys; sys.path.insert(0, ".")
-from guardd import agent_plugins as a
-for p in a.load_all().values():
-    s = a.status(p)
-    print("\t".join([p.name, p.label, "1" if s["installed"] else "0",
-                     "1" if s["config"] else "0", s["bin"] or "", p.signin]))
-' 2>/dev/null ) || true
-}
+plugins_tsv() { vg agents tsv 2>/dev/null || true; }
 plugin_names() { plugins_tsv | cut -f1; }
 is_plugin() { plugin_names | grep -qxF -- "$1"; }
 valid_brain() { case " ${BUILTIN[*]} " in *" $1 "*) return 0 ;; esac; is_plugin "$1"; }
 field() { plugins_tsv | awk -F'\t' -v n="$1" -v f="$2" '$1 == n { print $f }'; }
 
 # The agent's own app: its launch argv (NUL-separated), binary resolved.
-launch_argv() {
-  ( cd "$GUARD_HOME" && python3 -I -c '
-import os, sys; sys.path.insert(0, ".")
-from guardd import agent_plugins as a
-p = a.get(sys.argv[1]); exe = p and p.find_bin(os.path.expanduser("~"))
-argv = p.launch.get("argv") or [p.bin] if p else []
-if not (p and exe and argv): sys.exit(1)
-sys.stdout.write("\0".join([exe, *argv[1:]]) + "\0")
-' "$1" )
-}
+launch_argv() { vg agents launch "$1"; }
 
 get_default() { [ -f "$DEFAULT_FILE" ] && head -n1 "$DEFAULT_FILE" || true; }
 set_default() {
@@ -255,7 +237,7 @@ if is_plugin "$brain"; then
     "VELOGUARD_AGENT_AUTONOMY=$AUTONOMY" "${argv[@]}"
 fi
 
-# claude / ollama: the guard's own agent console (guardd agent is one-shot per goal).
+# claude / ollama: the guard's own agent console (veloguard agent is one-shot per goal).
 term_exec bash -c 'echo "🛡 VeloGuard agent ($0, autonomy=$1) — type a goal, blank line to quit."
   while true; do read -rp "guard-agent> " g || break; [ -z "$g" ] && break
     veloguard agent --autonomy "$1" "$g"; echo; done' "$brain" "$AUTONOMY"

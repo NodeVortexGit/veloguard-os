@@ -339,6 +339,7 @@ fn your_edits_are_kept_and_rollback_puts_the_files_back() {
     assert_eq!(w.version(), "0.2.0\n");
     has(&w.u.status(), "1 replaced");
     has(&w.u.status(), "1 of your config file(s) have an update waiting"); // until it's merged
+    has(&w.u.status(), "diff -u /etc/veloguard/app.conf /etc/veloguard/app.conf.vgnew");
     assert_eq!(w.u.pending_merges(), ["/etc/veloguard/app.conf"]);
     has(&w.u.rollback().unwrap(), "rolled back");
     assert_eq!((w.version(), w.u.deployed_commit()), ("0.1.0\n".into(), String::new()));
@@ -671,8 +672,6 @@ fn a_retired_kernel_channel_says_keep_yours() {
     assert!(!w.pending().exists());
 }
 
-/// The guard's own files, asked of the check that is installed (it may know of
-/// files this program doesn't) — but only of a program root owns.
 #[test]
 fn a_link_is_deployed_as_a_link() {
     let w = World::new();

@@ -10,7 +10,7 @@ sudo ./install-ai-stack.sh        # installs Ollama + GPU accel, then runs the w
 
 ## The setup screen
 
-`guardd setup` is an interactive wizard over the same `use`/`key`/`model`
+`veloguard setup` is an interactive wizard over the same `use`/`key`/`model`
 commands. It asks one question — **local or cloud?** — and configures the rest:
 
 ```
@@ -30,7 +30,7 @@ Choose your AI plane:
 - Offers to **test the connection** (validates a local model or an API key) and
   to **initialize the firewall table**.
 
-Run it again any time to reconfigure: `python3 -m guardd setup`.
+Run it again any time to reconfigure: `veloguard setup`.
 
 ### Running it on first boot (the actual "setup screen")
 
@@ -307,9 +307,10 @@ one-time `waydroid init` (downloads ~1 GB Android image) on first run.
 
 # Built-in updater
 
-`veloguard-update check|status|apply|rollback|kernel` (or `guardd update`):
+`veloguard-update check|status|apply|rollback|kernel` (or `veloguard update`):
 VeloGuard's signed release from git, `pacman -Syu` and the kernel, in one go.
 Signed and fail-closed — see the main `veloguard/README.md`. The systemd timer
 (`veloguard-update.{service,timer}`) runs `check` every 12 h and stages a signed
 kernel; updating VeloGuard and the system is deliberate (user or update-agent).
-Its deployer is `sysdeploy.py` (here). Sign releases per `keys/SIGNING.md`.
+Its deployer is `veloguard sysdeploy`, out of the release being installed
+(`sysdeploy.py` here is only the stub older updaters call). Sign releases per `keys/SIGNING.md`.

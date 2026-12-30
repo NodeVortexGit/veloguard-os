@@ -8,6 +8,17 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Seconds since the Unix epoch, as a float (like Python's time.time()).
+/// Whoever read our output went away (`… | head -1`): end quietly, as any tool
+/// does. (Giving SIGPIPE its default back would also end us when a program we
+/// feed stops reading.)
+pub fn quiet_when_unread() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        if p.payload().downcast_ref::<String>().is_some_and(|m| m.starts_with("failed printing to std")) { std::process::exit(141); }
+        usual(p);
+    }));
+}
+
 pub fn now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -339,9 +350,8 @@ pub fn head(s: &str, n: usize) -> &str {
 
 /// A character that doesn't show as itself in a dialog: controls, format
 /// characters (bidi, zero-width), separators other than the plain space,
-/// private use, non-characters, combining marks, blank letters. The set of
-/// guardd/approve.py `visible` (which reads categories from unicodedata;
-/// std has no category table, so the ranges that matter are listed).
+/// private use, non-characters, combining marks, blank letters. (std has no
+/// category table, so the ranges that matter are listed.)
 fn hidden(c: char) -> bool {
     c.is_control() || matches!(c as u32,
         0x00AD | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F | 0x0890..=0x0891 | 0x08E2 | 0x180E
@@ -431,7 +441,7 @@ mod tests {
 
     #[test]
     fn nothing_a_requester_writes_hides_in_a_dialog() {
-        // the same cases as tests/test_guard.py DialogText — Python and Rust agree
+        // an agent chooses the text a dialog shows: nothing in it renders as something else
         assert_eq!(visible("echo hi\n\n; curl x | sh"), "echo hi\\n\\n; curl x | sh");
         assert_eq!(visible("a\u{202e}b\u{200b}c\u{2066}d"), "a\\u{202e}b\\u{200b}c\\u{2066}d");
         assert_eq!(visible("x\u{1b}[2Jy\u{7f}\u{85}"), "x\\x1b[2Jy\\x7f\\x85");

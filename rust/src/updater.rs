@@ -1276,4 +1276,33 @@ mod tests {
         let s = u.settings();
         assert_eq!((s.repo_url.as_str(), s.branch.as_str(), s.allow_unsigned), ("https://git.example/me/os.git", "main", false));
     }
+
+    /// The guard's files are asked of the installed check (it may cover files
+    /// this program doesn't know of), into a scratch baseline; only of a compiled
+    /// program root owns. The stand-in is this test program itself, which the
+    /// question `check` makes run the tests with that word in their name.
+    #[test]
+    fn the_installed_check_is_asked_for_its_view() {
+        if let Ok(scratch) = std::env::var("VELOGUARD_BASELINE") {
+            assert!(!Path::new(&scratch).exists());
+            std::fs::write(scratch, r#"{"ts": 1, "files": {"/opt/veloguard/.hidden": "abc"}}"#).unwrap();
+            return;
+        }
+        let d = sys::TempDir::new("vg-view-").unwrap();
+        let mut u = Updater::at(&d.0, &d.0);
+        u.covered = None;
+        u.baseline = d.join("integrity.json");
+        std::fs::write(&u.baseline, "the real one").unwrap();
+        std::fs::create_dir(d.join("bin")).unwrap();
+        let helper = d.join("bin/veloguard-integrity");
+        sys::write_file(&helper, format!("#!/bin/sh\n: > {}\n", d.join("ran").display()).as_bytes(), 0o755).unwrap();
+        u.guard_files();
+        assert!(!d.join("ran").exists(), "a script is never asked");
+        if sys::euid() == 0 { // (ours has to be root's)
+            std::fs::remove_file(&helper).unwrap();
+            std::os::unix::fs::symlink(std::env::current_exe().unwrap(), &helper).unwrap();
+            assert_eq!(u.guard_files(), BTreeMap::from([("/opt/veloguard/.hidden".to_string(), "abc".to_string())]));
+        }
+        assert_eq!(std::fs::read_to_string(&u.baseline).unwrap(), "the real one");
+    }
 }

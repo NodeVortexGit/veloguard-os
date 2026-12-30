@@ -12,7 +12,7 @@ Contents: [Release 0.1.1](#1-release-011--only-the-signature-is-left) ·
 [Hey Guard on i3 / Xfce](#2-hey-guard-card-on-i3-and-xfce--verified-2026-12-05) ·
 [Honeypot on the VM ISO](#3-honeypot-fails-on-the-nov-29-vm-iso--fixed-iso-is-stale) ·
 [ISOs](#4-isos--both-rebuilt-and-boot-tested-2026-12-05) · [ARM port](#5-arm-aarch64-port) ·
-[Test suite](#6-the-test-suite--green-as-root-and-as-a-normal-user-2026-12-07) ·
+[Test suite](#6-the-test-suite) ·
 [Smaller things](#7-smaller-things-worth-knowing) · [Testing notes](#8-how-things-were-tested-and-how-to-test-again) ·
 [Leads not chased](#9-leads-not-chased)
 
@@ -23,7 +23,7 @@ Contents: [Release 0.1.1](#1-release-011--only-the-signature-is-left) ·
 `main` holds the fixes, but no machine gets them: the signed `manifest.json`
 names no `veloguard.commit`, so `veloguard update check` says *"the signed
 manifest names no release commit yet"* (`NotOffered` in
-`veloguard/guardd/updater.py`, `fetch_release`). The prepared manifest names
+`rust/src/updater.rs`, `fetch_release`). The prepared manifest names
 **`d588d14`** — the owner's choice on 2026-12-06: `e130c04` (PR #20) plus the
 new wallpaper, the only difference an installed machine sees (not `8186b06`:
 machines installed from the 2026-12-05 ISOs would refuse it, §4). Signing needs
@@ -154,15 +154,15 @@ Docker, the voice stack. **No desktop**: no compositor, Waydroid, rices, bars or
 the Hey Guard card — all of that is dead weight there. So the first ARM slices
 are the *server path*, in this order:
 
-1. guardd (`veloguard/guardd/`, pure Python), its policy and polkit rules, the
+1. the guard (`veloguard`, `rust/`), its policy and polkit rules, the
    firewall and honeypot units;
-2. the Rust helpers (`rust/`: `veloguard-check`, `-integrity`, `-mcp-rs`, `ask`)
+2. the Rust helpers (`rust/`: `veloguard-check`, `-integrity`, `-mcp`, `ask`)
    built for `aarch64-unknown-linux-gnu`;
 3. the integrity baseline (`veloguard integrity update` on first boot);
 4. agent plugin connect (`desktop/bin/veloguard-agent-connect`) and the agent
    sandbox (bwrap);
-5. the voice daemon (sherpa-onnx, faster-whisper and Piper all ship aarch64
-   wheels — `veloguard/provision/install-voice.sh` still to check on the Pi).
+5. the voice daemon (sherpa-onnx ships an aarch64 wheel —
+   `veloguard/provision/install-voice.sh` still to check on the Pi).
 
 The Pi 5 boots through its own firmware (no UEFI by default): an SD/NVMe image
 with Arch Linux ARM's Raspberry Pi kernel, not the generic UEFI ISO. A
@@ -211,14 +211,14 @@ in both PKGBUILDs). VM flavour (`iso/flavours/vm/packages.add`):
 - Bootloader: GRUB `arm64-efi` (no BIOS); the Calamares bootloader module.
 - Kernel: `kernel/PKGBUILD` (`arch=(x86_64)`, `make x86_64_defconfig`),
   `kernel/build-recipe.sh` (package names `-x86_64.pkg.tar.zst`),
-  `veloguard/guardd/updater.py` (≈ line 1029, `x86_64_defconfig` in the
+  `rust/src/updater.rs` (`x86_64_defconfig` in the
   build-from-source path), `.github/workflows/build-kernel.yml` (x86 runner).
 - ~~The kernel channel must become per-arch before any ARM machine updates~~
   **done**: `updater.kernel_block()` picks this machine's block from
   `"kernel": {"x86_64": {…}, "aarch64": {…}}` (a single old-style block reads
   as x86_64), `check`/`stage_kernel`/`apply_kernel` use it, and a package whose
   file name names another architecture is refused (`_kernel_artifacts`).
-  Tests: `tests/test_upkeep.py::KernelForThisArchOnly`; format in
+  Tests: `rust/tests/updater.rs`; format in
   `veloguard/keys/SIGNING.md`. Still x86-only: the build-from-source path's
   `x86_64_defconfig` (`apply_kernel`).
 - Firmware/microcode: `veloguard/provision/install-firmware-codecs.sh`
@@ -241,43 +241,18 @@ signatures, never disable TLS checks. Cross-building from an x86_64 Arch
 chroot with binfmt is the fast path: scriptlets run emulated, `mksquashfs` and
 `grub-mkstandalone -O arm64-efi -d <root>/usr/lib/grub/arm64-efi` run native.
 
-## 6. The test suite — green as root and as a normal user (2026-12-07)
+## 6. The test suite
 
-`cd veloguard && python3 -m unittest discover -s tests`: 252 tests pass as
-root (a container, CI) and as a normal user (the owner's agent on the laptop),
-and `cd rust && cargo test --release` passes 39. What used to fail, and why —
-every one the tests reading the machine they ran on, none the code:
+`cd rust && cargo test` for the programs, `cd veloguard && python3 -m unittest
+discover -s tests` for the scripts, the layout and the shipped programs from
+outside (out of `rust/prebuilt`). Both pass as root (a container, CI) and as a
+normal user.
 
-- **As root** (a container): `IncidentHandOff.test_the_watch_announces_when_it_runs`,
-  `AgentPlugins.test_no_bwrap_means_no_brain`, `ElevateWrapper.test_reason_timeout_and_report_reach_the_helper`
-  — the code takes its (correct) root branch: ask loginctl who's signed in, hand
-  the brain to that user, or just exec the command. The tests now say they run
-  as a person (`geteuid` → 1000, a stub `id -u`).
-- **As a normal user on the owner's laptop:**
-  - `VpnHelperApps.test_no_app_and_no_profile_is_code_2` — the real
-    `/usr/bin/protonvpn` counted as an installed app, and the test ran it. The
-    VPN tests now see `/usr/bin` without the VPN apps (`sysbin_without_vpn_apps`).
-  - `VpnHelperApps.test_stranded_long_name_is_renamed_once` — the one-time
-    rename runs only as root (as the helper does, via pkexec). It is told it is.
-  - `DispatchEndToEnd.test_failures_are_audited_not_raised` — it expected
-    `sandbox_run` to fail; the laptop has bwrap (and Firecracker), so `id` ran.
-    It now removes every isolation tier first.
-  - `OwnerPrompt.test_sync_reaches_installed_agents_only…` — `/usr/bin/codex`
-    (VeloGuard installs it) made Codex a third installed agent. Only the test's
-    own home counts now.
-- **Everywhere:** `test_block_ip_validation_audit.py` was pytest-style and
-  imported `veloguard.guardd`, so unittest couldn't load it — an error in every
-  run, and its 28 block-IP security cases (loopback, private and mapped ranges,
-  malformed input) never ran. It's a `TestCase` now; they all pass.
-
-Rule for new tests: never depend on what the host has — stub the tools (or
-hide them), pin `geteuid`/`id -u`, keep `HOME` and state in a temp dir. Note
-`discover -s tests -t .` fails on Python 3.13 (*Start directory is not
-importable*: `tests/` has no `__init__.py`); use `-s tests` alone.
-
-Ruff: ~62 findings predate this work in
-`guardd/{watch,voice,ai_adapter,osstate,updater,__main__}.py` (mostly
-`PLW1510`); code added since is clean.
+Rule for new tests: never depend on what the host has. Stub the tools (or hide
+them), keep `HOME` and state in a temp dir, and give a program of its own to
+anything that reads the environment. What used to fail did so for exactly that:
+a laptop with `protonvpn`, `bwrap` or `codex` installed isn't an empty
+container, and root takes other branches than a person does.
 
 ## 7. Smaller things worth knowing
 
@@ -304,14 +279,13 @@ Ruff: ~62 findings predate this work in
   Changing the extension needs a logout; on the live VM ISO, GDM autologins
   again only after `loginctl terminate-user veloguard` + `systemctl restart gdm`.
 - **Voice — any local TTS**: `VELOGUARD_TTS=cmd` + `VELOGUARD_TTS_CMD`
-  (`{text}`, `{wav}`, or stdin; never a shell; `guardd/voice.py`
-  `tts_command`/`_speak_cmd`). It replaces stand-in binaries such as a fake
+  (`{text}`, `{wav}`, or stdin; never a shell; `rust/voice/src/speech.rs`). It replaces stand-in binaries such as a fake
   `~/.local/bin/indextts2` that execs another TTS — delete those once it's
   deployed. Configure it with `systemctl --user edit veloguard-voice`
   (`veloguard/README.md`).
 - **Unmerged configs**: `veloguard update status` and the agent's
   `system_state` list `.vgnew` files until merged or deleted
-  (`updater.pending_merges()`).
+  (`rust/src/updater.rs`).
 - **Default wallpaper** (`iso/airootfs/usr/share/backgrounds/veloguard/default.png`,
   changed 2026-12-06): the owner's new picture, 1672×941. The old one was
   2752×1536, so this one is soft when scaled up on 1440p and 4K screens. A
@@ -320,7 +294,7 @@ Ruff: ~62 findings predate this work in
   from it, and the installer icon's crop is proportional. Installed systems
   get it with 0.1.1 (`d588d14`); discs built from `main` have it at once.
 - **`veloguard/VERSION` says `0.1.0` in the 0.1.1 commit** (`d588d14`): nobody
-  bumped it. Only `veloguard update check` reads it (`updater.local_veloguard_version()`),
+  bumped it. Only `veloguard update check` reads it,
   and only on a machine with no recorded commit (*0.1.0 (as installed)*) —
   harmless. Bump it in the commit the next release names, before signing.
 
@@ -357,19 +331,17 @@ agent.
 **Driving the voice UI** without a microphone: `veloguard-voice demo` (a
 stand-in daemon: `listen` acts out a question, `enroll` an enrollment).
 
-**Unit tests:** `cd veloguard && python3 -m unittest discover -s tests`
-(252, all pass as root and as a normal user — §6) and `cd rust && cargo test
---release` (39). `ruff check`: the findings that predate 2026-12-05 are counted
-in §6; code added since is clean.
+**Unit tests:** §6.
 
 ## 9. Leads not chased
 
 Seen, written down, never run to ground — roughly in order of how much they
 matter:
 
-- **The voice stack has never run on real audio.** Wake word, speech-to-text
-  and TTS (`VELOGUARD_TTS=cmd` included) are covered by unit tests and
-  `veloguard-voice demo` only; no container here had a microphone or a speaker.
+- **The voice stack has never heard a real microphone.** The wake phrase was
+  measured over synthetic speech (48 voices, `veloguard-voiced test`), and a
+  whole question and answer ran from recordings; no container here had a
+  microphone or a speaker.
   The first real run is the owner's laptop once 0.1.1 lands (Kokoro through
   `VELOGUARD_TTS=cmd`; then delete the stand-in binary — §7).
 - **`systemd-time-wait-sync` on installs** (§4): keep it or drop it — undecided.

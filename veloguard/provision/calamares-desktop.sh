@@ -247,6 +247,8 @@ if [ "$ok" = 1 ]; then
       echo 'system-db:local' >> /etc/dconf/profile/user
     fi
     dconf update || echo "dconf update failed — GNOME starts with its own defaults"
+    install -Dm644 /usr/share/veloguard/desktop/gnome/99_veloguard.gschema.override /usr/share/glib-2.0/schemas/99_veloguard.gschema.override
+    glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || echo "schemas not compiled — GNOME's login screen keeps Arch's logo"
   fi
   if [ -n "$U" ]; then
     /usr/local/bin/veloguard-desktop-setup "$DE" "$U" || echo "VeloGuard's $DE settings: see above"

@@ -315,6 +315,7 @@ mod tests {
         assert!(ex.quarantine("sketchy").unwrap().contains("pkill -STOP -x -- sketchy"));
         assert_eq!(ex.kill_quarantine("4242").unwrap(), "[dry-run] kill -KILL -- 4242\n[dry-run] rm -rf -- /run/veloguard/quarantine/4242");
         assert!(ex.quarantine("4242").unwrap().contains("cp -L -- /proc/4242/exe /run/veloguard/quarantine/4242/exe"));
+        assert_eq!(ex.release_quarantine("xmrig").unwrap(), "[dry-run] pkill -CONT -x -- xmrig\n[dry-run] rm -rf -- /run/veloguard/quarantine/xmrig");
         for bad in ["../../etc", ".", "-9", "a b", "1"] {
             assert!(ex.kill_quarantine(bad).is_err() && ex.release_quarantine(bad).is_err() && ex.quarantine(bad).is_err(), "{bad}");
         }
@@ -354,6 +355,7 @@ mod tests {
     fn which_vpn_serves_a_target() {
         let d = sys::TempDir::new("vg-rs-vpn-").unwrap();
         let ex = dry(&d.0);
+        assert!(Executor::new(false).vpn_helper.ends_with("/bin/veloguard-vpn"));
         // no profile of that name: the app
         assert_eq!(ex.vpn_up(Some("proton")).unwrap(), "[dry-run] /opt/veloguard/bin/veloguard-vpn connect proton");
         assert_eq!(ex.vpn_down(Some("proton")).unwrap(), "[dry-run] /opt/veloguard/bin/veloguard-vpn disconnect");
@@ -366,7 +368,7 @@ mod tests {
         std::fs::write(d.join("default-app"), "proton\n").unwrap();
         assert_eq!(ex.vpn_up(None).unwrap(), "[dry-run] /opt/veloguard/bin/veloguard-vpn connect veloguard");
         // a provider that's gone, or anything else, is only a profile name
-        for other in ["nordvpn", "mullvad", "../../bin/sh"] {
+        for other in ["nord", "surfshark", "nordvpn", "mullvad", "../../bin/sh", "../../tmp/x"] {
             std::fs::write(d.join("default-app"), other).unwrap();
             assert_eq!(ex.vpn_up(None).unwrap(), "[dry-run] wg-quick up veloguard", "{other}");
         }

@@ -10,7 +10,7 @@ Installed to `/usr/share/veloguard/agents/`.
 
 | Brain | What it is | Setup |
 |---|---|---|
-| **claude** | Anthropic API — in the guard | `guardd key claude <KEY>` (or `$ANTHROPIC_API_KEY`) |
+| **claude** | Anthropic API — in the guard | `veloguard key claude <KEY>` (or `$ANTHROPIC_API_KEY`) |
 | **ollama** | a **local** model, private & free | `ollama serve` + `ollama pull <model>` |
 | **claude-code** | Claude Code (agent plugin) | installed by the installer; sign in once: `claude` |
 | **codex** | OpenAI Codex CLI (agent plugin) | `codex login` |
@@ -45,7 +45,7 @@ on top of the click.
 Installed by the installer (`provision/install-agents.sh`; anything it couldn't
 finish is retried on the first online boot) or later: `veloguard-agent install kimi`.
 
-Both are real in-guard brains (`guardd/ai_adapter.py`): the guard itself reasons
+Both are real in-guard brains (`rust/src/ai.rs`): the guard itself reasons
 with them, and every action is still typed, policy-gated, consent-gated and
 audited. Pick and launch Omarchy-style:
 
@@ -74,7 +74,7 @@ whose CLI never answers is skipped, and the others are connected all the same:
 | **Kimi Code** | its config (`~/.kimi-code`: `mcp.json`, the skill, `[[hooks]]`) — Kimi installs plugins from its UI only | PreToolUse hook |
 | **OpenClaw** | the portable plugin: MCP tools + skill | none (OpenClaw runs no bundle hooks) — its root commands still need your Approve |
 
-**Defended by design** (`guardd/cmdguard.py`, one rule set for every agent and
+**Defended by design** (`rust/src/cmdguard.rs`, one rule set for every agent and
 for `veloguard-elevate`): an agent never switches off or rewrites the guard —
 its services, nftables table, files, audit log, its own VeloGuard plugin;
 those calls are refused with the reason. What malware typically does (a
@@ -100,7 +100,7 @@ held for you. A guard that can't answer means no command.
 Write them once: on the installer's AI agents page, in `veloguard setup`, or
 any time with `veloguard-agent prompt edit` (`show`, `set`, `clear`). They live
 in `~/.config/veloguard/system-prompt.md` (0600) and reach every brain two
-ways (`guardd/owner_prompt.py`), so switching agents keeps them:
+ways (`rust/src/owner_prompt.rs`), so switching agents keeps them:
 
 - **Through the guard**: voice answers, the agent's turns and incident reports
   carry them after the guard's own rules, whichever brain is active (Claude

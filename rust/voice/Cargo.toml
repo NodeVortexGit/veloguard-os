@@ -1,0 +1,17 @@
+[package]
+name = "veloguard-voice"
+version = "0.1.0"
+edition = "2024"
+description = "Hey Guard: wake phrase, Voice ID, listening and answering, on the CPU (sherpa-onnx)"
+license = "GPL-2.0-only"
+publish = false
+
+[[bin]]
+name = "veloguard-voiced"
+path = "src/main.rs"
+
+[dependencies]
+veloguard = { path = ".." }
+serde_json = "1"
+libc = "0.2"
+regex = "1"

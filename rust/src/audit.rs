@@ -259,4 +259,9 @@ mod tests {
         record_to(json!({"control": "test"}), &f);
         assert!(verify(&f).unwrap().contains("2 chained entries"));
     }
+
+    #[test]
+    fn a_log_that_cant_be_written_never_stops_the_guard() {
+        record_to(json!({"x": 1}), std::path::Path::new("/proc/definitely/not/writable.log"));
+    }
 }

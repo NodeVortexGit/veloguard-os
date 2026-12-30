@@ -51,5 +51,5 @@ By request, two things use non-Omarchy sources:
   (`desktop/defaults/hypr/bindings/hyprland-default.conf`), not Omarchy's scheme.
   Omarchy's **look & feel** (`looknfeel.conf`, Waybar, mako, theming) is kept.
 - **Agent brains** (`claude`, `ollama`) live inside VeloGuard's own guard
-  (`veloguard/guardd/ai_adapter.py`), not Omarchy's coding-agent runtime — but
+  (`rust/src/ai.rs`), not Omarchy's coding-agent runtime — but
   the launcher UX follows Omarchy's agent-plugin pattern.

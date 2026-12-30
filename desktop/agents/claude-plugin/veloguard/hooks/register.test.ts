@@ -52,7 +52,7 @@ test('an ordinary command goes on to the usual permission check', async ($, on) 
 test('editing the guard or this plugin is refused', async ($, on) => {
   guard(on, (_text, path) => (path?.startsWith('/opt/veloguard') ? 'deny' : 'allow'))
   const edit = await $.tool.check({ tool: 'Edit',
-    input: { file_path: '/opt/veloguard/guardd/policy.py', old_string: 'a', new_string: 'b' } })
+    input: { file_path: '/opt/veloguard/policy.json', old_string: 'a', new_string: 'b' } })
   expect(edit.decision).toBe('deny')
   const write = await $.tool.check({ tool: 'Write', input: { file_path: '/home/u/notes.md', content: 'hi' } })
   expect(write.decision).toBe('allow')

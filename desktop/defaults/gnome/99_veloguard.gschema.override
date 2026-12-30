@@ -1,0 +1,3 @@
+# GNOME's login screen shows VeloGuardOS's logo
+[org.gnome.login-screen]
+logo='/usr/share/pixmaps/veloguard-text-dark.svg'

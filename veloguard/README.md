@@ -12,7 +12,7 @@ product.
   "block that    ->  block_ip      ->  allow / deny  ->   nftables
    ssh scanner"      {ip: …}           / ask user         (in-kernel netfilter)
        │                │                  │                  │
-   ai_adapter.py    actions.py        policy.py          executor.py
+      ai.rs         actions.rs        policy.rs         executor.rs
    (local brain:    (the only         (the GUARD:        (only code that
     snn — in-       contract the      consent, rate      touches the
     process — or    AI can speak)     limit, protect)    kernel; dry-run
@@ -30,29 +30,29 @@ as another `Action` + adapter case + policy rule + executor method.
 ```bash
 cd veloguard
 ./demo.sh                                    # full guided tour
-python3 -m guardd --setup                    # show the nft table it manages
-python3 -m guardd "block 203.0.113.10"       # parse + guard + consent prompt
-python3 -m guardd --yes "ban 203.0.113.10"   # skip the prompt
+veloguard --setup                            # show the nft table it manages
+veloguard "block 203.0.113.10"               # parse + guard + consent prompt
+veloguard --yes "ban 203.0.113.10"           # skip the prompt
 ```
 
 Real enforcement (touches the live firewall — needs root):
 
 ```bash
-sudo python3 -m guardd --apply --setup
-sudo python3 -m guardd --apply --yes "block 203.0.113.10"
+sudo veloguard --apply --setup
+sudo veloguard --apply --yes "block 203.0.113.10"
 ```
 
 ## The AI plane — local-only, by design
 
 There are no cloud APIs and no API keys. VeloGuardOS's brain is a **local
 spiking neural network** (SNN) running in-process — nothing you say to your
-machine ever leaves it. The model implementation lives in `guardd/snn.py`
-(its drop-in contract is documented at the top of that file; until the model
+machine ever leaves it. The model implementation goes in `rust/src/ai.rs`, `Snn`
+(its drop-in contract is documented there; until the model
 code lands, the `snn` plane reports itself as pending).
 
 ```bash
-python3 -m guardd --adapter snn  "block 203.0.113.10"   # the real brain (pending)
-python3 -m guardd --adapter mock "block 203.0.113.10"   # offline keyword fallback
+veloguard --adapter snn  "block 203.0.113.10"   # the real brain (pending)
+veloguard --adapter mock "block 203.0.113.10"   # offline keyword fallback
 ```
 
 **Set your default once** in `config.json` (`"adapter": "snn" | "mock"`) and
@@ -64,18 +64,18 @@ The active brain is **hot-swappable, but only when you type a command**.
 Nothing switches on its own. A swap takes effect on the *very next* intent.
 
 ```bash
-guardd use snn                    # the local SNN brain
-guardd use mock                   # offline keyword fallback
-guardd model snn /path/to/weights # point the SNN at its model files
-guardd status                     # what's active
+veloguard use snn                    # the local SNN brain
+veloguard use mock                   # offline keyword fallback
+veloguard model snn /path/to/weights # point the SNN at its model files
+veloguard status                     # what's active
 ```
 
-(`guardd` = `python3 -m guardd`.) Where things live and who wins:
+Where things live and who wins:
 
 | Setting | Resolution order (first found wins) |
 |---------|-------------------------------------|
-| active provider | `--adapter` flag → stored (`guardd use`) → `config.json` → `mock` |
-| model path | `$VELOGUARD_SNN_MODEL` → stored (`guardd model`) → default |
+| active provider | `--adapter` flag → stored (`veloguard use`) → `config.json` → `mock` |
+| model path | `$VELOGUARD_SNN_MODEL` → stored (`veloguard model`) → default |
 
 Runtime state is written to `~/.config/veloguard/` (override with
 `$VELOGUARD_STATE`): `state.json` holds the selection. There are **no
@@ -101,19 +101,22 @@ from older builds is simply ignored.
   (`$VELOGUARD_AUDIT_LOG` overrides).
 - **Dry-run default** — nothing touches the kernel without `--apply`.
 
-Run the guard's regression tests: `python3 -m unittest discover -s tests -v`.
+Run the guard's regression tests: `cargo test` in `rust/`, and
+`python3 -m unittest discover -s tests -v` here (the scripts and the layout).
 
 ## Layout
 
-| File | Plane | Role |
+| File (`rust/src/`) | Plane | Role |
 |------|-------|------|
-| `guardd/ai_adapter.py` | AI | intent → Action; snn (local) or mock |
-| `guardd/actions.py`    | — | the typed contract the AI is limited to |
-| `guardd/policy.py`     | control | allow / deny / needs-approval |
-| `guardd/executor.py`   | kernel | nftables today, netlink → VeloGuard LSM later |
-| `guardd/audit.py`      | — | append-only decision log |
-| `guardd/__main__.py`   | — | wires the pipeline; the CLI |
-| `policy.json`          | control | editable policy ("fully mutable") |
+| `ai.rs`        | AI | intent → Action; claude, ollama, snn (local) or mock |
+| `actions.rs`   | — | the typed contract the AI is limited to |
+| `policy.rs`    | control | allow / deny / needs-approval |
+| `executor.rs`  | kernel | nftables today, netlink → VeloGuard LSM later |
+| `audit.rs`     | — | append-only decision log |
+| `cli.rs`       | — | wires the pipeline; the `veloguard` command |
+| `policy.json` (here) | control | editable policy ("fully mutable") |
+
+How it is built and shipped: [`rust/PORTING.md`](../rust/PORTING.md).
 
 ## Roadmap from here
 
@@ -137,11 +140,11 @@ New guard actions (same pipeline: AI/intent → policy → consent → executor 
 **Auto-protect on Wi-Fi** — the network brain:
 
 ```bash
-guardd net --ssid "Airport_Free_WiFi" --security open   # → untrusted → auto VPN
-guardd net --ssid HomeNet --bssid de:ad:.. --security wpa2   # → ask, then remember
+veloguard net --ssid "Airport_Free_WiFi" --security open   # → untrusted → auto VPN
+veloguard net --ssid HomeNet --bssid de:ad:.. --security wpa2   # → ask, then remember
 ```
 
-`guardd/netclass.py` classifies (memory first, then heuristics: open = untrusted),
+`rust/src/netclass.rs` classifies (memory first, then heuristics: open = untrusted),
 and on a real box `bin/veloguard-netwatch` runs it automatically on every Wi-Fi
 connect (NetworkManager dispatcher `provision/veloguard-nm-dispatcher`).
 
@@ -150,13 +153,13 @@ other (the Hola model) makes every user liable for strangers' traffic — we don
 do that. Set a backend with `bin/veloguard-vpn` (Proton VPN — its app or its
 WireGuard configs — or your own WireGuard server), with **Tor** as the fallback.
 
-**AI memory** (`guardd/memory.py`) — SQLite trust store (networks, processes,
-prefs; always on) + optional **ChromaDB** for semantic recall of past decisions
-(`provision/install-ai-memory.sh`; degrades to off if not installed).
+**AI memory** (`rust/src/memory.rs`) — the guard remembers in SQLite (one
+`memory.db`, through the `sqlite3` program): networks, processes, preferences and
+past decisions, which `recall` searches by shared words.
 
 ## Honeypot + AI attack diagnosis
 
-A decoy honeypot (`guardd/honeypot.py`) opens fake services (SSH/HTTP/Telnet/FTP),
+A decoy honeypot (`rust/src/honeypot.rs`) opens fake services (SSH/HTTP/Telnet/FTP),
 baits attackers with real-looking banners, and records every session to a RAM
 (tmpfs) capture log. The active AI then diagnoses each attack and reports to you.
 
@@ -173,7 +176,7 @@ veloguard honeypot --ports 2222,8080,2323 --analyze --block
 
 | Tier | When | What you get |
 |------|------|--------------|
-| full | the local SNN brain (once its model code lands in `guardd/snn.py`) | technique, severity, IOCs, recommended fix |
+| full | the local SNN brain (once its model code lands in `rust/src/ai.rs`) | technique, severity, IOCs, recommended fix |
 | basic | no model (mock) | offline heuristic triage |
 
 Diagnosis happens entirely on your own hardware — nothing leaves the box.
@@ -212,27 +215,17 @@ Nothing above waits to be asked any more:
 An agent never gets what the guard restricts *by itself* — but the person can
 give it: switching the guard off or rewriting its files, what malware does,
 reading credentials — each is an **Approve/Deny pop-up** with the exact command,
-folder and reason (`guardd/approve.py`; root commands keep the root-drawn dialog
+folder and reason (`rust/src/approve.rs`; root commands keep the root-drawn dialog
 of `veloguard-elevate-root`). Deny is the default; no answer in 90 s is a Deny;
 every answer is in the audit log. Claude Code keeps its own prompt for warnings;
 Codex, Kimi Code, Hermes and OpenClaw ask on the desktop.
 
-## Running the guard on a compatible Python
-
-ChromaDB lags the newest Python. Instead of pinning the whole system,
-`provision/install-ai-memory.sh` builds a venv on a known-good Python (3.11–3.13)
-and installs ChromaDB there; `bin/veloguard` runs the guard under that venv
-automatically (falling back to system `python3`). Semantic memory just works.
-
-```bash
-./provision/install-ai-memory.sh     # one-time: venv + chromadb
-bin/veloguard "block 203.0.113.10"   # uses the venv if present
-```
-
 ## "Hey Guard" — voice, Voice ID and the pop-up
 
-Opt-in, per person, and entirely local on the CPU (`guardd/voice.py`, the
-`veloguard-voice.service` user unit; engines: `sudo provision/install-voice.sh`):
+Opt-in, per person, and entirely local on the CPU (`veloguard-voiced`, from
+`rust/voice`; the `veloguard-voice.service` user unit; engines:
+`sudo provision/install-voice.sh`, about 260 MB into `/opt/veloguard/voice-models`,
+all run through the sherpa-onnx library it fetches):
 
 | | |
 |---|---|
@@ -240,6 +233,11 @@ Opt-in, per person, and entirely local on the CPU (`guardd/voice.py`, the
 | **Voice ID** | Voice Match-style: say the phrase three times, then two short questions (the pop-up walks you through it: the quick panel's *Voice ID*, or `veloguard-voice setup`). A CAM++ speaker embedding checks every wake against your voiceprint, with a threshold calibrated on your own samples; anyone else's "hey guard" is ignored, silently. The voiceprint stays in `~/.local/share/veloguard` (0600); `veloguard-voice forget` deletes it. |
 | **answer** | Whisper (base.en, int8) writes the question down; your brain answers in one to three sentences, with a line of what the guard sees (network, trust, VPN) and your standing instructions; Piper says it when the moment allows. Nothing answers while the session is locked. |
 | **pop-up** | the same VeloGuard card everywhere, hanging from the bar like Cortana's from the taskbar: it slides out from under the bar's edge at the bar's start — under the guard's shield and the Hey Guard button (󰍬) next to it — and slides back in when it's done, never fading in or out of thin air. Hyprland, niri, COSMIC, Xfce and i3: Quickshell, `VoicePopup.qml` (a bar on the bottom or a side works too: `veloguard-bar anchor` finds it); GNOME: the VeloGuard extension, from the top bar. The halo follows your voice, spins while it thinks, bounces while it speaks; ✕ stops it mid-sentence. The bar button asks (no wake phrase needed), click it again to put the card away; right-click: Voice ID. |
+
+Any phrase of letters and spaces will do. The computer says it to itself once
+and learns how it sounds to the detector; setup tells you when a phrase is hard
+to hear. Short common words wake it by accident, so take two words, the second
+being a name.
 
 ```bash
 veloguard-voice on            # listen for the wake phrase (and at every login)
@@ -288,7 +286,7 @@ Tiered by risk (degrades to the strongest tier installed — `install-sandbox.sh
 | **strong** | gVisor `runsc` | userspace syscall kernel | medium risk |
 | **vm** | Firecracker micro-VM (Firecracker's guest kernel, read-only Ubuntu root, no NIC) | separate kernel | high risk / downloaded binaries — `veloguard detonate` |
 
-The AI assesses run-risk (`vlayer.assess_risk` — local high-end models reason
+The AI assesses run-risk (`rust/src/vlayer.rs` — local high-end models reason
 deepest, per the [model bonus](#the-bonus-for-the-tech-community-depth-scales-with-your-model));
 no-model falls back to a heuristic (downloaded/`.AppImage` → high). **Verified
 live**: a write to `~/vproof.txt` inside the layer was readable *inside* and
@@ -324,8 +322,8 @@ Without a terminal (an agent, a script) `apply` only previews until it gets
 - **The same layout as a fresh install**: the release is staged by its own
   `iso/install-tree.sh` — the script the ISO is built with — minus what only
   the live session has.
-- **Nobody's data or choices** (`provision/sysdeploy.py`, pacman's rules):
-  `/home`, `/root`, the guard's state, the AI venv and voice models are never
+- **Nobody's data or choices** (`veloguard sysdeploy`, pacman's rules):
+  `/home`, `/root`, the guard's state and voice models are never
   written; a config file you edited stays as it is and the new one lands beside
   it as `.vgnew` (`veloguard update status` keeps listing it, and your agent sees
   it in `system_state`, until you merge it or delete the `.vgnew`); VeloGuard's
@@ -342,6 +340,9 @@ Without a terminal (an agent, a script) `apply` only previews until it gets
   the deployed release's, nothing else. To accept changes of your own:
   `sudo veloguard integrity check` (what differs), then
   `sudo veloguard integrity update` — yours to run: agents are refused it.
+- **From the Python guard**: an older system's `/opt/veloguard/.venv` is unused
+  now and can be deleted by hand (updates never touch it). Voice engines set up
+  before then: run `sudo /opt/veloguard/provision/install-voice.sh` again.
 - **system — `pacman -Syu` first** (a new VeloGuard may need new packages), with
   VeloGuard's own packages (the Hyprland fork, Albert) as a repository for that
   transaction: when Arch moves a library they link, a release's rebuild goes in

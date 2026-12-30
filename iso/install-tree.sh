@@ -73,7 +73,7 @@ cp "$SRC/iso/pkgs/"albert-[0-9]*.pkg.tar.zst "$R/usr/share/veloguard/repo/" 2>/d
 mkdir -p "$R/opt"
 cp -r "$SRC/veloguard"      "$R/opt/veloguard"
 if src "$SRC/Bulgarian_Mode"; then cp -r "$SRC/Bulgarian_Mode" "$R/opt/Bulgarian_Mode"; fi
-rm -rf "$R/opt/veloguard/.venv"
+rm -rf "$R/opt/veloguard/tests"               # a checkout's business, not a system's
 find "$R/opt/veloguard" -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
 
 # 5. the static overlay, then the flavour's on top (it may replace files)
@@ -125,7 +125,15 @@ if [ -n "$FDIR" ]; then install -Dm644 "$FDIR/flavour.conf" "$R/usr/share/velogu
 # (elsewhere the installer puts them in when GNOME is picked)
 if [ "$DESKTOP" = gnome ] && src "$SRC/desktop/defaults/gnome/dconf/00-veloguard"; then
   install -Dm644 "$SRC/desktop/defaults/gnome/dconf/00-veloguard" "$R/etc/dconf/db/local.d/00-veloguard"
+  if src "$SRC/desktop/defaults/gnome/99_veloguard.gschema.override"; then
+    install -Dm644 "$SRC/desktop/defaults/gnome/99_veloguard.gschema.override" "$R/usr/share/glib-2.0/schemas/99_veloguard.gschema.override"
+  fi
 fi
+# the logo (GNOME's login screen and About page)
+for f in "$SRC/desktop/art/"*.svg; do
+  [ -f "$f" ] || continue
+  install -Dm644 "$f" "$R/usr/share/pixmaps/$(basename "$f")"
+done
 cp -r "$SRC/desktop/skel/.config/." "$R/etc/skel/.config/"
 [ -d "$SRC/desktop/skel/.local" ] && cp -a "$SRC/desktop/skel/.local" "$R/etc/skel/"
 for b in "$SRC/desktop/bin/"*; do
@@ -169,7 +177,8 @@ fi
 mkdir -p "$R/etc/skel/.config/veloguard"
 ln -sfn /usr/share/veloguard/themes/aurora "$R/etc/skel/.config/veloguard/current"
 
-# 6. the guard's tools on PATH (the launcher cd's into /opt/veloguard)
+# 6. the guard's scripts on PATH (the guard itself: 6a; here only for an older
+#    release's tree, where it was a shell launcher)
 for b in veloguard veloguard-install veloguard-install-gui veloguard-vpn veloguard-vpn-ui \
          veloguard-wifi-doctor veloguard-wifi-autodetect veloguard-wifi-trust \
          veloguard-update veloguard-netwatch \
@@ -189,7 +198,7 @@ if [ -f "$PROGRAMS" ]; then
     ln -sf veloguard-tools "$R/opt/veloguard/bin/veloguard-$t"
     ln -sf "/opt/veloguard/bin/veloguard-$t" "$R/usr/local/bin/veloguard-$t"
   done
-  for b in hwplan fleet; do ln -sf "/opt/veloguard/bin/veloguard-$b" "$R/usr/local/bin/veloguard-$b"; done
+  for b in veloguard veloguard-mcp veloguard-hwplan veloguard-fleet; do ln -sf "/opt/veloguard/bin/$b" "$R/usr/local/bin/$b"; done
 elif [ "$LENIENT" -eq 0 ]; then
   echo "install-tree.sh: no $PROGRAMS — rust/build-static.sh makes it" >&2; exit 1
 fi

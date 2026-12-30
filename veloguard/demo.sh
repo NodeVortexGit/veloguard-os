@@ -4,7 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-run() { echo; echo "\$ python3 -m guardd $*"; python3 -m guardd "$@" || true; }
+# the demo's own log: section 6 shows just what happened here
+export VELOGUARD_AUDIT_LOG="${VELOGUARD_AUDIT_LOG:-$(mktemp)}"
+
+run() { echo; echo "\$ veloguard $*"; veloguard "$@" || true; }
 
 echo "### 1. Set up the nft table (dry-run shows the kernel ops)"
 run --setup
@@ -22,4 +25,4 @@ echo; echo "### 5. An intent it can't map to any action"
 run "tell me a joke"
 
 echo; echo "### 6. The audit trail (every decision, allowed or not)"
-echo "\$ tail -n 6 audit.log"; tail -n 6 audit.log 2>/dev/null || echo "(no audit.log yet)"
+echo "\$ tail -n 6 $VELOGUARD_AUDIT_LOG"; tail -n 6 "$VELOGUARD_AUDIT_LOG"

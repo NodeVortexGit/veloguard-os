@@ -270,4 +270,26 @@ mod tests {
         let mut e = Engine::new(json!({"allowed_actions": []}));
         assert_eq!(e.evaluate(&Action::new(ActionType::VpnUp, json!({}))).verdict, Verdict::Deny);
     }
+
+    /// block_ip and unblock_ip, address by address: validation, then the policy
+    /// with nothing needing a yes. What doesn't validate is refused.
+    #[test]
+    fn an_address_is_blocked_only_when_it_is_somebody_elses() {
+        let mut p = shipped();
+        p["require_approval"] = json!([]);
+        let verdict = |kind, ip: &str| {
+            let mut a = Action::new(kind, json!({"ip": ip}));
+            if a.validate().is_err() { return Verdict::Deny; }
+            Engine::new(p.clone()).evaluate(&a).verdict
+        };
+        for ip in ["127.0.0.1", "::1", "::ffff:127.0.0.1", "::FFFF:127.0.0.1", "::ffff:10.1.2.3", "::ffff:192.168.1.1", "::ffff:172.16.0.1",
+                   "10.1.2.3", "192.168.1.1", "172.16.0.1", "172.31.255.255", "fd00::1", "fe80::1", "::", "0.0.0.0", "169.254.1.1",
+                   "not-an-ip", "999.999.999.999", "::ffff:999.1.1.1", "", "127.1"] {
+            assert_eq!(verdict(ActionType::BlockIp, ip), Verdict::Deny, "{ip:?}");
+        }
+        for ip in ["8.8.8.8", "1.1.1.1", "9.9.9.9", "2606:4700:4700::1111", "203.0.113.5"] {
+            assert_eq!(verdict(ActionType::BlockIp, ip), Verdict::Allow, "{ip}");
+        }
+        for ip in ["127.0.0.1", "::ffff:127.0.0.1"] { assert_eq!(verdict(ActionType::UnblockIp, ip), Verdict::Deny, "{ip}"); }
+    }
 }

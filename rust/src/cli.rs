@@ -532,9 +532,10 @@ fn run_safe(rest: &[String]) -> i32 {
     let d = policy::evaluate(&policy::default_path(), &action);
     if d.verdict == Verdict::Deny { eprintln!("DENIED: {}", d.reason); return 1; }
     let done = Executor::new(a.on("--apply")).run(&action);
-    let (result, k, said) = match &done { Ok(o) => ("executed", "output", o), Err(e) => ("failed", "error", e) };
-    audit::record(json!({"control": "run-safe", "target": action.text("target"), "tier": chosen, "net": a.on("--net"),
-                         "apply": a.on("--apply"), "result": result, k: sys::head(said, 2000)}));
+    let mut entry = json!({"control": "run-safe", "target": action.text("target"), "tier": chosen, "net": a.on("--net"), "apply": a.on("--apply"),
+                           "result": if done.is_ok() { "executed" } else { "failed" }}); // (what the program printed isn't the log's business)
+    if let Err(e) = &done { entry["error"] = sys::head(e, 2000).into(); }
+    audit::record(entry);
     match done { Ok(o) => { println!("{o}"); 0 } Err(e) => { eprintln!("FAILED: {e}"); 1 } }
 }
 
@@ -695,6 +696,7 @@ fn voice(rest: &[String]) -> i32 {
 }
 
 pub fn main() -> i32 {
+    sys::quiet_when_unread();
     let argv: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let Some((verb, rest)) = argv.split_first() else { println!("{USAGE}"); return 0 };
     match verb.as_str() {

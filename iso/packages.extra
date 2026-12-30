@@ -88,8 +88,8 @@ efibootmgr
 os-prober
 dosfstools
 
-# guard runtime
-python
+# guard runtime: it keeps its memory with the sqlite3 program
+sqlite
 
 # Wi-Fi backend (the real fix: NM needs wpa_supplicant or all nets show "open")
 wpa_supplicant

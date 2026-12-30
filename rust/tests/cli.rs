@@ -30,17 +30,26 @@ impl Machine {
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    fn say(&self, args: &[&str], stdin: &str) -> Said {
+    fn say(&self, args: &[&str], stdin: &str) -> Said { self.say_with(&[], args, stdin) }
+
+    /// The command in this machine's world, with nobody to ask.
+    fn command(&self, args: &[&str]) -> Command {
         let p = |s: &str| self.d.join(s);
-        let mut c = Command::new(env!("CARGO_BIN_EXE_veloguard")).args(args).env_clear()
+        let mut c = Command::new(env!("CARGO_BIN_EXE_veloguard"));
+        c.args(args).env_clear()
             .env("HOME", p("home")).env("PATH", format!("{}:/usr/bin:/bin", p("bin").display())).env("XDG_RUNTIME_DIR", p("run"))
             .env("VELOGUARD_STATE", p("state")).env("VELOGUARD_AUDIT_LOG", p("audit.log")).env("VELOGUARD_NO_ASK", "1")
-            .env("VELOGUARD_HOME", concat!(env!("CARGO_MANIFEST_DIR"), "/../veloguard")).env("LANG", "C.UTF-8")
-            .current_dir(&self.d).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-        c.stdin.take().unwrap().write_all(stdin.as_bytes()).ok(); // (one that doesn't read may be gone)
-        let o = c.wait_with_output().unwrap();
-        let t = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
-        Said { code: o.status.code().unwrap_or(-1), out: t(&o.stdout), err: t(&o.stderr) }
+            .env("VELOGUARD_HOME", concat!(env!("CARGO_MANIFEST_DIR"), "/../veloguard")).env("LANG", "C.UTF-8").current_dir(&self.d);
+        c
+    }
+
+    fn say_with(&self, env: &[(&str, &str)], args: &[&str], stdin: &str) -> Said {
+        heard(self.command(args).envs(env.iter().copied()), stdin)
+    }
+
+    /// With a desktop and someone at it (the dialog is a stand-in).
+    fn asking(&self, args: &[&str]) -> Said {
+        heard(self.command(args).env_remove("VELOGUARD_NO_ASK").env("DISPLAY", ":99"), "")
     }
 
     #[track_caller]
@@ -67,6 +76,14 @@ impl Machine {
     fn audit(&self) -> Vec<Value> {
         std::fs::read_to_string(self.d.join("audit.log")).unwrap_or_default().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
+}
+
+fn heard(c: &mut Command, stdin: &str) -> Said {
+    let mut c = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    c.stdin.take().unwrap().write_all(stdin.as_bytes()).ok(); // (one that doesn't read may be gone)
+    let o = c.wait_with_output().unwrap();
+    let t = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    Said { code: o.status.code().unwrap_or(-1), out: t(&o.stdout), err: t(&o.stderr) }
 }
 
 #[track_caller]
@@ -199,4 +216,182 @@ fn odd_words_are_refused_not_guessed() {
     let r = m.say(&[], "");
     assert!((r.out + &r.err).contains("veloguard — an AI proposes"));
     has(&m.ok(&["help"]), "Protection");
+}
+
+fn mode(p: &std::path::Path) -> u32 { std::fs::metadata(p).unwrap().permissions().mode() & 0o777 }
+
+#[test]
+fn the_state_stays_private() {
+    let m = Machine::new();
+    let state = m.d.join("state");
+    // a folder that was chosen keeps its mode (the desktop reads the system's mirrors by path); the database is private
+    std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o711)).unwrap();
+    m.ok(&["net", "--ssid", "Home", "--security", "wpa2", "--remember", "trusted"]);
+    assert_eq!((mode(&state), mode(&state.join("memory.db"))), (0o711, 0o600));
+    // the person's own folder is made theirs alone
+    let config = m.d.join("config");
+    std::fs::create_dir_all(config.join("veloguard")).unwrap();
+    std::fs::set_permissions(config.join("veloguard"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(m.say_with(&[("VELOGUARD_STATE", ""), ("XDG_CONFIG_HOME", config.to_str().unwrap())], &["status"], "").code, 0);
+    assert_eq!(mode(&config.join("veloguard")), 0o700);
+    // your instructions: yours to read, gone when you save nothing
+    let file = state.join("system-prompt.md");
+    m.ok(&["prompt", "set", "be", "brief"]);
+    assert_eq!(mode(&file), 0o600);
+    assert_eq!(m.say(&["prompt", "set", "-"], "  \n ").code, 0);
+    assert!(!file.exists());
+}
+
+#[test]
+fn a_cable_is_judged_like_a_network() {
+    let m = Machine::new();
+    let net = |key: &str| m.ok(&["net", "--ssid", key, "--security", "wired", "--yes"]);
+    has(&net("wired:aa:bb:cc:11:22:33"), ": unknown");
+    has(&net("wired:unknown"), ": untrusted");
+    m.ok(&["net", "--ssid", "wired:aa:bb:cc:11:22:33", "--security", "wired", "--remember", "trusted"]);
+    has(&net("wired:aa:bb:cc:11:22:33"), ": trusted");
+}
+
+#[test]
+fn an_agent_plugin_is_a_brain_like_any_other() {
+    let m = Machine::new();
+    let dir = m.d.join("plugins");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("stub.json"), r#"{"name": "stub", "label": "Stub", "bin": "stubagent", "brain": {"argv": ["stubagent"]}}"#).unwrap();
+    let env = [("VELOGUARD_AGENT_PLUGINS", dir.to_str().unwrap())];
+    let with = |args: &[&str]| m.say_with(&env, args, "");
+    has(&with(&["providers"]).out, "stub (Stub — agent plugin)");
+    assert_eq!(with(&["use", "stub"]).code, 0);
+    has(&with(&["status"]).out, "active AI plane : stub");
+    if unsafe { libc::geteuid() } == 0 { // the agent itself is asked, as whoever is at the desktop: here, nobody
+        let r = with(&["block 203.0.113.10"]);
+        assert_eq!(r.code, 2, "{}{}", r.out, r.err);
+        has(&r.err, "nobody is signed in");
+    }
+}
+
+#[test]
+fn your_instructions_reach_the_installed_agents_and_no_others() {
+    let m = Machine::new();
+    // the shipped manifests, finding programs in the home only (this machine's own don't count)
+    let dir = m.d.join("plugins");
+    std::fs::create_dir(&dir).unwrap();
+    for f in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../desktop/agents/plugins")).unwrap().flatten() {
+        let mut p: Value = serde_json::from_str(&std::fs::read_to_string(f.path()).unwrap()).unwrap();
+        p["bin_paths"].as_array_mut().unwrap().retain(|b| b.as_str().unwrap().starts_with("~/"));
+        std::fs::write(dir.join(f.file_name()), p.to_string()).unwrap();
+    }
+    let home = m.d.join("home");
+    std::fs::create_dir_all(home.join(".local/bin")).unwrap();
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    for b in ["claude", "hermes"] {
+        std::fs::write(home.join(".local/bin").join(b), "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(home.join(".local/bin").join(b), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::write(home.join(".claude/CLAUDE.md"), "# mine\n").unwrap();
+    let elsewhere = home.join("elsewhere");
+    let env = [("VELOGUARD_AGENT_PLUGINS", dir.to_str().unwrap()), ("HERMES_HOME", elsewhere.to_str().unwrap())];
+    let prompt = |args: &[&str]| { let r = m.say_with(&env, args, ""); assert_eq!(r.code, 0, "{}{}", r.out, r.err); r.out };
+    prompt(&["prompt", "set", "be", "brief"]);
+    let read = |p: PathBuf| std::fs::read_to_string(p).unwrap();
+    let claude = read(home.join(".claude/CLAUDE.md"));
+    assert!(claude.starts_with("# mine\n") && claude.contains("be brief"), "{claude}");
+    has(&read(elsewhere.join("SOUL.md")), "be brief"); // $HERMES_HOME
+    assert!(!home.join(".codex").exists(), "not installed");
+    has(&prompt(&["prompt", "sync"]), "already has it");
+    prompt(&["prompt", "clear"]);
+    assert_eq!(read(home.join(".claude/CLAUDE.md")), "# mine\n");
+    assert!(!elsewhere.join("SOUL.md").exists(), "it held only our block");
+}
+
+#[test]
+fn a_claude_model_is_asked_about_before_it_is_set() {
+    let m = Machine::new();
+    let answers = |status: u16| m.stub("curl", &format!("cat > {}/asked; printf '{{}}\\n{status}'", m.d.display()));
+    let stored = || std::fs::read_to_string(m.d.join("state/state.json")).unwrap_or_default();
+    m.ok(&["key", "claude", "sk-test"]);
+    answers(404);
+    m.fails(&["model", "claude", "no-such-model"], 2, "no-such-model");
+    has(&std::fs::read_to_string(m.d.join("asked")).unwrap(), "/v1/models/no-such-model\"");
+    m.fails(&["use", "claude", "no-such-model"], 2, "not switched");
+    assert!(!stored().contains("no-such-model") && !stored().contains("\"active\""), "{}", stored());
+    // the setup screen: claude, keep the key, that model, no test, no instructions, the wake phrase as it is, no firewall
+    let r = m.say(&["setup"], "claude\n\nno-such-model\nn\n\n\nn\n");
+    has(&r.out, "keeping 'claude-");
+    assert!(!stored().contains("no-such-model"), "{}", stored());
+    for (status, model) in [(200, "a-new-model"), (503, "one-it-cant-check")] { // (no telling: kept)
+        answers(status);
+        m.ok(&["model", "claude", model]);
+        has(&stored(), model);
+    }
+}
+
+#[test]
+fn a_new_wake_phrase_restarts_the_listener() {
+    let m = Machine::new();
+    // mock, no test, no instructions, the phrase, no firewall
+    let setup = |phrase: &str| { let r = m.say(&["setup"], &format!("mock\nn\n\n{phrase}\nn\n")); assert_eq!(r.code, 0, "{}{}", r.out, r.err); m.ran() };
+    const RESTART: &str = "systemctl --user try-restart veloguard-voice.service";
+    has(&setup("hey akira"), RESTART);
+    assert!(!setup("hey akira").contains(RESTART), "the same one");
+}
+
+#[test]
+fn incidents_are_listed_and_shown() {
+    let m = Machine::new();
+    let dir = m.d.join("state/incidents");
+    std::fs::create_dir(&dir).unwrap();
+    for (id, ts, title) in [("a", 1.0, "ssh attack from 203.0.113.9"), ("b", 2.0, "Process quarantined: evil")] {
+        std::fs::write(dir.join(format!("{id}.json")),
+                       serde_json::json!({"id": id, "ts": ts, "iso": "t", "kind": "k", "title": title, "details": {}}).to_string()).unwrap();
+    }
+    let one = |args: &[&str]| serde_json::from_str::<Value>(&m.ok(args)).unwrap();
+    assert_eq!(one(&["incidents", "--latest", "--json"])["id"], "b");
+    assert_eq!(one(&["incidents", "--show", "a", "--json"])["id"], "a");
+    has(&m.ok(&["incidents", "--show", "a"]), "203.0.113.9");
+    m.fails(&["incidents", "--show", "nope"], 1, "no such incident");
+}
+
+#[test]
+fn what_would_be_refused_is_put_to_the_person() {
+    let m = Machine::new();
+    let ask = |cmd: &str, yes: bool| -> (Value, String) {
+        m.stub("zenity", if yes { "exit 0" } else { "exit 1" });
+        let _ = m.ran();
+        let r = m.asking(&["check-command", "--json", "--ask", "deny", "--agent", "T", "--", cmd]);
+        (serde_json::from_str(&r.out).unwrap(), m.ran())
+    };
+    let (v, ran) = ask("systemctl stop veloguard-firewall", true);
+    assert_eq!(v["verdict"], "allow", "{v}");
+    has(&ran, "zenity");
+    has(&ran, "switches off part of VeloGuard");
+    assert_eq!(ask("systemctl stop veloguard-firewall", false).0["verdict"], "deny");
+    let (v, ran) = ask("ls -la", true);
+    assert!(v["verdict"] == "allow" && !ran.contains("zenity"), "nobody is asked about the harmless: {v} {ran}");
+}
+
+/// The watch is a person's: root's processes are the system's (the installer's
+/// chroot under /tmp is exactly what the watch freezes).
+#[test]
+fn the_watch_never_runs_as_root() {
+    if unsafe { libc::geteuid() } != 0 { return; }
+    let m = Machine::new();
+    let mut c = m.command(&["watch"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let done = loop {
+        if let Some(s) = c.try_wait().unwrap() { break Some(s); }
+        if std::time::Instant::now() > end { c.kill().unwrap(); c.wait().unwrap(); break None; }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert_eq!(done.and_then(|s| s.code()), Some(0), "it returns at once");
+    assert!(!m.d.join("run/veloguard/watch.lock").exists(), "before watching anything");
+}
+
+#[test]
+fn a_reader_that_goes_away_ends_it_quietly() {
+    let m = Machine::new();
+    let mut c = m.command(&["help"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    drop(c.stdout.take()); // `| head`, done reading
+    let o = c.wait_with_output().unwrap();
+    assert!(o.status.code() == Some(141) && o.stderr.is_empty(), "{:?} {}", o.status, String::from_utf8_lossy(&o.stderr));
 }

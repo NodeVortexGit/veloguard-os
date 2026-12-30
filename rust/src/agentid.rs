@@ -209,8 +209,8 @@ fn generic(name: &str) -> bool {
 }
 
 fn is_mcp_server(p: &Proc) -> bool {
-    p.argv.iter().take(4).any(|a| a.contains("guardd.mcp_server"))
-        || p.exe.ends_with("/veloguard-mcp") || p.exe.ends_with("/veloguard-mcp-rs")
+    p.exe.ends_with("/veloguard-mcp")
+        || (p.exe.ends_with("/veloguard") && p.argv.get(1).is_some_and(|a| a == "mcp"))
 }
 
 /// Who is behind process `pid` (an agent run by `uid`, when given).
@@ -365,6 +365,13 @@ mod tests {
     }
 
     #[test]
+    fn knows_the_mcp_server() {
+        assert!(is_mcp_server(&p("/opt/veloguard/bin/veloguard-mcp", &["veloguard-mcp"])));
+        assert!(is_mcp_server(&p("/opt/veloguard/bin/veloguard", &["veloguard", "mcp"])));
+        assert!(!is_mcp_server(&p("/opt/veloguard/bin/veloguard", &["veloguard", "status"])));
+    }
+
+    #[test]
     fn versions_are_strict() {
         assert!(is_version("2.1.330"));
         assert!(is_version("0.169.0+arch.1"));
@@ -379,6 +386,15 @@ mod tests {
         assert!(generic("an AI agent") && generic("a program") && !generic("Codex"));
         assert!(alnum_lower("codex-mcp-client 0.169").contains(&alnum_lower("Codex")));
         assert!(alnum_lower("claude-code").contains(&alnum_lower("Claude Code")));
+    }
+
+    #[test]
+    fn a_dialog_shows_a_claim_that_doesnt_match_and_no_markup() {
+        let w = me(Some("Definitely Not This"));
+        if w.verified { assert_eq!(w.claimed.as_deref(), Some("Definitely Not This")); }
+        assert!(w.one_line().contains("process"), "{}", w.one_line());
+        let odd = Who { name: "<script>".into(), ..w };
+        assert!(!odd.pango().contains("<script>"), "{}", odd.pango());
     }
 
     #[test]

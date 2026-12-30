@@ -382,6 +382,7 @@ mod tests {
         assert_eq!(b(json!({"type": "rm_rf", "target": "/"}), "x").kind, ActionType::Noop);
         assert_eq!(b(json!({"type": "vpn_up", "rationale": "a\u{1b}[31mb\u{9b}c"}), "x").rationale, "a[31mbc");
         assert_eq!(extract("```json\n{\"type\": \"vpn_up\"}\n```")["type"], "vpn_up");
+        assert_eq!(extract("Sure: {\"type\": \"block_ip\", \"ip\": \"203.0.113.10\"}")["ip"], "203.0.113.10");
         assert_eq!(extract("I'd rather not")["type"], "noop");
         assert_eq!(extract("[1, 2]")["type"], "noop");
     }
@@ -421,8 +422,9 @@ mod tests {
             (404, r#"{"error": {"type": "not_found_error", "message": "model: some-model"}}"#), (200, "{}"), (500, "")]);
         let e = c.complete("", "x", 5).unwrap_err();
         assert!(e.contains("404 (not_found_error: model: some-model)") && e.contains("the model 'some-model' isn't one the API has"), "{e}");
+        assert!(e.contains("veloguard model claude"), "{e}");
         let e = c.complete("", "x", 5).unwrap_err();
-        assert!(e.contains("invalid x-api-key") && e.contains("check the key") && !e.contains("sk-test"), "{e}");
+        assert!(e.contains("invalid x-api-key") && e.contains("check the key: `veloguard key claude") && !e.contains("sk-test"), "{e}");
         assert!(c.complete("", "x", 5).unwrap_err().contains("error 403 — check the key"));
         assert_eq!(c.complete("", "x", 5).unwrap_err(), "Claude API error 529");
         assert!(c.check_model().unwrap().contains("some-model"));

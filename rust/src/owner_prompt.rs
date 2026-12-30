@@ -165,7 +165,7 @@ mod tests {
         assert_eq!(merged(&with, ""), mine);
         assert_eq!(merged(&merged("", "x"), ""), "");
         let between = format!("top\n\n{BEGIN}\nold\n{END}\nbottom\n");
-        assert_eq!(merged(&between, ""), "topbottom\n".replace("topbottom", "topbottom"));
+        assert_eq!(merged(&between, ""), "topbottom\n"); // the block goes, with the line breaks around it
     }
 
     #[test]

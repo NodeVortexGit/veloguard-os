@@ -69,7 +69,8 @@ mod tests {
     #[test]
     fn every_real_brain_gets_the_analyst_prompt() {
         let cap = json!({"service": "ssh", "dst_port": 2222, "src_ip": "203.0.113.9", "src_port": 4, "bytes": 9, "data": "wget x"});
-        for p in ["claude", "ollama", "snn", "codex"] {
+        assert_eq!(tier("mock"), "basic");
+        for p in ["claude", "ollama", "snn", "codex", "claude-code"] {
             let b = Spy(RefCell::default(), Ok("report".into()));
             let r = analyze(&cap, &b, p, Some("m"));
             assert_eq!((r["tier"].as_str(), r["report"].as_str()), (Some("deep"), Some("report")));

@@ -42,7 +42,7 @@ our patches+config┘                         │
 - **Compare our kernel to Linus's** = compare `BASE` + `patches/` against Linus's
   latest stable. The agent does the merge and updates this tree (see the
   `kernel-sync` agent contract).
-- **Deliver to users** = the built-in updater (`guardd update`) downloads the
+- **Deliver to users** = the built-in updater (`veloguard update`) downloads the
   signed, prebuilt package in the background and stages it for an
   apply-on-reboot, Fedora-style (opt-in checkbox on the restart dialog).
 

@@ -2,7 +2,7 @@
 #
 # VeloGuardOS first-boot setup-screen launcher.
 # Runs the AI-plane wizard ONCE on first boot, then marks itself done so it
-# never nags again. Re-run `guardd setup` (or this script after deleting the
+# never nags again. Re-run `veloguard setup` (or this script after deleting the
 # marker) any time to reconfigure.
 #
 set -e
@@ -15,8 +15,7 @@ if [ -f "$MARKER" ]; then
     exit 0
 fi
 
-cd "$HOME_DIR"
-python3 -m guardd setup
+"$HOME_DIR/bin/veloguard" setup
 
 mkdir -p "$(dirname "$MARKER")"
 touch "$MARKER"

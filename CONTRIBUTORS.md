@@ -2,7 +2,7 @@
 
 ## VeloGuardOS
 
-VeloGuardOS — the guard (kernel plane, `guardd`, VPN/honeypot/updater, ISO
+VeloGuardOS — the guard (kernel plane, `veloguard`, VPN/honeypot/updater, ISO
 recipe, provisioning) — is `GPL-2.0-only` © the VeloGuardOS authors and
 contributors. See [`COPYRIGHT`](COPYRIGHT) and [`LICENSE`](LICENSE).
 

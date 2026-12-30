@@ -7,10 +7,9 @@ After=pipewire-pulse.service
 # panel's Hey Guard tile — and the engines are installed (install-voice.sh).
 ConditionUser=!@system
 ConditionPathExists=%h/.config/veloguard/voice
-ConditionPathExists=/opt/veloguard/voice-models/kws
+ConditionPathExists=/opt/veloguard/voice-models/lib
 
 [Service]
-Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/usr/local/bin/veloguard-voice daemon
 Restart=on-failure
 RestartSec=5

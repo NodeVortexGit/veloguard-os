@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 
 pub const BASELINE: &str = "/var/lib/veloguard/integrity.json";
 pub const COVERED: &[&str] = &[
-    "/opt/veloguard/voice/*", "/opt/veloguard/bin/*", "/opt/veloguard/provision/*",
+    "/opt/veloguard/bin/*", "/opt/veloguard/provision/*",
     "/opt/veloguard/*.json", "/usr/local/bin/veloguard*", "/usr/share/veloguard/agents/**",
     "/etc/veloguard/**", "/etc/polkit-1/rules.d/49-veloguard*", "/etc/codex/requirements.toml",
     "/etc/systemd/system/veloguard*", "/etc/tmpfiles.d/veloguard.conf",
@@ -162,6 +162,9 @@ pub struct Resealed {
     pub still: Vec<String>,
 }
 
+/// A file no release has any more (sysdeploy.rs): that it's gone is no finding.
+fn retired(path: &str) -> bool { path.strip_prefix('/').is_some_and(crate::sysdeploy::retired) }
+
 /// Re-baseline what `explained(path, its digest now)` vouches for. A path in
 /// `restore` (a rollback's) goes back to the expectation it had then (None: not
 /// expected) unless explained; every other difference keeps the old baseline's
@@ -174,7 +177,7 @@ pub fn reseal(path: &Path, now: &BTreeMap<String, String>, explained: &dyn Fn(&s
     let paths: BTreeSet<&String> = old.keys().chain(now.keys()).chain(restore.iter().flat_map(|m| m.keys())).collect();
     for f in paths {
         let (was, cur, back) = (old.get(f), now.get(f), restore.and_then(|m| m.get(f)));
-        let want = if (was == cur && back.is_none()) || explained(f, cur.map(String::as_str)) { cur }
+        let want = if (was == cur && back.is_none()) || explained(f, cur.map(String::as_str)) || (cur.is_none() && back.is_none() && retired(f)) { cur }
                    else if let Some(b) = back { b.as_ref() } else { was };
         if let Some(w) = want { new.insert(f.clone(), w.clone()); }
         changed |= want != was;
@@ -191,12 +194,13 @@ pub fn compare(base_path: &Path, now: &BTreeMap<String, String>) -> Option<Diff>
         changed: now.iter().filter(|(f, d)| base.get(*f).is_some_and(|b| b != *d))
             .map(|(f, _)| f.clone()).collect(),
         added: now.keys().filter(|f| !base.contains_key(*f)).cloned().collect(),
-        removed: base.keys().filter(|f| !now.contains_key(*f)).cloned().collect(),
+        removed: base.keys().filter(|f| !now.contains_key(*f) && !retired(f)).cloned().collect(),
     })
 }
 
 /// `veloguard-integrity update | check` — exit 0 ok, 1 mismatch, 2 usage / not root.
 pub fn main(args: &[String]) -> i32 {
+    sys::quiet_when_unread();
     let sub = args.first().map(String::as_str).unwrap_or("check");
     if !["check", "update"].contains(&sub) {
         eprintln!("usage: veloguard-integrity check | update");
@@ -308,6 +312,13 @@ mod tests {
         now.insert("/x".to_string(), "abc".to_string());
         now.insert("/l".to_string(), "link:/y".to_string());
         assert!(compare(&base, &now).unwrap().is_clean());
+        // the Python guard, gone with an update that couldn't explain it
+        let old = |f: &str| format!(r#"{{"ts": 1.5, "files": {{"/x": "abc", "/l": "link:/y", "{f}": "d"}}}}"#);
+        std::fs::write(&base, old("/opt/veloguard/guardd/watch.py")).unwrap();
+        assert!(compare(&base, &now).unwrap().is_clean());
+        assert_eq!(reseal(&base, &now, &|_, _| false, None).unwrap().unwrap().sealed, ["/opt/veloguard/guardd/watch.py"]);
+        std::fs::write(&base, old("/opt/veloguard/bin/veloguard-check")).unwrap();
+        assert_eq!(compare(&base, &now).unwrap().removed, ["/opt/veloguard/bin/veloguard-check"]);
         let _ = std::fs::remove_file(&base);
     }
 }

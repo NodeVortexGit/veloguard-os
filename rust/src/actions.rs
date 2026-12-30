@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn quarantine_rejects_traversal_patterns_and_options() {
-        for bad in ["../../etc", ".", "..", ".*", "-9", "a/b", "name with space", "x".repeat(16).as_str(), "", "*", "1", "0",
+        for bad in ["../../etc", "/etc", "$(id)", ".", "..", ".*", "-1", "-9", "a/b", "name with space", "x".repeat(16).as_str(), "", "*", "1", "0",
                     "99999999999", "99999999999999999999999999"] {
             for k in [Quarantine, ReleaseQuarantine, KillQuarantine] {
                 assert!(check(k, json!({"target": bad})).is_err(), "{bad:?}");
@@ -244,7 +244,7 @@ mod tests {
 
     #[test]
     fn vpn_target_cannot_point_outside_etc_wireguard() {
-        for bad in ["../../tmp/x", "a/b", "-x", ".hidden", "name-longer-than-15", "a b", "x;y"] {
+        for bad in ["../../tmp/x", "../../tmp/evil.conf", "/tmp/x", "a/b", "-x", ".hidden", "name-longer-than-15", "a b", "x;y"] {
             assert!(check(VpnUp, json!({"target": bad})).is_err(), "{bad}");
             assert!(vpn_target(Some(bad)).is_err());
         }
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn sandbox_params_are_typed() {
         for bad in [json!({"target": ""}), json!({"target": "   "}), json!({"target": "'x"}), json!({"target": 5}),
-                    json!({"target": "x", "tier": "none"}), json!({"target": "x", "net": "yes"}), json!({})] {
+                    json!({"target": "x", "tier": "none"}), json!({"target": "x", "tier": "root"}), json!({"target": "x", "net": "yes"}), json!({})] {
             assert!(check(SandboxRun, bad.clone()).is_err(), "{bad}");
         }
         let p = check(SandboxRun, json!({"target": "./x --y"})).unwrap();

@@ -147,7 +147,7 @@ pub fn voice_program() -> String { crate::guard_home().join("bin/veloguard-voice
 pub fn voice_models() -> PathBuf {
     let own = std::env::var("XDG_DATA_HOME").unwrap_or_else(|_| format!("{}/.local/share", sys::home()));
     [std::env::var("VELOGUARD_VOICE_MODELS").unwrap_or_default(), "/opt/veloguard/voice-models".into(), format!("{own}/veloguard/voice-models")]
-        .into_iter().filter(|d| !d.is_empty()).map(PathBuf::from).find(|d| d.join("kws").is_dir())
+        .into_iter().filter(|d| !d.is_empty()).map(PathBuf::from).find(|d| d.join("lib").is_dir())
         .unwrap_or_else(|| "/opt/veloguard/voice-models".into())
 }
 
@@ -156,30 +156,46 @@ pub fn voice_socket() -> PathBuf {
     Path::new(&run).join("veloguard/voice.sock")
 }
 
-/// Letters and spaces; what the spotter spells is asked of the spotter itself.
+/// Letters and spaces (apostrophes too); whether the spotter can spell it is asked
+/// of the voice program.
 pub fn phrase_ok(p: &str) -> bool {
     (2..=41).contains(&p.len()) && p.as_bytes()[0].is_ascii_alphabetic() && p.bytes().all(|b| b.is_ascii_alphabetic() || b == b'\'' || b == b' ')
 }
 
 pub fn title(phrase: &str) -> String {
-    phrase.split_whitespace().map(|w| w[..1].to_uppercase() + &w[1..]).collect::<Vec<_>>().join(" ")
+    let word = |w: &str| w.char_indices().nth(1).map_or(w.to_uppercase(), |(i, _)| w[..i].to_uppercase() + &w[i..]);
+    phrase.split_whitespace().map(word).collect::<Vec<_>>().join(" ")
 }
 
-/// Why this phrase can't be listened for (None: it can, or there's no telling
-/// before the engines are installed).
-fn unspottable(phrase: &str, installed: bool) -> Option<String> {
-    if !phrase_ok(phrase) { return Some(format!("wake phrase '{phrase}': letters and spaces only")); }
-    let said = installed.then(|| sys::capture(&mut sys::command(&[&voice_program(), "check-phrase", phrase]), None, Some(Duration::from_secs(20))).ok())??;
-    (said.code == 1).then(|| said.complaint().trim().to_string())
+/// What the voice program says of a phrase, and why. Fine also when there's no
+/// telling (before the engines are installed, or no answer).
+#[derive(Debug, PartialEq)]
+enum Spot { Fine, Never(String), Hardly(String) }
+
+fn spot(program: &str, phrase: &str, installed: bool) -> Spot {
+    if !phrase_ok(phrase) { return Spot::Never(format!("wake phrase '{phrase}': letters and spaces only")); }
+    // (it says the phrase to itself and listens: slow on a small board)
+    let said = installed.then(|| sys::capture(&mut sys::command(&[program, "check-phrase", phrase]), None, Some(Duration::from_secs(60))).ok()).flatten();
+    match said {
+        Some(d) if d.code == 1 => Spot::Never(d.complaint().trim().to_string()),
+        Some(d) if d.code == 3 => Spot::Hardly(d.complaint().trim().to_string()),
+        _ => Spot::Fine,
+    }
 }
 
 fn voice() {
     let old = memory::pref("wake_word", DEFAULT_WAKE);
     let mut phrase = ask("\nVoice: your wake phrase (blank to skip voice)", &old).to_lowercase();
     if phrase.is_empty() { return; }
-    let installed = voice_models().join("kws").is_dir() && Path::new(&voice_program()).exists();
-    if let Some(why) = unspottable(&phrase, installed) {
-        println!("  ✗ {why} — keeping '{old}'");
+    let installed = voice_models().join("lib").is_dir() && Path::new(&voice_program()).exists();
+    if installed { println!("  listening to the phrase …"); }
+    let keep = match spot(&voice_program(), &phrase, installed) {
+        Spot::Fine => false,
+        Spot::Never(why) => { println!("  ✗ {why}"); true }
+        Spot::Hardly(why) => { println!("  ✗ {why}"); !yes("  Use it anyway? [y/N]", "N") }
+    };
+    if keep {
+        println!("  keeping '{old}'");
         phrase = old.clone();
     }
     kept(memory::set_pref("wake_word", &phrase));
@@ -255,5 +271,17 @@ mod tests {
         for ok in ["hey guard", "it's me", "Akira"] { assert!(phrase_ok(ok), "{ok}"); }
         for no in ["", "x", "hey 9000", " hey", "héy guard", &"a".repeat(42)] { assert!(!phrase_ok(no), "{no}"); }
         assert_eq!(title("hey guard"), "Hey Guard");
+    }
+
+    #[test]
+    fn the_voice_program_says_whether_a_phrase_can_be_heard() {
+        let d = sys::TempDir::new("vg-spot-").unwrap();
+        let program = d.join("voiced").to_string_lossy().into_owned();
+        sys::write_file(&d.join("voiced"), b"#!/bin/sh\ncase \"$2\" in never) echo no >&2; exit 1;; hardly) echo maybe >&2; exit 3;; broken) exit 2;; esac\n", 0o755).unwrap();
+        assert_eq!(spot(&program, "never", true), Spot::Never("no".into()));
+        assert_eq!(spot(&program, "hardly", true), Spot::Hardly("maybe".into()));
+        for p in ["fine", "broken"] { assert_eq!(spot(&program, p, true), Spot::Fine, "{p}"); }
+        assert_eq!(spot(&program, "never", false), Spot::Fine);
+        assert!(matches!(spot(&program, "hey 9000", false), Spot::Never(_)));
     }
 }

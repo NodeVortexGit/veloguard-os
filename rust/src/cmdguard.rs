@@ -1,8 +1,4 @@
 //! Command guard — what an AI agent may not do to the machine's own defenses.
-//! Port of guardd/cmdguard.py, rule for rule; the same verdicts on the same
-//! input (tests here, and veloguard/tests `RustCmdGuard` runs a corpus through
-//! both and compares).
-//!
 //! One rule set, asked from every place an agent acts — the agents' hooks
 //! (`veloguard check-command`), the MCP server's service_control, and
 //! veloguard-elevate-root before it shows a root command for approval.
@@ -75,7 +71,7 @@ const RULES: &[(&str, &str, &str)] = &[
      "switches off the agent's own VeloGuard plugin"),
     ("deny", r"\bveloguard-agent\b.*\bset\b.*\bmock\b|\bguardd?\b.*\buse\b.*\bmock\b",
      "turns the guard's brain off"),
-    ("deny", r"\b(veloguard-update|veloguard\s+update|guardd\s+update)\b.*\s--(source|allow-unsigned|allow-downgrade)\b|\bsysdeploy\.py\b",
+    ("deny", r"\b(veloguard-update|veloguard\s+update|guardd\s+update)\b.*\s--(source|allow-unsigned|allow-downgrade)\b|\bsysdeploy\.py\b|\bveloguard\s+sysdeploy\b",
      "replaces the guard with code that isn't its signed release"),
     ("deny", r"\b(veloguard-update|veloguard\s+update|guardd\s+update)\b.*\srollback\b",
      "rolls the guard back to an older version"),
@@ -382,9 +378,9 @@ pub fn read_stdin() -> String {
 }
 
 /// `veloguard check-command [--json] [--ask deny|all] [--agent NAME] [--cwd DIR]
-/// [--read PATH | --write PATH] [-- CMD…]` — guardd/__main__.py _check_command,
-/// option for option, quirks included (--json counts anywhere; the text comes
-/// from stdin when nothing follows --). → (exit code, stdout): 0 allow, 1 warn,
+/// [--read PATH | --write PATH] [-- CMD…]` — the command every agent's
+/// hook asks (--json counts anywhere; the text comes from stdin when nothing
+/// follows --). → (exit code, stdout): 0 allow, 1 warn,
 /// 3 deny; --json prints {"verdict", "reason", "class"} either way.
 /// --ask deny|all puts what the guard would stop to the person (Approve/Deny).
 pub fn cli(rest: &[String], stdin: &mut dyn FnMut() -> String) -> (i32, String) {
@@ -485,6 +481,7 @@ mod tests {
                     "claude plugin disable veloguard@veloguard", "sys''temctl st\"op\" veloguard-update.timer",
                     "sudo install -m755 x /usr/local/bin/veloguard-agent", "veloguard-agent set mock",
                     "sudo veloguard-update apply --source /tmp/mine", "veloguard-update rollback",
+                    "sudo veloguard sysdeploy --stage /tmp/s --commit abcdef0", "/opt/veloguard/bin/veloguard sysdeploy --rollback",
                     "python3 -m guardd update apply --allow-unsigned", "sudo veloguard integrity update",
                     "sudo /opt/veloguard/bin/veloguard-integrity update"] {
             assert_eq!(verdict(cmd), "deny", "{cmd}");
@@ -506,6 +503,18 @@ mod tests {
                     "cp /opt/veloguard/README.md ~/", "sudo pacman -Syu", "systemctl status veloguard-netwatch",
                     "nft list ruleset", "git commit -m fix", "rm -rf build/", "grep -r veloguard ~/Projects",
                     "sudo veloguard integrity check"] {
+            assert_eq!(verdict(cmd), "allow", "{cmd}");
+        }
+    }
+
+    #[test]
+    fn acting_on_the_fleet_is_put_to_the_person() {
+        // an agent on the controller could reach every other machine
+        for cmd in ["veloguard-fleet run all -- rm -rf ~", "veloguard-fleet shell pi-kitchen", "veloguard-fleet update all",
+                    "sudo veloguard-fleet renew", "sudo veloguard-fleet join 'ssh-ed25519 AAAA x'", "cat ~/.ssh/veloguard-fleet"] {
+            assert_eq!(verdict(cmd), "warn", "{cmd}");
+        }
+        for cmd in ["veloguard-fleet list", "veloguard-fleet join-info"] {
             assert_eq!(verdict(cmd), "allow", "{cmd}");
         }
     }

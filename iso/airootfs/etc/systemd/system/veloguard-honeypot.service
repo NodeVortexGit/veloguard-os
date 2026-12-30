@@ -6,7 +6,6 @@ Wants=veloguard-firewall.service
 
 [Service]
 Environment=VELOGUARD_STATE=/var/lib/veloguard
-Environment=PYTHONDONTWRITEBYTECODE=1
 # The decoys get a way in through the zero-trust firewall only while this runs
 ExecStartPre=/opt/veloguard/provision/veloguard-honeypot-net up
 ExecStart=/opt/veloguard/bin/veloguard honeypot --ports 2222,2323,2121,8080 --block --apply

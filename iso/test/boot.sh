@@ -63,8 +63,8 @@ fi
 
 if [ -w /dev/kvm ] && [ "$ARCH" = "$(uname -m)" ]; then
   accel=(-accel kvm -cpu host)
-elif [ "$ARCH" = aarch64 ]; then      # (QEMU's own pointer signatures: the architected ones are slow to emulate)
-  accel=(-accel tcg,thread=multi -cpu "${VM_CPU:-max,pauth-impdef=on}")
+elif [ "$ARCH" = aarch64 ]; then      # (not "max": QEMU 8.2 writes past the end of some memsets there, and the kernel panics)
+  accel=(-accel tcg,thread=multi -cpu "${VM_CPU:-neoverse-n1}")
 else
   accel=(-accel tcg,thread=multi -cpu "${VM_CPU:-Nehalem}")
 fi

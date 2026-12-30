@@ -53,11 +53,20 @@ const MANAGED_ETC: &[&str] = &[
     "etc/xdg/quickshell/", "etc/xdg/autostart/veloguard-", "etc/systemd/system/", "etc/systemd/user/",
     "etc/pacman.d/hooks/", "etc/NetworkManager/dispatcher.d/", "etc/skel/",
 ];
+/// What releases once put here and none does any more. It goes even when the
+/// release this system had isn't known (a disc that didn't record its commit),
+/// edited or not: nothing runs it. A copy is in the backup, as always.
+const RETIRED: &[&str] = &["opt/veloguard/guardd/", "opt/veloguard/tests/", "opt/veloguard/bin/veloguard-mcp-rs",
+                           "opt/veloguard/provision/install-ai-memory.sh"];
 /// Folders that are only ours: one that a deploy empties goes too.
 const OURS: &[&str] = &["opt/veloguard/", "usr/share/veloguard/"];
 
 fn denied(p: &str) -> bool {
     DENY.iter().any(|d| p == d.trim_end_matches('/') || p.starts_with(d))
+}
+
+pub fn retired(p: &str) -> bool {
+    RETIRED.iter().any(|r| p == *r || (r.ends_with('/') && p.starts_with(r)))
 }
 
 fn is_config(p: &str) -> bool {
@@ -331,11 +340,24 @@ impl Deploy {
         }
         // gone from the release: what we put there and nobody changed
         let gone_from = if known.is_empty() { base } else { &known };
-        for (rel, old) in gone_from.iter().filter(|(r, _)| !staged.contains_key(*r) && !denied(r) && enable_link(r).is_none()) {
+        for (rel, old) in gone_from.iter().filter(|(r, _)| !staged.contains_key(*r) && !denied(r) && !retired(r) && enable_link(r).is_none()) {
             match describe(&self.root.join(rel))? {
                 None => {}
                 Some(c) if same(Some(&c), Some(old)) => { act(Op::Remove, rel, None); report.add("removed", rel); }
                 Some(_) => report.add("kept_removed", rel),
+            }
+        }
+        for r in RETIRED {
+            let at = self.root.join(r.trim_end_matches('/'));
+            let found: Vec<String> = match describe(&at)? {
+                Some(Entry::Dir) => walk(&at)?.into_keys().map(|f| format!("{r}{f}")).collect(),
+                Some(_) => vec![r.trim_end_matches('/').into()],
+                None => vec![],
+            };
+            // (Python's cache of a file goes with the file: tidy)
+            for rel in found.iter().filter(|f| !staged.contains_key(*f) && !f.ends_with(".pyc")) {
+                act(Op::Remove, rel, None);
+                report.add("removed", rel.as_str());
             }
         }
         Ok(Plan { staged, acts, modes, report })
@@ -650,16 +672,33 @@ mod tests {
     #[test]
     fn gone_from_the_release_is_removed_only_untouched_and_tidied() {
         let l = Lab::new();
-        l.deploy(&[("usr/local/bin/a", "1"), ("usr/local/bin/b", "1"), ("opt/veloguard/guardd/x.py", "1"), (PORTS, "1")], 'a');
+        l.deploy(&[("usr/local/bin/a", "1"), ("usr/local/bin/b", "1"), ("opt/veloguard/old/x.py", "1"), (PORTS, "1")], 'a');
         l.write("usr/local/bin/b", "mine");
-        l.write("opt/veloguard/guardd/__pycache__/x.cpython-314.pyc", "cache");
+        l.write("opt/veloguard/old/__pycache__/x.cpython-314.pyc", "cache");
         let r = l.deploy(&[(PORTS, "1")], 'b');
-        assert_eq!(r.of("removed"), ["opt/veloguard/guardd/x.py", "usr/local/bin/a"]);
+        assert_eq!(r.of("removed"), ["opt/veloguard/old/x.py", "usr/local/bin/a"]);
         assert_eq!(r.of("kept_removed"), ["usr/local/bin/b"]);
         assert!(!l.there("usr/local/bin/a") && l.read("usr/local/bin/b") == "mine");
-        assert!(!l.there("opt/veloguard/guardd") && l.there("usr/local/bin")); // our folder, emptied; not theirs
+        assert!(!l.there("opt/veloguard/old") && l.there("usr/local/bin")); // our folder, emptied; not theirs
         l.rollback().unwrap();
-        assert_eq!(l.read("opt/veloguard/guardd/x.py"), "1");
+        assert_eq!(l.read("opt/veloguard/old/x.py"), "1");
+    }
+
+    /// The first update of a system whose disc didn't say which release it was.
+    #[test]
+    fn the_python_guard_goes_whatever_is_known() {
+        let l = Lab::new();
+        for (p, t) in [("opt/veloguard/guardd/a.py", "1"), ("opt/veloguard/guardd/sub/b.py", "mine"), ("opt/veloguard/guardd/__pycache__/a.cpython-314.pyc", "c"),
+                       ("opt/veloguard/bin/veloguard-mcp-rs", "elf"), ("opt/veloguard/bin/mine", "x")] { l.write(p, t); }
+        let r = l.deploy(&[("opt/veloguard/bin/veloguard", "new")], 'a');
+        assert_eq!(r.of("removed"), ["opt/veloguard/guardd/a.py", "opt/veloguard/guardd/sub/b.py", "opt/veloguard/bin/veloguard-mcp-rs"]);
+        assert!(!l.there("opt/veloguard/guardd") && l.there("opt/veloguard/bin/mine"));
+        assert!(l.deploy(&[("opt/veloguard/bin/veloguard", "newer")], 'b').of("removed").is_empty());
+        let l = Lab::new();
+        l.write("opt/veloguard/guardd/a.py", "1");
+        l.deploy(&[("opt/veloguard/bin/veloguard", "new")], 'a');
+        l.rollback().unwrap();
+        assert_eq!(l.read("opt/veloguard/guardd/a.py"), "1");
     }
 
     #[test]
