@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-# veloguard-switch-layout — next keyboard layout (us → bg phonetic → jp, from
-# Clean Config); Japanese input (fcitx5 + Mozc) is on only for jp. Super+Space.
-# Works on every desktop: veloguard-session knows how each one switches.
-exec veloguard-session layout next

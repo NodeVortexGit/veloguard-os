@@ -205,7 +205,7 @@ in both PKGBUILDs). VM flavour (`iso/flavours/vm/packages.add`):
 - `iso/build.sh`: `packages.x86_64` throughout (≈ lines 73–89), syslinux
   splash/configs (BIOS only — drop on ARM), releng base profile.
 - Paths with `x86_64` baked in: `iso/airootfs/etc/calamares/modules/unpackfs.conf`
-  (`arch/x86_64/airootfs.sfs`), `veloguard/bin/veloguard-install-gui` (same),
+  (`arch/x86_64/airootfs.sfs`), `rust/tools/src/desktop/install_gui.rs` (same),
   `veloguard/provision/calamares-stage-kernel.sh` (`arch/boot/x86_64/vmlinuz-linux`;
   the ARM kernel is `/boot/Image`).
 - Bootloader: GRUB `arm64-efi` (no BIOS); the Calamares bootloader module.

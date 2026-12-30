@@ -17,6 +17,8 @@ import time
 import unittest
 from pathlib import Path
 
+from tests.programs import program
+
 HERE = Path(__file__).resolve().parent
 
 class ActionNotificationsExpire(unittest.TestCase):
@@ -27,11 +29,25 @@ class ActionNotificationsExpire(unittest.TestCase):
     def test_veloguard_notify_waits_no_longer_either(self):
         # the incident balloon (critical: most notification daemons keep
         # those, whatever -t says) is bounded by the same 2 minutes
-        src = (HERE.parents[1] / "desktop/bin/veloguard-notify").read_text()
-        self.assertIn("timeout 120 notify-send", src)
-        self.assertIn("-t 120000 --wait", src)
-        self.assertNotIn("-t 20000 --wait", src)
-        self.assertIn('-r "$nid"', src)                          # left as a plain note
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            log = d / "calls.log"
+            log.touch()
+            stands = {"notify-send": 'echo "notify-send $*" >> "$LOG"\ncase "$*" in *--wait*) echo 41; exec sleep 60 ;; esac',
+                      # the real time limit, only shorter
+                      "timeout": 'echo "limit $1" >> "$LOG"; shift; exec /usr/bin/timeout 1 "$@"'}
+            for name, body in stands.items():
+                (d / name).write_text(f"#!/bin/sh\n{body}\n")
+                (d / name).chmod(0o755)
+            env = {"PATH": f"{d}:/usr/bin:/bin", "LOG": str(log)}
+            subprocess.run([program("veloguard-notify"), "--incident", "7", "Caught", "a thing"], env=env, timeout=10, check=True)
+            end = time.time() + 20
+            while " -r 41 " not in log.read_text() and time.time() < end:
+                time.sleep(0.05)
+            calls = log.read_text()
+        self.assertIn("limit 120\n", calls)
+        self.assertIn("-t 120000 --wait", calls)
+        self.assertIn("-r 41 Caught a thing — no answer in 2 minutes", calls)    # left as a plain note
 
 
 REPO = HERE.parents[1]

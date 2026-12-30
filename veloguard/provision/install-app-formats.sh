@@ -10,7 +10,7 @@
 #   * alien                   — convert .deb <-> .rpm where native won't do
 #
 # Kernel prerequisites (USER_NS, FUSE, SQUASHFS, OVERLAY, BINFMT_MISC) come from
-# kernel/veloguardos-base.config. The per-file installer is bin/veloguard-install.
+# kernel/veloguardos-base.config. The per-file installer is veloguard-install.
 #
 #   sudo ./install-app-formats.sh
 #

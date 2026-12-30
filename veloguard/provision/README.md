@@ -260,7 +260,7 @@ Installs **Flatpak** (+ Flathub), **Snap** (snapd), **AppImage** support (FUSE +
 bubblewrap + portals), and **alien** for `.deb`⇄`.rpm` conversion. Native
 `.deb`/`.rpm`/`.pkg` work through the base distro's own package manager.
 
-## Install any file — `bin/veloguard-install`
+## Install any file — `veloguard-install`
 
 One command, dispatches by type (downloads URLs first):
 
