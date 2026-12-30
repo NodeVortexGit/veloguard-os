@@ -1,11 +1,11 @@
 # Maintainer: NodeVortex <https://github.com/NodeVortexGit>
 #
-# hyprland-multicursor — NodeVortex's Hyprland fork (Hyprland 0.57.0 + one
+# hyprland-multicursor — NodeVortex's Hyprland fork (Hyprland 0.57.2 + one
 # on-screen cursor per pointer device), packaged as a drop-in replacement for
 # Arch's `hyprland`: it PROVIDES and CONFLICTS with it, so everything that
 # depends on hyprland (the portal, the session files, VeloGuard's desktop) is
 # satisfied, and `pacman -Syu` never swaps it for the stock compositor.
-# With cursor.multi_cursor off (the default) it behaves like upstream 0.57.0.
+# With cursor.multi_cursor off (the default) it behaves like upstream 0.57.2.
 #
 # Built once (Arch container) and pinned in ../../pkgs — the ISO build, the
 # installer and veloguard-update take it from that local [veloguard] repo:
@@ -19,10 +19,10 @@
 # start. The depends below pin the sonames it was built against, so pacman
 # refuses such an upgrade instead of breaking the session.
 pkgname=hyprland-multicursor
-pkgver=0.57.0
-pkgrel=2
-_commit=bb91f23bf3cdb32b9164fde9eaed8afa460aa714   # branch ccr-abe01888-c6hvwc
-pkgdesc="Hyprland 0.57 with a cursor per pointer device (NodeVortex's fork) — drop-in for hyprland"
+pkgver=0.57.2
+pkgrel=1
+_commit=2c29288e755afce1090e77f06d730e37a3155078   # branch ccr-245d0687-nfe0l7 (v0.57.2 merged in)
+pkgdesc="Hyprland 0.57.2 with a cursor per pointer device (NodeVortex's fork) — drop-in for hyprland"
 arch=(x86_64)
 url="https://github.com/NodeVortexGit/Multy-cursor-Hyprland-"
 license=(BSD-3-Clause)

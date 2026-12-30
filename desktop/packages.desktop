@@ -5,7 +5,7 @@
 # blank lines are ignored by consumers.
 
 # Wayland compositor + session. The compositor is NodeVortex's Hyprland fork
-# (Hyprland 0.57 + a cursor per pointer device): it provides/conflicts
+# (Hyprland 0.57.2 + a cursor per pointer device): it provides/conflicts
 # `hyprland`, comes from the local [veloguard] repo (iso/pkgs, recipe in
 # iso/pkgs-src/hyprland-multicursor) and is kept on installed systems under
 # /usr/share/veloguard/repo for re-installs.
