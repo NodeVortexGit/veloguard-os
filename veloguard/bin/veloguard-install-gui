@@ -19,6 +19,15 @@ if ! command -v calamares >/dev/null 2>&1; then
   notify-send "VeloGuardOS installer" "$msg" 2>/dev/null || echo "$msg" >&2
   exit 1
 fi
+# A Calamares built against libraries this disc no longer has (Arch moved
+# kpmcore on, say) can't start: say so, and point at the fast installer.
+missing="$(ldd /usr/bin/calamares /usr/lib/libcalamares*.so* /usr/lib/calamares/modules/*/*.so 2>/dev/null \
+           | awk '/not found/ {print $1}' | sort -u | tr '\n' ' ')"
+if [ -n "$missing" ]; then
+  msg="The advanced installer can't start on this disc: it needs ${missing% }, which this disc's Arch no longer ships. Use \"Install VeloGuardOS\" (the fast installer), or a newer disc."
+  notify-send -u critical "VeloGuardOS installer" "$msg" 2>/dev/null; echo "$msg" >&2
+  exit 1
+fi
 # Where the system image is: on the boot medium, or in RAM when archiso copied
 # it there and unmounted the medium (copytoram=auto: USB boot with enough
 # RAM). Calamares' unpackfs has one fixed path and runs AFTER partitioning —
