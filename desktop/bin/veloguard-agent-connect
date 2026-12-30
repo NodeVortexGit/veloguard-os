@@ -71,19 +71,13 @@ connect_codex() {
   # trusted by policy, can't be switched off from inside Codex. Only without
   # it does the check go into the user's own hooks.json.
   local managed=0; grep -qs veloguard /etc/codex/requirements.toml && managed=1
-  python3 -I - "${CODEX_HOME:-$HOME/.codex}/hooks.json" "$HOOK" "$managed" <<'PY'
-import json, pathlib, sys
-f, hook, managed = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3] == "1"
-d = json.loads(f.read_text()) if f.exists() else {}
-pre = d.setdefault("hooks", {}).setdefault("PreToolUse", [])
-pre[:] = [h for h in pre if "veloguard" not in json.dumps(h)]
-if not managed:
-    pre.append({"matcher": "Bash|apply_patch|Edit|Write",
-                "hooks": [{"type": "command", "command": hook, "timeout": 20,
-                           "statusMessage": "VeloGuard is checking this"}]})
-f.parent.mkdir(parents=True, exist_ok=True)
-f.write_text(json.dumps(d, indent=2) + "\n")
-PY
+  local f="${CODEX_HOME:-$HOME/.codex}/hooks.json" new
+  mkdir -p "$(dirname "$f")"; [ -s "$f" ] || echo '{}' > "$f"
+  new="$(jq --arg hook "$HOOK" --arg managed "$managed" '
+      .hooks.PreToolUse = [.hooks.PreToolUse[]? | select(tostring | contains("veloguard") | not)]
+      | if $managed == "1" then . else .hooks.PreToolUse += [{matcher: "Bash|apply_patch|Edit|Write",
+          hooks: [{type: "command", command: $hook, timeout: 100, statusMessage: "VeloGuard is checking this"}]}] end' "$f")" || return 1
+  printf '%s\n' "$new" > "$f"
   codex plugin list 2>/dev/null | grep -qi 'veloguard'
 }
 

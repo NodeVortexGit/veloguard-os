@@ -23,6 +23,8 @@ nftables
 zram-generator
 wireguard-tools
 bubblewrap
+# JSON in VeloGuard's own scripts (agents' configs, the staged kernel, the bars)
+jq
 tor
 # Tor Browser, a default app (replaces Spotify): the launcher fetches the
 # browser from the Tor Project and checks its signature on first start

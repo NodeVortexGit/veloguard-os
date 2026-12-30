@@ -185,7 +185,7 @@ done
 PROGRAMS="$SRC/rust/prebuilt/$(uname -m).tar.zst"
 if [ -f "$PROGRAMS" ]; then
   tar --zstd --no-same-owner --exclude=SOURCE -xf "$PROGRAMS" -C "$R/opt/veloguard/bin"
-  for t in ai-usage bar clean-config-buttons hypr-migrate kimi-usage netid voice; do
+  for t in ai-usage bar clean-config-buttons hypr-migrate kimi-usage netid theme-colors voice; do
     ln -sf veloguard-tools "$R/opt/veloguard/bin/veloguard-$t"
     ln -sf "/opt/veloguard/bin/veloguard-$t" "$R/usr/local/bin/veloguard-$t"
   done

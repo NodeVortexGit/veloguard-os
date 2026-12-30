@@ -21,18 +21,9 @@ finish() { echo "rebooting…"; systemctl reboot; exit 0; }
 # Install exactly the files the updater verified at download time (named in
 # pending.json — never "whatever *.pkg.tar.zst sorts first", which could be a
 # stale stage), and re-check their sha256: the stage sat on disk across a boot.
-mapfile -t ENTRIES < <(python3 - "$PENDING" <<'PY'
-import json, sys
-try:
-    d = json.load(open(sys.argv[1]))
-except Exception:
-    sys.exit(0)
-pk = d.get("packages") or (
-    [{"file": d["package"], "sha256": ""}] if d.get("package") else [])
-for p in pk:
-    print(f"{p.get('file', '')}\t{p.get('sha256', '')}")
-PY
-)
+mapfile -t ENTRIES < <(jq -r '
+  (if (.packages // []) != [] then .packages elif .package then [{file: .package}] else [] end)[]
+  | "\(.file // "")\t\(.sha256 // "")"' "$PENDING" 2>/dev/null)
 [ "${#ENTRIES[@]}" -gt 0 ] || { echo "no pending kernel update in $PENDING — nothing to do"; finish; }
 
 PKGS=()

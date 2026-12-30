@@ -110,10 +110,7 @@ if [ "${1:-}" = "--firecracker" ] || [ "${1:-}" = "--all" ]; then
 fi
 
 say "tiers available now:"
-python3 - <<'PY' 2>/dev/null || true
-import shutil
-print("  light :", "yes" if shutil.which("bwrap") else "no")
-print("  strong:", "yes" if shutil.which("runsc") else "no  (re-run with --gvisor)")
-import os
-print("  vm    :", "yes" if (shutil.which("firecracker") and os.path.isfile("/var/lib/veloguard/microvm/rootfs.ext4")) else "no  (re-run with --firecracker)")
-PY
+command -v bwrap >/dev/null && echo "  light : yes" || echo "  light : no"
+command -v runsc >/dev/null && echo "  strong: yes" || echo "  strong: no  (re-run with --gvisor)"
+command -v firecracker >/dev/null && [ -f /var/lib/veloguard/microvm/rootfs.ext4 ] \
+  && echo "  vm    : yes" || echo "  vm    : no  (re-run with --firecracker)"

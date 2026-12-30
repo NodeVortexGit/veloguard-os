@@ -11,6 +11,7 @@ mod glob;
 mod hypr_migrate;
 mod kimi;
 mod netid;
+mod theme_colors;
 mod usage;
 mod util;
 mod voice;
@@ -25,6 +26,7 @@ const TOOLS: &[(&str, &str, Tool)] = &[
     ("veloguard-hypr-migrate", "Hyprland accounts from hyprland.conf to Lua", hypr_migrate::main),
     ("veloguard-kimi-usage", "Kimi Code's plan usage, from its own local server", kimi::main),
     ("veloguard-netid", "which network this machine is on, as the guard sees it", netid::main),
+    ("veloguard-theme-colors", "a theme's palette for rofi, polybar, dunst, i3 and niri", theme_colors::main),
     ("veloguard-voice", "Hey Guard: its pop-up, Voice ID, on and off", voice::main),
 ];
 

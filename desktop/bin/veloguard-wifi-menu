@@ -14,29 +14,16 @@ if [ "$radio" != enabled ]; then
   esac; exit 0
 fi
 nmcli -t device wifi rescan >/dev/null 2>&1 &
-rows="$(nmcli -t -f IN-USE,SIGNAL,SECURITY,SSID device wifi list 2>/dev/null | python3 -c '
-import sys
-seen, out = set(), []
-trusted = set()
-try: trusted = set(open("'"$TRUSTED"'").read().split("\n"))
-except OSError: pass
-for line in sys.stdin:
-    parts, cur, esc = [], "", False
-    for ch in line.rstrip("\n"):
-        if esc: cur += ch; esc = False
-        elif ch == "\\": esc = True
-        elif ch == ":": parts.append(cur); cur = ""
-        else: cur += ch
-    parts.append(cur)
-    if len(parts) < 4 or not parts[3] or parts[3] in seen: continue
-    seen.add(parts[3])
-    use, sig, sec, ssid = parts[0], int(parts[1] or 0), parts[2] or "open", parts[3]
-    bars = "󰤨" if sig > 75 else "󰤥" if sig > 50 else "󰤢" if sig > 25 else "󰤟"
-    lock = "" if sec not in ("", "--", "open") else "󰦞"
-    mark = "● " if use == "*" else "  "
-    tr = "  🛡 trusted" if ssid in trusted else ""
-    out.append(f"{mark}{bars} {lock}  {ssid}{tr}")
-print("\n".join(out))')"
+# (-e no: no escapes — the name comes last, so it may hold any character)
+rows="$(nmcli -t -e no -f IN-USE,SIGNAL,SECURITY,SSID device wifi list 2>/dev/null | awk -F: -v list="$TRUSTED" '
+  BEGIN { while ((getline l < list) > 0) trusted[l] = 1 }
+  {
+    ssid = $0
+    if (!sub(/^[^:]*:[0-9]*:[^:]*:/, "", ssid) || ssid == "" || seen[ssid]++) next
+    bars = $2 > 75 ? "󰤨" : $2 > 50 ? "󰤥" : $2 > 25 ? "󰤢" : "󰤟"
+    lock = ($3 == "" || $3 == "--") ? "󰦞" : ""
+    print ($1 == "*" ? "● " : "  ") bars " " lock "  " ssid (ssid in trusted ? "  🛡 trusted" : "")
+  }')"
 choice="$(printf '%s\n' "$rows" "󰖪  Turn Wi-Fi off" "  Network settings…" | menu 'Wi-Fi networks')" || exit 0
 case "$choice" in
   *"Turn Wi-Fi off") nmcli radio wifi off && note "Wi-Fi off"; exit 0 ;;

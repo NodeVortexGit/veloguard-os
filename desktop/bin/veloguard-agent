@@ -172,9 +172,9 @@ ask_agent() {
   [ -n "$to" ] || to="$(pick_agent)" || return 0
   is_plugin "$to" || { echo "no agent '$to' (have: $(plugin_names | tr '\n' ' '))" >&2; return 2; }
   json="$(printf '%s' "$text" | vg agents handoff "$to" "$kind")" || { note "Couldn't open $to"; return 1; }
-  label="$(printf '%s' "$json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["label"])')"
-  clip="$(printf '%s' "$json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["clipboard"] or "", end="")')"
-  mapfile -d '' -t argv < <(printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write("\0".join(json.load(sys.stdin)["argv"]) + "\0")')
+  label="$(jq -r .label <<<"$json")"
+  clip="$(jq -rj '.clipboard // ""' <<<"$json")"
+  mapfile -d '' -t argv < <(jq -j '.argv[] + "\u0000"' <<<"$json")
   if [ -n "$clip" ]; then
     printf '%s' "$clip" | clip_put && note "$label opens next — paste the request with Ctrl+Shift+V"
   fi

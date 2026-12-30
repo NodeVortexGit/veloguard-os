@@ -88,11 +88,11 @@ layout() {
     hyprland)
       hyprctl switchxkblayout all next >/dev/null
       sleep 0.1
-      km="$(hyprctl -j devices | python3 -c 'import json,sys; k=json.load(sys.stdin)["keyboards"]; print((next((x for x in k if x["main"]), k[0]))["active_keymap"])' 2>/dev/null)" ;;
+      km="$(hyprctl -j devices | jq -r '[(.keyboards[] | select(.main)), .keyboards[0]][0].active_keymap' 2>/dev/null)" ;;
     niri)
       niri msg action switch-layout next
       sleep 0.1
-      km="$(niri msg --json keyboard-layouts 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["names"][d["current_idx"]])' 2>/dev/null)" ;;
+      km="$(niri msg --json keyboard-layouts 2>/dev/null | jq -r '.names[.current_idx]' 2>/dev/null)" ;;
     cosmic)
       busctl --user call com.system76.CosmicSettingsDaemon /com/system76/CosmicSettingsDaemon \
         com.system76.CosmicSettingsDaemon InputSourceSwitch >/dev/null 2>&1; return 0 ;;
@@ -208,19 +208,10 @@ dnd() {
 # dunst keeps a history but has no window for it: show it as a menu.
 dunst_history() {
   local rows pick
-  rows="$(dunstctl history 2>/dev/null | python3 -c '
-import json, sys
-try:
-    data = json.load(sys.stdin)["data"][0]
-except Exception:
-    data = []
-for n in data[:30]:
-    app = n.get("appname", {}).get("data", "")
-    summ = n.get("summary", {}).get("data", "").replace("\n", " ")
-    body = n.get("body", {}).get("data", "").replace("\n", " ")
-    nid = n.get("id", {}).get("data", "")
-    print(f"{summ} — {body[:70]}  · {app}  [{nid}]")
-')"
+  rows="$(dunstctl history 2>/dev/null | jq -r '
+    def line: tostring | gsub("\n"; " ");
+    (.data[0] // [])[:30][] | "\(.summary.data // "" | line) — \(.body.data // "" | line | .[:70])  · \(.appname.data // "" | line)  [\(.id.data // "")]"
+  ' 2>/dev/null)"
   pick="$(printf '%s\n' ${rows:+"$rows"} "Clear all" "Do not disturb: $( [ "$(dnd_status)" = true ] && echo on || echo off )" \
           | veloguard-dmenu -p "Notifications" --width 560 --height 420)" || return 0
   case "$pick" in
