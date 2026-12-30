@@ -1,0 +1,17 @@
+# remove from airootfs!
+# Build time only (releng's zzzz99 hook deletes every hook carrying the line
+# above once the disc's packages are in): generate the three locales the
+# installers offer — English, Bulgarian, Japanese — into the disc's locale
+# archive, so an install copies them instead of running locale-gen (seconds
+# on a laptop, minutes under emulation). (c) VeloGuardOS — IVELINYTBG1
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = glibc
+
+[Action]
+Description = Generating the en_US, bg_BG and ja_JP locales...
+When = PostTransaction
+Depends = sed
+Exec = /bin/sh -c "sed -i -E 's/^#[[:space:]]*((en_US|bg_BG|ja_JP)\.UTF-8 UTF-8)/\1/' /etc/locale.gen && locale-gen"

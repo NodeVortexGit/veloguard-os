@@ -1,5 +1,5 @@
 #!/bin/bash
-# iso/test/boot.sh ISO [uefi|bios] — boot a VeloGuardOS ISO the way a VM user
+# iso/test/boot.sh ISO|none [uefi|bios] — boot a VeloGuardOS ISO the way a VM user
 # would (its own boot loader, no direct-kernel tricks), headless, with every
 # channel the ISO checks use. Run it in the background; it stays in the
 # foreground of its own shell until the guest powers off.
@@ -15,14 +15,16 @@
 #   VM_MEM    MiB of RAM (default 6144 — GNOME on the VM disc wants it)
 #   VM_CPUS   vCPUs (default 4)
 #   VM_CPU    CPU model under emulation (default Nehalem — what every ISO check used)
-#   DISK      a raw image attached as a virtio disk (an install target)
+#   DISK      a raw image attached as a virtio disk (an install target);
+#             with ISO "none" the machine boots from it (an installed system)
+#   HOSTFWD   e.g. tcp::2222-:22 — a host port forwarded into the guest
 #   OVMF_CODE / OVMF_VARS   UEFI firmware, if not in a known place
 #
 # With a writable /dev/kvm it uses KVM; without (a cloud container) TCG —
 # pure emulation, a few minutes to boot: see iso/test/README.md.
 # (c) VeloGuardOS — IVELINYTBG1
 set -euo pipefail
-ISO="${1:?usage: boot.sh ISO [uefi|bios]}"
+ISO="${1:?usage: boot.sh ISO|none [uefi|bios]}"
 FW="${2:-uefi}"
 VM_DIR="${VM_DIR:-${XDG_RUNTIME_DIR:-/tmp}/veloguard-vm}"
 mkdir -p "$VM_DIR"
@@ -54,13 +56,22 @@ else
   accel=(-accel tcg,thread=multi -cpu "${VM_CPU:-Nehalem}")
 fi
 disk=()
-[ -n "${DISK:-}" ] && disk=(-drive "file=$DISK,if=virtio,format=raw,cache=unsafe")
+if [ -n "${DISK:-}" ]; then
+  if [ "$ISO" = none ]; then
+    disk=(-drive "file=$DISK,if=none,id=hd,format=raw,cache=unsafe" -device virtio-blk-pci,drive=hd,bootindex=0)
+  else
+    disk=(-drive "file=$DISK,if=virtio,format=raw,cache=unsafe")
+  fi
+fi
+cd_=()
+[ "$ISO" = none ] || cd_=(-drive "file=$ISO,media=cdrom,if=none,id=cd,readonly=on" -device ide-cd,drive=cd,bootindex=0)
+nic="user,model=virtio-net-pci${HOSTFWD:+,hostfwd=$HOSTFWD}"
 
 exec qemu-system-x86_64 -machine q35 "${accel[@]}" -smp "${VM_CPUS:-4}" -m "${VM_MEM:-6144}" \
   "${fw[@]}" \
-  -drive "file=$ISO,media=cdrom,if=none,id=cd,readonly=on" -device ide-cd,drive=cd,bootindex=0 \
+  "${cd_[@]}" \
   "${disk[@]}" \
-  -nic user,model=virtio-net-pci \
+  -nic "$nic" \
   -device virtio-vga,xres=1280,yres=800 -display none \
   -device qemu-xhci -device usb-tablet \
   -device virtio-serial-pci \

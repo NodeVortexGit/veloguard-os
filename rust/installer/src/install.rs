@@ -57,6 +57,14 @@ impl Live {
 
 /// Packages the new system doesn't get: what the hardware plan drops, the
 /// live-only rescue tools, and whatever only they needed.
+/// Files the live session writes about itself, left out of the copy.
+const LIVE_STATE: &[&str] = &[
+    "var/lib/veloguard/localpkg-broken",
+    "var/lib/veloguard/hardware-plan.json",
+    "var/log/veloguard-installer.log",
+    "var/log/veloguard-hardware.log",
+];
+
 pub fn removal_set(r: &Runner) -> Res<(Vec<String>, Vec<String>)> {
     let mut want: BTreeSet<String> = BTreeSet::new();
     let mut notes = Vec::new();
@@ -208,6 +216,10 @@ fn run_all(cfg: &Config, r: &Runner, live: &Live, target: &Path, s: &mut Steps) 
         let mut excl = excluded_files(r, &drop)?;
         // the driver depot stays on the disc: what the plan adds comes from it now
         excl.push(DEPOT.trim_start_matches('/').to_string());
+        // the live session's own findings about itself (they'd be stale)
+        for f in LIVE_STATE {
+            excl.push(f.to_string());
+        }
         Ok((drop, excl))
     })?;
 
@@ -259,6 +271,10 @@ fn run_all(cfg: &Config, r: &Runner, live: &Live, target: &Path, s: &mut Steps) 
     s.run("bootloader", "Installing the boot loader", || bootloader(cfg, r, target, live, &layout))?;
     s.run("finish", "Finishing", || {
         let _ = r.run("bash", &[&format!("{PROVISION}/calamares-target-finish.sh"), &t]);
+        // the installed system keeps how it was installed (no secrets are logged)
+        if let Some(log) = r.log_path() {
+            let _ = std::fs::copy(log, at(target, "/var/log/veloguard-installer.log"));
+        }
         let _ = r.run("sync", &[]);
         teardown(r, target, layout.luks);
         Ok(())

@@ -15,13 +15,20 @@ pub struct Runner {
     /// JSON lines on stdout (the GUI reads them); otherwise readable lines on stderr
     pub events: bool,
     log: Option<Mutex<File>>,
+    log_path: Option<PathBuf>,
     pub start: Instant,
 }
 
 impl Runner {
     pub fn new(events: bool, log: Option<&Path>) -> Runner {
+        let log_path = log.map(|p| p.to_path_buf());
         let log = log.and_then(|p| OpenOptions::new().create(true).append(true).open(p).ok()).map(Mutex::new);
-        Runner { events, log, start: Instant::now() }
+        Runner { events, log, log_path, start: Instant::now() }
+    }
+
+    /// Where the log is written, if anywhere.
+    pub fn log_path(&self) -> Option<&Path> {
+        self.log_path.as_deref()
     }
 
     pub fn log(&self, line: &str) {

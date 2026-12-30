@@ -48,10 +48,14 @@ rm -f /etc/sudoers.d/10-wheel-nopasswd
 rm -f /usr/share/applications/install-to-disk.desktop \
       /usr/share/applications/install-to-disk-advanced.desktop \
       /etc/polkit-1/rules.d/49-veloguard-live-calamares.rules
+# what's installed, read once (a pacman call per name costs seconds each on a
+# slow machine — the fast installer already left all of these out)
+INSTALLED="$(pacman -Qq 2>/dev/null)"
 for p in calamares ckbcomp archinstall; do
-  pacman -Q "$p" >/dev/null 2>&1 && pacman -Rns --noconfirm "$p" >/dev/null 2>&1
+  grep -qxF "$p" <<<"$INSTALLED" && pacman -Rns --noconfirm "$p" >/dev/null 2>&1
 done
 rm -rf /etc/calamares /usr/lib/calamares /usr/share/calamares
+INSTALLED="$(pacman -Qq 2>/dev/null)"   # again: -Rns took their dependencies too
 
 # 5b. the live rescue toolkit. The installed system starts as a copy of the
 #     live squashfs, i.e. archiso's "releng" rescue ISO — so every install got
@@ -69,7 +73,7 @@ rm -rf /etc/calamares /usr/lib/calamares /usr/share/calamares
 LIST="$(dirname "$(readlink -f "$0")")/live-only.packages"
 mapfile -t LIVE_ONLY < <(sed 's/#.*//; s/[[:space:]]//g; /^$/d' "$LIST" 2>/dev/null | grep -vxE 'calamares|ckbcomp|archinstall')
 present=()
-for p in "${LIVE_ONLY[@]}"; do pacman -Q "$p" >/dev/null 2>&1 && present+=("$p"); done
+for p in "${LIVE_ONLY[@]}"; do grep -qxF "$p" <<<"$INSTALLED" && present+=("$p"); done
 if [ ${#present[@]} -gt 0 ]; then
   pacman -D --asexplicit bc jq >/dev/null 2>&1 || true
   pacman -Rns --noconfirm "${present[@]}" >/dev/null 2>&1 \
