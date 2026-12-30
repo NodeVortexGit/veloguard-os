@@ -132,6 +132,38 @@ for b in "$SRC/desktop/bin/"*; do
   [ -f "$b" ] || continue                          # (a stray __pycache__ is no helper)
   install -Dm755 "$b" "$R/usr/local/bin/$(basename "$b")"
 done
+# the sessions some discs start in (gaming: Steam under gamescope; theater:
+# VeloGuard TV, the remote-friendly launcher), the
+# desktop switch Steam's "Switch to Desktop" uses, and its polkit rule
+if src "$SRC/desktop/sessions"; then
+  install -d "$R/usr/share/wayland-sessions"
+  install -Dm644 "$SRC/desktop/sessions/veloguard-gaming.desktop" "$R/usr/share/wayland-sessions/veloguard-gaming.desktop"
+  install -Dm644 "$SRC/desktop/sessions/veloguard-return-to-gaming.desktop" "$R/usr/share/applications/veloguard-return-to-gaming.desktop"
+  install -Dm644 "$SRC/desktop/sessions/veloguard-tv.desktop" "$R/usr/share/wayland-sessions/veloguard-tv.desktop"
+  install -Dm644 "$SRC/desktop/sessions/veloguard-return-to-tv.desktop" "$R/usr/share/applications/veloguard-return-to-tv.desktop"
+  for b in veloguard-gaming-session steamos-session-select veloguard-session-switch \
+           veloguard-tv-session veloguard-tv-home veloguard-cec-keys veloguard-tv-web veloguard-tv-desktop; do
+    install -Dm755 "$SRC/desktop/sessions/$b" "$R/usr/local/bin/$b"
+  done
+  install -Dm644 "$SRC/desktop/sessions/49-veloguard-session-switch.rules" "$R/etc/polkit-1/rules.d/49-veloguard-session-switch.rules"
+fi
+# the owner's own additions (owner/README.md): scripts, launcher entries,
+# Hyprland snippets, user services — laid out by every build and every update
+if src "$SRC/owner"; then
+  for f in "$SRC/owner/bin/"*; do
+    [ -f "$f" ] && install -Dm755 "$f" "$R/usr/local/bin/$(basename "$f")"
+  done
+  for f in "$SRC/owner/applications/"*.desktop; do
+    [ -f "$f" ] && install -Dm644 "$f" "$R/usr/share/applications/$(basename "$f")"
+  done
+  install -d "$R/usr/share/veloguard/owner/hypr"
+  for f in "$SRC/owner/hypr/"*.lua; do
+    [ -f "$f" ] && install -Dm644 "$f" "$R/usr/share/veloguard/owner/hypr/$(basename "$f")"
+  done
+  for f in "$SRC/owner/systemd-user/"*.service "$SRC/owner/systemd-user/"*.timer; do
+    [ -f "$f" ] && install -Dm644 "$f" "$R/etc/systemd/user/$(basename "$f")"
+  done
+fi
 # the active theme on the very first login (useradd copies /etc/skel, links too)
 mkdir -p "$R/etc/skel/.config/veloguard"
 ln -sfn /usr/share/veloguard/themes/frost "$R/etc/skel/.config/veloguard/current"

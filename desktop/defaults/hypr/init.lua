@@ -32,4 +32,12 @@ load(dir .. "bindings/hyprland-default.lua")
 load(dir .. "bindings/veloguard.lua")
 load(dir .. "bindings/clean-config.lua")   -- the person's own keys win
 load(dir .. "nvidia.lua", true)                                  -- NVIDIA session env
+-- the owner's own additions (owner/hypr/*.lua in the repository), in name order
+do
+  local list = io.popen("ls -1 /usr/share/veloguard/owner/hypr/*.lua 2>/dev/null")
+  if list then
+    for f in list:lines() do load(f, true) end
+    list:close()
+  end
+end
 load(home .. "/.config/veloguard/current/hyprland.lua", true)     -- active theme colours
