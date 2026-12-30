@@ -12,6 +12,7 @@
 #                    AI agents page) → ~/.config/veloguard/system-prompt.md
 #   veloguard-agent install codex                         # same, with an Approve click
 #   install-agents.sh --pending                           # first boot: finish the rest
+#   install-agents.sh --queue-only --user U [agents…]      # queue them all for the first online boot
 #
 # Where each one comes from — the vendor's own channel, nothing repackaged:
 #   claude-code  Anthropic's native installer    → ~/.local/bin/claude (self-updating)
@@ -42,12 +43,13 @@ PENDING=/var/lib/veloguard/agents-pending
 UNIT=/etc/systemd/system/veloguard-agents-pending.service
 STEP_TIMEOUT=900
 
-U=""; pending=0; want=(); prompt_b64=""
+U=""; pending=0; queue_only=0; want=(); prompt_b64=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --user)    U="${2:-}"; shift 2 ;;
     --prompt-b64) prompt_b64="${2:-}"; shift 2 ;;
     --pending) pending=1; shift ;;
+    --queue-only) queue_only=1; shift ;;
     -h|--help) sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)        warn "unknown option $1"; exit 2 ;;
     '${'*)     shift ;;                 # a Calamares value that wasn't filled in
@@ -153,6 +155,11 @@ UNIT
     /etc/systemd/system/multi-user.target.wants/veloguard-agents-pending.service
 }
 queue_unit
+if [ "$queue_only" -eq 1 ]; then
+  # the fast installer: nothing downloaded now, everything on the first online boot
+  say "AI agents queued for the first online boot: ${want[*]}"
+  exit 0
+fi
 
 failed=()
 for a in "${want[@]}"; do

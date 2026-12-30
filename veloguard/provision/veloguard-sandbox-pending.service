@@ -1,0 +1,21 @@
+[Unit]
+Description=VeloGuardOS: the sandbox tiers and ClamAV's first virus database, after a fast (offline) install
+# The fast installer downloads nothing: what `veloguard watch` and the
+# honeypot reports rely on (gVisor, the Firecracker detonation VM's images,
+# ClamAV's database) comes on the first boot with a network.
+ConditionPathExists=/var/lib/veloguard/sandbox-pending
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/veloguard/provision/install-sandbox.sh --all
+ExecStart=/usr/bin/freshclam --quiet
+ExecStartPost=/usr/bin/rm -f /var/lib/veloguard/sandbox-pending
+Restart=on-failure
+RestartSec=10min
+TimeoutStartSec=2h
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

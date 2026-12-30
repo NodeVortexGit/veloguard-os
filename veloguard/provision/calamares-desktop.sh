@@ -204,6 +204,13 @@ done
 PKGS=("${REST[@]}")
 
 ok=1
+# The fast installer runs offline (VELOGUARD_INSTALL_OFFLINE=1): a desktop that
+# needs anything not on the disc is finished by the first online boot (the
+# pending file below); the disc's own desktop needs nothing and is set up now.
+if [ "${VELOGUARD_INSTALL_OFFLINE:-0}" = 1 ] && { [ ${#LOCAL[@]} -gt 0 ] || [ ${#PKGS[@]} -gt 0 ] || [ "$DE" = cleanconfig ]; }; then
+  echo "offline install: $DE needs downloads — the first online boot installs it"
+  ok=0; LOCAL=(); PKGS=()
+fi
 if [ ${#LOCAL[@]} -gt 0 ]; then
   if ! { timeout -s INT -k 120 5000 pacman -Syu --noconfirm \
          && pacman -U --noconfirm --needed "${LOCAL[@]}"; }; then
@@ -218,7 +225,7 @@ if [ "$ok" = 1 ] && [ ${#PKGS[@]} -gt 0 ]; then
     ok=0; echo "package install failed (offline?) — $DISC_NAME stays the session for now"
   fi
 fi
-if [ "$DE" = cleanconfig ] && [ -n "$U" ]; then
+if [ "$ok" = 1 ] && [ "$DE" = cleanconfig ] && [ -n "$U" ]; then
   timeout -s INT -k 120 5000 "$HERE/install-clean-config.sh" "$U" \
     || { ok=0; echo "Clean Config build failed — $DISC_NAME stays until it succeeds"; }
 fi

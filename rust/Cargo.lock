@@ -848,6 +848,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "veloguard-installer"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "veloguard-hw",
+]
+
+[[package]]
+name = "veloguard-installer-gui"
+version = "0.2.0"
+dependencies = [
+ "gtk4",
+ "serde_json",
+]
+
+[[package]]
 name = "version-compare"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -24,6 +24,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # Under the installer (root, in the target chroot) there is no SUDO_USER —
 # use the account Calamares just created, not root.
 # The installer passes the new account as $1.
+QUEUE_ONLY=0
+if [ "${1:-}" = --queue-only ]; then QUEUE_ONLY=1; shift; fi
 USER_NAME="${1:-${SUDO_USER:-}}"
 getent passwd "$USER_NAME" >/dev/null 2>&1 || USER_NAME=""
 [ -n "$USER_NAME" ] || USER_NAME="$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 {print $1; exit}')"
@@ -99,6 +101,15 @@ while read -r app; do
 done < "$list"
 if [ -n "$left" ]; then printf '%s' "$left" > "$list"; exit 1; fi
 rm -f "$list"
+# the defaults the installer couldn't set before the apps existed
+u="$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 {print $1; exit}')"
+if [ -n "$u" ] && [ -f /var/lib/veloguard/flatpak-defaults ]; then
+  uid="$(id -u "$u")"
+  sudo -u "$u" env XDG_RUNTIME_DIR="/run/user/$uid" xdg-mime default com.brave.Browser.desktop \
+    x-scheme-handler/https x-scheme-handler/http text/html 2>/dev/null || true
+  sudo -u "$u" env XDG_RUNTIME_DIR="/run/user/$uid" xdg-mime default org.kde.dolphin.desktop inode/directory 2>/dev/null || true
+  rm -f /var/lib/veloguard/flatpak-defaults
+fi
 SH
   install -Dm644 /dev/stdin /etc/systemd/system/veloguard-flatpak-pending.service <<'UNIT'
 [Unit]
@@ -181,6 +192,15 @@ install_bulgarian_mode() {
 }
 
 main() {
+  if [ "$QUEUE_ONLY" -eq 1 ]; then
+    # the fast installer: nothing downloaded now — the first online boot
+    # installs the apps (veloguard-flatpak-pending.service) and sets the defaults
+    queue_pending "${FLATPAKS[@]}"
+    touch /var/lib/veloguard/flatpak-defaults
+    install_bulgarian_mode
+    say "default apps queued for the first online boot: ${FLATPAKS[*]}"
+    return 0
+  fi
   ensure_flatpak
   install_flatpaks
   install_store

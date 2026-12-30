@@ -1,0 +1,16 @@
+[package]
+name = "veloguard-installer"
+version = "0.2.0"
+edition = "2024"
+description = "VeloGuardOS installer engine: the live disc onto a disk, offline, in under a minute"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+veloguard-hw = { path = "../hw" }
+
+[[bin]]
+name = "veloguard-installer"
+path = "src/main.rs"

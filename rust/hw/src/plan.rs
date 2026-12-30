@@ -173,6 +173,11 @@ pub fn packages_for_firmware(names: &BTreeSet<String>, fw: &BTreeMap<String, Vec
     out
 }
 
+/// plan.toml's rules, parsed (for callers that don't depend on toml themselves).
+pub fn parse_rules(text: &str) -> Result<Rules, String> {
+    toml::from_str(text).map_err(|e| e.to_string())
+}
+
 /// Every firmware package's files, installed or not: "package<TAB>name" lines
 /// (written at ISO build time from the full disc, so a machine that dropped a
 /// family still knows which package to fetch when hardware needing it shows up).

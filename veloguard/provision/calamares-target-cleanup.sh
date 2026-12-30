@@ -65,13 +65,9 @@ rm -rf /etc/calamares /usr/lib/calamares /usr/share/calamares
 #     reflector, b43-fwcutter; bc + jq are marked wanted first (the kernel
 #     pipeline needs bc; jq is handy), so dependency clean-up can't take them.
 #     Best-effort: whatever is missing or still needed by something stays.
-LIVE_ONLY=(clonezilla partimage partclone fsarchiver ddrescue gpart testdisk
-           memtest86+ memtest86+-efi edk2-shell refind syslinux
-           nbd open-iscsi nfs-utils mkinitcpio-nfs-utils
-           nilfs-utils jfsutils bcachefs-tools udftools dmraid fatresize
-           mmc-utils sdparm sg3_utils lsscsi
-           wvdial modemmanager ppp pptpclient xl2tpd vpnc openconnect stoken
-           ndisc6 iwd wireless_tools darkhttpd)
+# the list is shared with the fast installer (which never copies their files)
+LIST="$(dirname "$(readlink -f "$0")")/live-only.packages"
+mapfile -t LIVE_ONLY < <(sed 's/#.*//; s/[[:space:]]//g; /^$/d' "$LIST" 2>/dev/null | grep -vxE 'calamares|ckbcomp|archinstall')
 present=()
 for p in "${LIVE_ONLY[@]}"; do pacman -Q "$p" >/dev/null 2>&1 && present+=("$p"); done
 if [ ${#present[@]} -gt 0 ]; then
@@ -109,8 +105,11 @@ rm -f /etc/systemd/logind.conf.d/do-not-suspend.conf \
 #    an EMPTY keyring: every signed package — the drivers and desktop picked in
 #    the installer, first-boot hardware setup, updates — failed verification.
 #    Build this machine's own keyring (its own master key, not the live one).
-rm -rf /etc/pacman.d/gnupg
-if pacman-key --init >/dev/null 2>&1 && pacman-key --populate archlinux >/dev/null 2>&1; then
+if [ "${VELOGUARD_KEEP_KEYRING:-0}" = 1 ] && { [ -s /etc/pacman.d/gnupg/pubring.gpg ] || [ -s /etc/pacman.d/gnupg/pubring.kbx ]; }; then
+  # the fast installer copied the live session's keyring in (made fresh at
+  # this boot by pacman-init, populated) — re-making it costs ~10 s
+  echo "pacman keyring kept (copied from the live session)"
+elif rm -rf /etc/pacman.d/gnupg && pacman-key --init >/dev/null 2>&1 && pacman-key --populate archlinux >/dev/null 2>&1; then
   echo "pacman keyring initialised"
 else
   echo "WARNING: pacman keyring setup failed — run: sudo pacman-key --init && sudo pacman-key --populate" >&2

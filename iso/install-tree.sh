@@ -204,6 +204,10 @@ for u in veloguard-ssh-link.service veloguard-ssh-link-issue.path veloguard-ssh-
   if src "$SRC/veloguard/provision/$u"; then install -Dm644 "$SRC/veloguard/provision/$u" "$R/etc/systemd/system/$u"; fi
 done
 ln -sf /opt/veloguard/provision/veloguard-ssh-link "$R/usr/local/bin/veloguard-ssh-link"
+# what a fast (offline) install leaves for the first online boot: the sandbox
+# tiers + ClamAV's database (the installer arms it with a marker + wants link)
+install -Dm644 "$SRC/veloguard/provision/veloguard-sandbox-pending.service" \
+  "$R/etc/systemd/system/veloguard-sandbox-pending.service"
 # hardware/driver setup — the first-boot retry when the install was offline
 install -Dm644 "$SRC/veloguard/provision/veloguard-hardware.service" "$R/etc/systemd/system/veloguard-hardware.service"
 ln -sf /etc/systemd/system/veloguard-hardware.service \

@@ -1,0 +1,45 @@
+# Packages the live disc carries for rescue work that an installed VeloGuardOS
+# doesn't need. The installer leaves them off the new system (the fast
+# installer doesn't even copy their files; calamares-target-cleanup.sh removes
+# them). One per line; '#' comments.
+calamares
+ckbcomp
+archinstall
+clonezilla
+partimage
+partclone
+fsarchiver
+ddrescue
+gpart
+testdisk
+memtest86+
+memtest86+-efi
+edk2-shell
+refind
+syslinux
+nbd
+open-iscsi
+nfs-utils
+mkinitcpio-nfs-utils
+nilfs-utils
+jfsutils
+bcachefs-tools
+udftools
+dmraid
+fatresize
+mmc-utils
+sdparm
+sg3_utils
+lsscsi
+wvdial
+modemmanager
+ppp
+pptpclient
+xl2tpd
+vpnc
+openconnect
+stoken
+ndisc6
+iwd
+wireless_tools
+darkhttpd

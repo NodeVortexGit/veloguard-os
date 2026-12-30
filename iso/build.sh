@@ -51,6 +51,11 @@ sed -i "s/^iso_name=.*/iso_name=\"$(fconf ISO_NAME veloguardos)\"/"  "$PROFILE/p
 sed -i "s/^iso_label=.*/iso_label=\"$(fconf ISO_LABEL VELOGUARDOS)\"/" "$PROFILE/profiledef.sh"
 sed -i 's#^iso_publisher=.*#iso_publisher="VeloGuardOS <https://github.com/NodeVortexGit/veloguard-os>"#' "$PROFILE/profiledef.sh"
 sed -i "s/^iso_application=.*/iso_application=\"$(fconf ISO_APPLICATION "VeloGuardOS Live")\"/" "$PROFILE/profiledef.sh"
+# the live system image: zstd, not xz — it unpacks several times faster, which
+# is most of how long an installation takes (veloguard-installer copies it
+# with unsquashfs on every core) and makes the live session start faster too;
+# level 19 keeps the disc within a few percent of xz's size
+sed -i "s/^airootfs_image_tool_options=.*/airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '19' '-b' '1M')/" "$PROFILE/profiledef.sh"
 # boot-menu titles: "Arch Linux" -> "VeloGuardOS" (the VM disc: "VeloGuardOS (VM)")
 TITLE="$(fconf BOOT_TITLE VeloGuardOS)"
 sed -i "s/Arch Linux/$TITLE/g" "$PROFILE"/syslinux/*.cfg 2>/dev/null || true
@@ -127,6 +132,9 @@ install -Dm755 "$RB/veloguard-mcp"       "$PROFILE/airootfs/opt/veloguard/bin/ve
 install -Dm755 "$RB/veloguard-ask"       "$PROFILE/airootfs/opt/veloguard/bin/veloguard-ask"
 install -Dm755 "$RB/veloguard-hwplan"    "$PROFILE/airootfs/opt/veloguard/bin/veloguard-hwplan"
 ln -sf /opt/veloguard/bin/veloguard-hwplan "$PROFILE/airootfs/usr/local/bin/veloguard-hwplan"
+install -Dm755 "$RB/veloguard-installer" "$PROFILE/airootfs/opt/veloguard/bin/veloguard-installer"
+install -Dm755 "$RB/veloguard-installer-gui" "$PROFILE/airootfs/opt/veloguard/bin/veloguard-installer-gui"
+ln -sf /opt/veloguard/bin/veloguard-installer "$PROFILE/airootfs/usr/local/bin/veloguard-installer"
 
 # 4a'. the firmware index: which package holds each firmware file, for every
 #      firmware family in Arch's repos — so an installed system that dropped
