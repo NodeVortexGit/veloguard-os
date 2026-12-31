@@ -379,8 +379,8 @@ pub fn read_stdin() -> String {
 
 /// `veloguard check-command [--json] [--ask deny|all] [--agent NAME] [--cwd DIR]
 /// [--read PATH | --write PATH] [-- CMD…]` — the command every agent's
-/// hook asks (--json counts anywhere; the text comes from stdin when nothing
-/// follows --). → (exit code, stdout): 0 allow, 1 warn,
+/// hook asks (--json counts anywhere; the text comes from stdin when there's no
+/// command, with -- or without). → (exit code, stdout): 0 allow, 1 warn,
 /// 3 deny; --json prints {"verdict", "reason", "class"} either way.
 /// --ask deny|all puts what the guard would stop to the person (Approve/Deny).
 pub fn cli(rest: &[String], stdin: &mut dyn FnMut() -> String) -> (i32, String) {
@@ -388,8 +388,16 @@ pub fn cli(rest: &[String], stdin: &mut dyn FnMut() -> String) -> (i32, String) 
     let as_json = rest.iter().any(|a| a == "--json");
     let dd = rest.iter().position(|a| a == "--");
     let tail: &[String] = dd.map(|i| &rest[i + 1..]).unwrap_or(&[]);
-    let text = if tail.is_empty() { stdin() } else { tail.join(" ") };
     let opts: &[String] = dd.map(|i| &rest[..i]).unwrap_or(rest);
+    // words that are no option's: the command, typed without its `--`. (Left out, the
+    // answer to `check-command "rm -rf /"` would be the one for an empty stdin: allow.)
+    let (mut bare, mut i) = (Vec::new(), 0);
+    while let Some(a) = opts.get(i) {
+        if ["--ask", "--agent", "--cwd", "--read", "--write"].contains(&a.as_str()) { i += 1 }
+        else if a != "--json" { bare.push(a.as_str()) }
+        i += 1;
+    }
+    let text = if !tail.is_empty() { tail.join(" ") } else if !bare.is_empty() { bare.join(" ") } else { stdin() };
     let opt = |n: &str| opts.iter().position(|a| a == n).and_then(|i| opts.get(i + 1).cloned());
 
     let (mut verdict, mut reason, cls, what);
@@ -455,6 +463,8 @@ mod tests {
         assert_eq!(run(&["--json", "--", "ls", "-la"], "ignored"),
                    (0, "{\"verdict\": \"allow\", \"reason\": \"\", \"class\": \"\"}\n".into()));
         assert_eq!(run(&["--", "sudo", "ufw", "disable"], ""), (1, "warn: switches off other system protection\n".into()));
+        assert_eq!(run(&["rm -rf /"], "").0, 1);
+        assert_eq!(run(&["--agent", "T", "rm", "-rf", "/", "--json"], "").0, 1);
         assert_eq!(run(&["--json", "--read", "~/.ssh/id_rsa", "--"], "").0, 1);
         assert_eq!(run(&["--json", "--write", "/opt/veloguard/x", "--", "y"], "").0, 3);
         // --ask with nobody to ask (tests set VELOGUARD_NO_ASK) is a Deny, and says so

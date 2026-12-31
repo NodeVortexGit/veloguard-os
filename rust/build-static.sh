@@ -106,7 +106,8 @@ for arch in "${ARCHES[@]}"; do
     fi
   else
     mkdir -p prebuilt
-    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -C "$d" -cf - . | zstd -19 -q -f -o "prebuilt/$arch.tar.zst"
+    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -C "$d" -cf - . | zstd -19 -q -f -o "prebuilt/.$arch.part"
+    mv -f "prebuilt/.$arch.part" "prebuilt/$arch.tar.zst"     # (whole or not at all)
     echo "$arch: $(du -h "prebuilt/$arch.tar.zst" | cut -f1) ($(du -ch "$d"/veloguard-* | tail -1 | cut -f1) unpacked)"
   fi
 done
