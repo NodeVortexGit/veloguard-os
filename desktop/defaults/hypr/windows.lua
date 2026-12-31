@@ -34,11 +34,11 @@ hl.window_rule({
   center = true,
 })
 
--- The installer (live ISO): a fixed-size 980x660 window. Tiled next to another
--- window it got half the screen and its pages were clipped.
+-- The installers (live disc): windows of their own size. Tiled next to another
+-- window they got half the screen and their pages were clipped.
 hl.window_rule({
   name = "float-installer",
-  match = { class = "^(io.calamares.calamares)$" },
+  match = { class = "^(io.calamares.calamares|install-to-disk)$" },
   float = true,
   center = true,
 })

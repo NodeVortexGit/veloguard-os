@@ -9,15 +9,26 @@
 //! (sudo on the live disc, else pkexec) and shows the events it sends back.
 //! (c) VeloGuardOS — IVELINYTBG1
 
+mod look;
+mod shield;
+
 use gtk4 as gtk;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
+use look::{Form, Side};
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+
+const PAGES: [&str; 7] = ["Welcome", "Keyboard and time", "Disk", "You", "Desktop and AI", "Summary", "Installation"];
+/// The summary's page, and the installation's
+const SUMMARY: usize = 5;
+const INSTALLING: usize = 6;
+/// The engine's steps after the copy (kernel … finish), an equal share each
+const STEPS_AFTER_COPY: f64 = 11.0;
 
 const ENGINE_PATH: &str = "/opt/veloguard/bin/veloguard-installer";
 
@@ -26,25 +37,6 @@ const ENGINE_PATH: &str = "/opt/veloguard/bin/veloguard-installer";
 fn engine() -> String {
     std::env::var("VELOGUARD_INSTALLER_ENGINE").unwrap_or_else(|_| ENGINE_PATH.into())
 }
-
-const CSS: &str = r#"
-window { background: #0b1324; color: #e6f1ff; }
-.side { background: #101c33; padding: 24px 18px; }
-.side label.step { color: #6f86a8; padding: 4px 0; }
-.side label.step.now { color: #33ccff; font-weight: bold; }
-.side label.step.past { color: #9fb6d6; }
-.title { font-size: 26px; font-weight: 800; color: #ffffff; }
-.lead { color: #9fb6d6; }
-.card { background: #13203a; border-radius: 14px; padding: 16px; }
-.danger { color: #ff8a8a; font-weight: bold; }
-.ok { color: #6ee7b7; }
-.big { font-size: 40px; font-weight: 800; color: #33ccff; }
-button.suggested-action { background: #33ccff; color: #08111f; font-weight: bold; border-radius: 10px; padding: 8px 22px; }
-button.destructive-action { background: #ff5c5c; color: #1a0606; font-weight: bold; border-radius: 10px; padding: 8px 22px; }
-progressbar trough { min-height: 10px; border-radius: 6px; background: #1c2b4a; }
-progressbar progress { min-height: 10px; border-radius: 6px; background: #33ccff; }
-entry, dropdown, textview { border-radius: 8px; }
-"#;
 
 #[derive(Clone, Default)]
 struct Choice {
@@ -80,7 +72,7 @@ const KEYBOARDS: [(&str, &str, &str, &str); 6] = [
     ("English (UK)", "uk", "gb", ""),
 ];
 const DESKTOPS: [(&str, &str); 8] = [
-    ("the disc's own (ready at once)", ""),
+    ("The disc's own (ready at once)", ""),
     ("VeloGuard Hyprland", "hyprland"),
     ("GNOME", "gnome"),
     ("COSMIC", "cosmic"),
@@ -97,33 +89,22 @@ const AGENTS: [(&str, &str, bool); 5] = [
     ("OpenClaw", "openclaw", false),
 ];
 
-fn label(text: &str, class: &str) -> gtk::Label {
-    let l = gtk::Label::new(Some(text));
-    l.set_xalign(0.0);
-    l.set_wrap(true);
-    if !class.is_empty() {
-        l.add_css_class(class);
-    }
-    l
+/// A page: its title, what it is about and its content, scrolled if need be
+struct Page {
+    scroll: gtk::ScrolledWindow,
+    body: gtk::Box,
+    title: gtk::Label,
 }
 
-fn page(title: &str, lead: &str) -> gtk::Box {
-    let b = gtk::Box::new(gtk::Orientation::Vertical, 14);
-    b.set_margin_top(36);
-    b.set_margin_bottom(24);
-    b.set_margin_start(40);
-    b.set_margin_end(40);
-    b.append(&label(title, "title"));
+fn page(title: &str, lead: &str) -> Page {
+    let body = look::boxed(gtk::Orientation::Vertical, "vg-page");
+    let title = look::label(title, "vg-title");
+    body.append(&title);
     if !lead.is_empty() {
-        b.append(&label(lead, "lead"));
+        body.append(&look::label(lead, "vg-muted"));
     }
-    b
-}
-
-fn dropdown(items: &[&str], selected: u32) -> gtk::DropDown {
-    let d = gtk::DropDown::from_strings(items);
-    d.set_selected(selected);
-    d
+    let scroll = gtk::ScrolledWindow::builder().child(&body).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
+    Page { scroll, body, title }
 }
 
 fn timezones() -> Vec<String> {
@@ -137,13 +118,22 @@ fn timezones() -> Vec<String> {
     v
 }
 
-struct DiskRow {
+#[derive(Clone)]
+struct Disk {
     path: String,
-    text: String,
-    usable: bool,
+    model: String,
+    size: u64,
+    /// why it can't be installed to
+    unusable: Option<String>,
 }
 
-fn disks() -> Vec<DiskRow> {
+impl Disk {
+    fn name(&self) -> &str {
+        self.path.trim_start_matches("/dev/")
+    }
+}
+
+fn disks() -> Vec<Disk> {
     let out = Command::new(engine()).args(["disks", "--json"]).output();
     let v: serde_json::Value = out
         .ok()
@@ -152,20 +142,55 @@ fn disks() -> Vec<DiskRow> {
     v.as_array()
         .map(|a| {
             a.iter()
-                .map(|d| {
-                    let path = d["path"].as_str().unwrap_or("").to_string();
-                    let gb = d["size"].as_u64().unwrap_or(0) / 1_000_000_000;
-                    let model = d["model"].as_str().unwrap_or("");
-                    let why = d["unusable"].as_str();
-                    DiskRow {
-                        text: format!("{path} — {gb} GB {model}{}", why.map(|w| format!("  ({w})")).unwrap_or_default()),
-                        usable: why.is_none(),
-                        path,
-                    }
+                .map(|d| Disk {
+                    path: d["path"].as_str().unwrap_or("").to_string(),
+                    model: d["model"].as_str().unwrap_or("").to_string(),
+                    size: d["size"].as_u64().unwrap_or(0),
+                    unusable: d["unusable"].as_str().map(String::from),
                 })
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A disk's size as its box says it: "500 GB", "1 TB", "1.5 TB"
+fn size_text(bytes: u64) -> String {
+    let gb = bytes / 1_000_000_000;
+    if gb < 1000 {
+        return format!("{gb} GB");
+    }
+    let tb = format!("{:.1}", bytes as f64 / 1e12);
+    format!("{} TB", tb.trim_end_matches(".0"))
+}
+
+/// One disk to pick: a radio button as wide as the list
+fn disk_row(d: &Disk) -> gtk::CheckButton {
+    let row = look::boxed(gtk::Orientation::Horizontal, "vg-row");
+    row.set_hexpand(true);
+    let name = look::label(d.name(), "vg-mono");
+    name.add_css_class("vg-dname");
+    name.set_wrap(false);
+    row.append(&name);
+    let about = d.unusable.as_deref().unwrap_or(&d.model);
+    let what = look::label(about, "vg-muted");
+    what.set_hexpand(true);
+    // a long model is cut short; why a disk can't be used is read in full
+    if d.unusable.is_none() {
+        what.set_wrap(false);
+        what.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        what.set_tooltip_text(Some(about));
+    }
+    row.append(&what);
+    let size = look::label(&size_text(d.size), "");
+    size.set_wrap(false);
+    size.set_xalign(1.0);
+    row.append(&size);
+    let button = gtk::CheckButton::new();
+    button.add_css_class("vg-disk");
+    button.set_child(Some(&row));
+    button.set_sensitive(d.unusable.is_none());
+    button.connect_toggled(|b| look::set_class(b, "vg-picked", b.is_active()));
+    button
 }
 
 fn hostname_from(name: &str) -> String {
@@ -214,59 +239,334 @@ fn config_json(c: &Choice) -> String {
     v.to_string()
 }
 
+/// The installation's overall fraction, from the engine's events
+#[derive(Default)]
+struct Progress {
+    done: f64,
+    copied: bool,
+    after: u32,
+}
+
+impl Progress {
+    /// Takes one event and says how far it is now; never goes back
+    fn take(&mut self, e: &serde_json::Value) -> f64 {
+        let copy = e["id"] == "copy";
+        let at = match (e["kind"].as_str(), e["state"].as_str()) {
+            (Some("step"), Some("start")) if copy => 0.06,
+            (Some("progress"), _) => 0.06 + 0.66 * e["percent"].as_f64().unwrap_or(0.0).clamp(0.0, 100.0) / 100.0,
+            (Some("step"), Some("done")) if copy => {
+                self.copied = true;
+                0.72
+            }
+            (Some("step"), Some("done")) if self.copied => {
+                self.after += 1;
+                0.72 + 0.28 * (f64::from(self.after) / STEPS_AFTER_COPY).min(1.0)
+            }
+            (Some("step"), Some("done")) => (self.done + 0.01).min(0.06),
+            (Some("done"), _) => 1.0,
+            _ => self.done,
+        };
+        self.done = self.done.max(at);
+        self.done
+    }
+}
+
+/// A step in the list: shown once it's over, its notes under it
+struct StepRow {
+    id: String,
+    all: gtk::Box,
+    tick: gtk::Label,
+    secs: gtk::Label,
+}
+
+impl StepRow {
+    fn new(id: &str, title: &str) -> Self {
+        let all = look::boxed(gtk::Orientation::Vertical, "vg-steps");
+        let line = look::boxed(gtk::Orientation::Horizontal, "vg-step");
+        let tick = look::label("", "vg-tick");
+        tick.set_valign(gtk::Align::Start);
+        let name = look::label(title, "");
+        name.set_hexpand(true);
+        let secs = look::label("", "vg-mono");
+        secs.add_css_class("vg-muted");
+        secs.set_wrap(false);
+        secs.set_valign(gtk::Align::Start);
+        line.append(&tick);
+        line.append(&name);
+        line.append(&secs);
+        all.append(&line);
+        all.set_visible(false);
+        StepRow { id: id.into(), all, tick, secs }
+    }
+
+    fn end(&self, secs: Option<f64>) {
+        match secs {
+            Some(s) => {
+                self.tick.set_text("✓");
+                self.secs.set_text(&format!("{s:.1} s"));
+            }
+            None => {
+                self.tick.set_text("✗");
+                self.tick.add_css_class("vg-error");
+            }
+        }
+        self.all.set_visible(true);
+    }
+}
+
+/// The installation's page, and what it can end with
+#[derive(Clone)]
+struct View {
+    title: gtk::Label,
+    clock: gtk::Label,
+    now: gtk::Label,
+    error: gtk::Label,
+    hint: gtk::Label,
+    bar: gtk::ProgressBar,
+    steps: gtk::Box,
+    restart: gtk::Button,
+    retry: gtk::Button,
+    /// the line beside the buttons: why the window didn't close
+    refusal: gtk::Label,
+    side: Side,
+    installing: Rc<Cell<bool>>,
+}
+
+impl View {
+    fn reset(&self) {
+        self.title.set_text("Installing VeloGuardOS");
+        self.clock.set_text("0.0");
+        self.now.set_text("Starting…");
+        self.now.set_visible(true);
+        self.error.set_visible(false);
+        self.hint.set_visible(false);
+        self.bar.set_fraction(0.0);
+        while let Some(row) = self.steps.first_child() {
+            self.steps.remove(&row);
+        }
+        self.restart.set_visible(false);
+        self.retry.set_visible(false);
+        self.side.shield.reset();
+    }
+
+    fn over(&self) {
+        self.installing.set(false);
+        self.refusal.set_text("");
+        look::repaint(&self.title);
+    }
+
+    fn succeeded(&self, secs: f64) {
+        self.over();
+        self.title.set_text("VeloGuardOS is installed");
+        self.clock.set_text(&format!("{secs:.1}"));
+        self.now.set_text("Remove the disc and restart. Your AI agents and the default apps arrive in the background after the first start with a network.");
+        self.bar.set_fraction(1.0);
+        self.restart.set_visible(true);
+        self.restart.grab_focus();
+        self.side.shield.join();
+        self.side.show(INSTALLING, PAGES.len());
+    }
+
+    fn failed(&self, error: &str, hint: &str) {
+        self.over();
+        self.title.set_text("The installation stopped");
+        self.now.set_visible(false);
+        self.error.set_text(error);
+        self.error.set_visible(true);
+        self.hint.set_text(hint);
+        self.hint.set_visible(true);
+        self.retry.set_visible(true);
+        self.retry.grab_focus();
+        self.side.shield.jolt();
+    }
+
+    /// Starts the engine as root and follows what it reports
+    fn install(&self, json: &str) {
+        self.reset();
+        // root through sudo (the live disc's account has it) or pkexec
+        let eng = engine();
+        let mut child = match Command::new("sudo")
+            .args(["-n", eng.as_str(), "install", "--config", "-", "--events"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .or_else(|_| {
+                Command::new("pkexec")
+                    .args([eng.as_str(), "install", "--config", "-", "--events"])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .spawn()
+            }) {
+            Ok(c) => c,
+            Err(e) => {
+                self.failed(&format!("The installer engine didn't start: {e}"), "Nothing was written to the disk.");
+                return;
+            }
+        };
+        if let Some(mut si) = child.stdin.take() {
+            let _ = si.write_all(json.as_bytes());
+        } // stdin closes here: the engine reads to EOF
+        let (tx, rx) = mpsc::channel::<String>();
+        let stdout = child.stdout.take();
+        std::thread::spawn(move || {
+            if let Some(o) = stdout {
+                for l in BufReader::new(o).lines().map_while(Result::ok) {
+                    if tx.send(l).is_err() {
+                        break;
+                    }
+                }
+            }
+            let code = child.wait().map(|s| s.code().unwrap_or(1)).unwrap_or(1);
+            let _ = tx.send(format!("{{\"kind\":\"exit\",\"code\":{code}}}"));
+        });
+        self.installing.set(true);
+        self.side.shield.set_running(true);
+        let view = self.clone();
+        let t0 = Instant::now();
+        // of this run alone: a later one has its own
+        let (mut over, mut progress, mut step) = (false, Progress::default(), None::<StepRow>);
+        glib::timeout_add_local(Duration::from_millis(50), move || {
+            if !over {
+                view.clock.set_text(&format!("{:.1}", t0.elapsed().as_secs_f64()));
+            }
+            while let Ok(line) = rx.try_recv() {
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+                let kind = v["kind"].as_str().unwrap_or("");
+                if !over && kind != "exit" {
+                    let at = progress.take(&v);
+                    view.bar.set_fraction(at);
+                    view.side.shield.set_gap(shield::OPEN * (1.0 - at));
+                }
+                match kind {
+                    "step" => {
+                        let id = v["id"].as_str().unwrap_or("");
+                        match v["state"].as_str() {
+                            Some("start") => {
+                                let title = v["title"].as_str().unwrap_or("");
+                                view.now.set_text(&format!("{title}…"));
+                                let row = StepRow::new(id, title);
+                                view.steps.append(&row.all);
+                                step = Some(row);
+                            }
+                            Some(state @ ("done" | "failed")) => {
+                                if let Some(row) = step.as_ref().filter(|r| r.id == id) {
+                                    row.end((state == "done").then(|| v["secs"].as_f64().unwrap_or(0.0)));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    "note" => {
+                        let note = look::label(v["msg"].as_str().unwrap_or(""), "vg-note");
+                        note.add_css_class("vg-muted");
+                        step.as_ref().map_or(&view.steps, |r| &r.all).append(&note);
+                    }
+                    "done" => {
+                        over = true;
+                        view.succeeded(v["secs"].as_f64().unwrap_or(0.0));
+                    }
+                    "failed" => {
+                        over = true;
+                        view.failed(v["error"].as_str().unwrap_or(""), "Nothing was left mounted. The log: /var/log/veloguard-installer.log");
+                    }
+                    "exit" => {
+                        // it ended without a word: refused as root, killed, crashed
+                        if !over {
+                            if let Some(row) = step.as_ref().filter(|r| !r.all.is_visible()) {
+                                row.end(None);
+                            }
+                            view.failed(
+                                &format!("The installation stopped unexpectedly (exit {}).", v["code"]),
+                                "The disk may be half written: start again. The log: /var/log/veloguard-installer.log",
+                            );
+                        }
+                        return glib::ControlFlow::Break;
+                    }
+                    _ => {}
+                }
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+}
+
+/// The summary's rows, label and value
+fn summary_rows(grid: &gtk::Grid, rows: &[(&str, String)]) {
+    while let Some(c) = grid.first_child() {
+        grid.remove(&c);
+    }
+    for (i, (name, value)) in rows.iter().enumerate() {
+        let n = look::label(name, "vg-flabel");
+        n.set_xalign(1.0);
+        n.set_valign(gtk::Align::Baseline);
+        let v = look::label(value, "vg-mono");
+        v.set_valign(gtk::Align::Baseline);
+        v.set_hexpand(true);
+        grid.attach(&n, 0, i as i32, 1, 1);
+        grid.attach(&v, 1, i as i32, 1, 1);
+    }
+}
+
+fn summary_of(c: &Choice) -> Vec<(&'static str, String)> {
+    let dev = c.disk.trim_start_matches("/dev/");
+    let language = LANGS.iter().find(|l| l.1 == c.locale).map_or(c.locale.as_str(), |l| l.0);
+    let keyboard = KEYBOARDS.iter().find(|k| (k.1, k.3) == (c.keymap.as_str(), c.xkb_variant.as_str())).map_or(c.keymap.as_str(), |k| k.0);
+    let desktop = c.desktop.as_deref().map_or("The disc's own", |id| DESKTOPS.iter().find(|d| d.1 == id).map_or(id, |d| d.0));
+    let agents: Vec<&str> = AGENTS.iter().filter(|a| c.agents.iter().any(|id| id == a.1)).map(|a| a.0).collect();
+    vec![
+        ("Disk", format!("{dev}, {}{}", c.filesystem, if c.passphrase.is_some() { ", encrypted" } else { "" })),
+        ("You", format!("{} ({})", if c.full_name.is_empty() { &c.user } else { &c.full_name }, c.user)),
+        ("Computer", c.hostname.clone()),
+        ("Language", language.into()),
+        ("Keyboard", keyboard.into()),
+        ("Time zone", c.timezone.clone()),
+        ("Desktop", desktop.into()),
+        ("AI agents", if agents.is_empty() { "None".into() } else { agents.join(", ") }),
+    ]
+}
+
 fn main() {
+    // the window belongs to install-to-disk.desktop
+    glib::set_prgname(Some("install-to-disk"));
     if gtk::init().is_err() {
         eprintln!("veloguard-installer-gui: no display");
         std::process::exit(2);
     }
-    let css = gtk::CssProvider::new();
-    css.load_from_string(CSS);
-    if let Some(d) = gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(&d, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    }
+    glib::set_application_name("Install VeloGuardOS");
     let main_loop = glib::MainLoop::new(None, false);
-    let win = gtk::Window::builder().title("Install VeloGuardOS").default_width(980).default_height(640).build();
+    let win = gtk::Window::builder().title("Install VeloGuardOS").default_width(look::SIZE.0).default_height(look::SIZE.1).build();
+    look::dress(&win);
     let installing = Rc::new(Cell::new(false));
     let choice = Rc::new(RefCell::new(Choice { filesystem: "ext4".into(), ..Default::default() }));
-
-    // the sidebar: where you are
-    let names = ["Welcome", "Keyboard & time", "Disk", "You", "Desktop & AI", "Summary", "Installing"];
-    let side = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    side.add_css_class("side");
-    side.set_size_request(210, -1);
-    let logo = label("VeloGuardOS", "title");
-    logo.set_margin_bottom(18);
-    side.append(&logo);
-    let marks: Vec<gtk::Label> = names.iter().map(|n| { let l = label(n, "step"); side.append(&l); l }).collect();
+    let side = Side::new(&PAGES);
+    let back = look::button("Back", "");
+    let next = look::button("Next", "vg-primary");
+    let err = look::label("", "vg-error");
     let stack = gtk::Stack::new();
-    stack.set_transition_type(gtk::StackTransitionType::SlideLeft);
-    stack.set_hexpand(true);
+    stack.set_transition_type(gtk::StackTransitionType::SlideLeftRight);
     stack.set_vexpand(true);
 
-    // --- 0 welcome
-    let p0 = page("Welcome to VeloGuardOS", "A security-first Arch-based system with an AI guard. The installation takes under a minute on an SSD and downloads nothing — what needs a network (your AI agents, the default apps) arrives in the background after the first start.");
-    let lang = dropdown(&LANGS.map(|l| l.0), 0);
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    row.append(&label("Language", ""));
-    row.append(&lang);
-    p0.append(&row);
+    // --- welcome
+    let p0 = page("Welcome to VeloGuardOS", "A security-first system based on Arch Linux, with an AI guard. Installing takes under a minute on an SSD and downloads nothing. Your AI agents and the default apps need a network: they arrive in the background after the first start.");
+    let lang = look::dropdown(&LANGS.map(|l| l.0), 0);
+    let form = Form::new();
+    form.add("Language", &lang);
+    p0.body.append(&form.grid);
 
-    // --- 1 keyboard & time
+    // --- keyboard & time
     let p1 = page("Keyboard and time zone", "Super+Space switches between your layouts on the desktop.");
-    let kb = dropdown(&KEYBOARDS.map(|k| k.0), 0);
+    let kb = look::dropdown(&KEYBOARDS.map(|k| k.0), 0);
     let zones = timezones();
     let zrefs: Vec<&str> = zones.iter().map(|s| s.as_str()).collect();
-    let tz = dropdown(&zrefs, zones.iter().position(|z| z == "UTC").unwrap_or(0) as u32);
+    let tz = look::dropdown(&zrefs, zones.iter().position(|z| z == "UTC").unwrap_or(0) as u32);
     tz.set_enable_search(true);
     tz.set_expression(Some(gtk::PropertyExpression::new(gtk::StringObject::static_type(), None::<gtk::Expression>, "string")));
-    for (t, w) in [("Keyboard", kb.clone().upcast::<gtk::Widget>()), ("Time zone", tz.clone().upcast())] {
-        let r = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        let l = label(t, "");
-        l.set_width_chars(12);
-        r.append(&l);
-        r.append(&w);
-        p1.append(&r);
-    }
+    let form = Form::new();
+    form.add("Keyboard", &kb);
+    form.add("Time zone", &tz);
+    p1.body.append(&form.grid);
     {
         // a language picks its usual keyboard and time zone
         let (kb, tz, zones) = (kb.clone(), tz.clone(), zones.clone());
@@ -281,65 +581,62 @@ fn main() {
         });
     }
 
-    // --- 2 disk
+    // --- disk
     let p2 = page("Where VeloGuardOS goes", "The whole disk you pick is erased. For dual boot or your own partitions, use “Install (advanced)” instead.");
-    let rows = disks();
-    let dlist = gtk::ListBox::new();
-    dlist.add_css_class("card");
-    let mut first: Option<gtk::CheckButton> = None;
-    let disk_buttons: Rc<RefCell<Vec<(gtk::CheckButton, String)>>> = Rc::new(RefCell::new(vec![]));
-    for d in &rows {
-        let cb = gtk::CheckButton::with_label(&d.text);
-        cb.set_sensitive(d.usable);
-        if let Some(f) = &first {
-            cb.set_group(Some(f));
-        } else {
-            first = Some(cb.clone());
+    let found = disks();
+    let dlist = look::boxed(gtk::Orientation::Vertical, "vg-stack");
+    let disk_buttons: Vec<(gtk::CheckButton, Disk)> = found.iter().map(|d| (disk_row(d), d.clone())).collect();
+    for (b, _) in &disk_buttons {
+        if let Some((first, _)) = disk_buttons.first().filter(|(first, _)| first != b) {
+            b.set_group(Some(first));
         }
-        if d.usable && !disk_buttons.borrow().iter().any(|(b, _)| b.is_active()) {
-            cb.set_active(true);
-        }
-        disk_buttons.borrow_mut().push((cb.clone(), d.path.clone()));
-        dlist.append(&cb);
-    }
-    if rows.is_empty() {
-        dlist.append(&label("No disk found that VeloGuardOS can be installed to.", "danger"));
-    }
-    p2.append(&dlist);
-    let fs = dropdown(&["ext4 (simple, fast)", "btrfs (snapshots, compression)"], 0);
-    let enc = gtk::CheckButton::with_label("Encrypt the disk (asked for at every start)");
-    let pass1 = gtk::PasswordEntry::new();
-    pass1.set_show_peek_icon(true);
-    pass1.set_property("placeholder-text", "encryption passphrase (8+ characters)");
-    let pass2 = gtk::PasswordEntry::new();
-    pass2.set_property("placeholder-text", "the same again");
-    pass1.set_sensitive(false);
-    pass2.set_sensitive(false);
-    {
-        let (p1e, p2e) = (pass1.clone(), pass2.clone());
-        enc.connect_toggled(move |c| {
-            p1e.set_sensitive(c.is_active());
-            p2e.set_sensitive(c.is_active());
+        // Enter picks a row, and on the picked one goes on
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let (row, next) = (b.downgrade(), next.clone());
+        keys.connect_key_pressed(move |_, key, _, _| {
+            let enter = matches!(key, gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter);
+            if enter && row.upgrade().is_some_and(|r| r.is_active()) {
+                next.emit_clicked();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
         });
+        b.add_controller(keys);
+        dlist.append(b);
     }
-    let r = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    r.append(&label("Filesystem", ""));
-    r.append(&fs);
-    p2.append(&r);
-    p2.append(&enc);
-    p2.append(&pass1);
-    p2.append(&pass2);
+    if let Some((b, _)) = disk_buttons.iter().find(|(_, d)| d.unusable.is_none()) {
+        b.set_active(true);
+    }
+    if found.is_empty() {
+        dlist.append(&look::label("No disk found that VeloGuardOS can be installed to.", "vg-error"));
+    }
+    p2.body.append(&dlist);
+    let fs = look::dropdown(&["ext4 (simple, fast)", "btrfs (snapshots, compression)"], 0);
+    let form = Form::new();
+    form.add("Filesystem", &fs);
+    p2.body.append(&form.grid);
+    let enc = look::check("Encrypt the disk (asked for at every start)");
+    p2.body.append(&enc);
+    let pass1 = look::password("8 characters or more");
+    let pass2 = look::password("");
+    let form = Form::new();
+    form.add("Passphrase", &pass1);
+    form.add("Passphrase again", &pass2);
+    form.grid.set_visible(false);
+    p2.body.append(&form.grid);
+    {
+        let grid = form.grid.clone();
+        enc.connect_toggled(move |c| grid.set_visible(c.is_active()));
+    }
 
-    // --- 3 you
+    // --- you
     let p3 = page("About you", "");
-    let full = gtk::Entry::builder().placeholder_text("Your name").build();
-    let user = gtk::Entry::builder().placeholder_text("user name (lowercase)").build();
-    let pw1 = gtk::PasswordEntry::new();
-    pw1.set_show_peek_icon(true);
-    pw1.set_property("placeholder-text", "password");
-    let pw2 = gtk::PasswordEntry::new();
-    pw2.set_property("placeholder-text", "the same again");
-    let host = gtk::Entry::builder().placeholder_text("computer name").build();
+    let full = look::entry();
+    let user = look::entry();
+    let pw1 = look::password("4 characters or more");
+    let pw2 = look::password("");
+    let host = look::entry();
     {
         let (user, host) = (user.clone(), host.clone());
         full.connect_changed(move |e| {
@@ -348,113 +645,219 @@ fn main() {
             host.set_text(&hostname_from(&t));
         });
     }
-    for w in [full.clone().upcast::<gtk::Widget>(), user.clone().upcast(), pw1.clone().upcast(), pw2.clone().upcast(), host.clone().upcast()] {
-        p3.append(&w);
-    }
-    p3.append(&label("Your password is also the administrator's (sudo); the root account stays locked.", "lead"));
+    let form = Form::new();
+    form.add("Your name", &full);
+    form.add("User name", &user);
+    form.add("Password", &pw1);
+    form.add("Password again", &pw2);
+    form.add("Computer name", &host);
+    p3.body.append(&form.grid);
+    p3.body.append(&look::label("Your password is also the administrator's (sudo); the root account stays locked.", "vg-muted"));
 
-    // --- 4 desktop & AI
+    // --- desktop & AI
     let p4 = page("Your desktop and AI agents", "A desktop other than the disc's is installed on the first start with a network; until then you have the disc's.");
-    let de = dropdown(&DESKTOPS.map(|d| d.0), 0);
-    p4.append(&de);
-    p4.append(&label("AI agents (installed in the background after the first start):", ""));
+    let de = look::dropdown(&DESKTOPS.map(|d| d.0), 0);
+    let agents = gtk::Grid::new();
+    agents.add_css_class("vg-form");
     let agent_boxes: Vec<(gtk::CheckButton, &str)> = AGENTS
         .iter()
-        .map(|(n, id, on)| {
-            let c = gtk::CheckButton::with_label(n);
+        .enumerate()
+        .map(|(i, (n, id, on))| {
+            let c = look::check(n);
             c.set_active(*on);
-            p4.append(&c);
+            agents.attach(&c, i as i32 % 2, i as i32 / 2, 1, 1);
             (c, *id)
         })
         .collect();
-    p4.append(&label("Standing instructions for your agent (optional):", ""));
+    let chosen = look::boxed(gtk::Orientation::Vertical, "vg-stack");
+    chosen.append(&agents);
+    let hint = |text| {
+        let l = look::label(text, "vg-muted");
+        l.add_css_class("vg-hint");
+        l
+    };
+    chosen.append(&hint("Installed in the background after the first start."));
     let prompt = gtk::TextView::new();
     prompt.set_wrap_mode(gtk::WrapMode::WordChar);
-    let sw = gtk::ScrolledWindow::builder().child(&prompt).min_content_height(90).build();
-    sw.add_css_class("card");
-    p4.append(&sw);
+    prompt.set_accepts_tab(false);
+    {
+        // Enter goes on (Shift+Enter: a new line); Up and Down leave the text
+        // from its first and last line
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let (view, next, win) = (prompt.downgrade(), next.clone(), win.downgrade());
+        keys.connect_key_pressed(move |_, key, _, mods| {
+            let (Some(view), Some(win)) = (view.upgrade(), win.upgrade()) else { return glib::Propagation::Proceed };
+            let mut at = view.buffer().iter_at_mark(&view.buffer().get_insert());
+            match key {
+                gdk::Key::Return | gdk::Key::KP_Enter if !mods.contains(gdk::ModifierType::SHIFT_MASK) => next.emit_clicked(),
+                gdk::Key::Up if !view.backward_display_line(&mut at) => {
+                    win.child_focus(gtk::DirectionType::Up);
+                }
+                gdk::Key::Down if !view.forward_display_line(&mut at) => {
+                    win.child_focus(gtk::DirectionType::Down);
+                }
+                _ => return glib::Propagation::Proceed,
+            }
+            glib::Propagation::Stop
+        });
+        prompt.add_controller(keys);
+    }
+    let textbox = look::boxed(gtk::Orientation::Vertical, "vg-textbox");
+    textbox.append(&gtk::ScrolledWindow::builder().child(&prompt).vexpand(true).build());
+    // as high as the CSS says, not all that is left of the page
+    textbox.set_vexpand(false);
+    let written = look::boxed(gtk::Orientation::Vertical, "vg-stack");
+    written.append(&textbox);
+    written.append(&hint("Standing instructions for your agent (optional)."));
+    let form = Form::new();
+    form.add("Desktop", &de);
+    let (l, _) = form.add("AI agents", &chosen);
+    l.add_css_class("vg-top");
+    l.set_valign(gtk::Align::Start);
+    l.set_mnemonic_widget(agent_boxes.first().map(|(c, _)| c));
+    let (l, _) = form.add("Instructions", &written);
+    l.add_css_class("vg-top");
+    l.set_valign(gtk::Align::Start);
+    l.set_mnemonic_widget(Some(&prompt));
+    p4.body.append(&form.grid);
 
-    // --- 5 summary
+    // --- summary
     let p5 = page("Ready to install", "");
-    let summary = label("", "");
-    summary.add_css_class("card");
-    p5.append(&summary);
-    let warn = label("", "danger");
-    p5.append(&warn);
+    let summary = gtk::Grid::new();
+    summary.add_css_class("vg-form");
+    p5.body.append(&summary);
+    let warn = look::label("", "vg-error");
+    p5.body.append(&warn);
 
-    // --- 6 installing
+    // --- installing
     let p6 = page("Installing VeloGuardOS", "");
-    let clock = label("0.0 s", "big");
-    p6.append(&clock);
-    let now = label("Starting…", "lead");
-    p6.append(&now);
+    let time = look::boxed(gtk::Orientation::Horizontal, "vg-time");
+    let clock = look::label("0.0", "vg-clock");
+    let unit = look::label(" s", "vg-unit");
+    for l in [&clock, &unit] {
+        l.set_wrap(false);
+        l.set_valign(gtk::Align::Baseline);
+        time.append(l);
+    }
+    p6.body.append(&time);
+    let now = look::label("", "");
+    p6.body.append(&now);
+    for text in [&now, &err] {
+        text.connect_label_notify(look::repaint);
+    }
+    let error = look::label("", "vg-error");
+    p6.body.append(&error);
+    let where_log = look::label("", "vg-muted");
+    p6.body.append(&where_log);
     let bar = gtk::ProgressBar::new();
-    p6.append(&bar);
-    let steps_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    steps_box.add_css_class("card");
-    p6.append(&steps_box);
-    let restart = gtk::Button::with_label("Restart now");
-    restart.add_css_class("suggested-action");
-    restart.set_visible(false);
-    restart.set_halign(gtk::Align::End);
-    p6.append(&restart);
+    bar.add_css_class("vg-line");
+    p6.body.append(&bar);
+    let steps = look::boxed(gtk::Orientation::Vertical, "vg-steps");
+    // room for the scrollbar beside the seconds
+    steps.add_css_class("vg-list");
+    let log = gtk::ScrolledWindow::builder().child(&steps).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
+    log.add_css_class("vg-log");
+    // the newest step stays in sight: once the list has grown, not while GTK
+    // is still laying it out
+    log.vadjustment().connect_changed(|a| {
+        let a = a.clone();
+        glib::idle_add_local_once(move || a.set_value(a.upper() - a.page_size()));
+    });
+    p6.body.append(&log);
+    let restart = look::button("Restart now", "vg-primary");
     restart.connect_clicked(|_| {
         let _ = Command::new("systemctl").arg("reboot").status();
     });
+    let retry = look::button("Try again", "vg-primary");
+    let view = View {
+        title: p6.title.clone(),
+        clock,
+        now,
+        error,
+        hint: where_log,
+        bar,
+        steps,
+        restart: restart.clone(),
+        retry: retry.clone(),
+        refusal: err.clone(),
+        side: side.clone(),
+        installing: installing.clone(),
+    };
+    view.restart.set_visible(false);
+    view.retry.set_visible(false);
 
-    let pages = [&p0, &p1, &p2, &p3, &p4, &p5, &p6];
-    for (i, p) in pages.iter().enumerate() {
-        stack.add_named(*p, Some(&i.to_string()));
+    for (i, p) in [&p0, &p1, &p2, &p3, &p4, &p5, &p6].into_iter().enumerate() {
+        stack.add_named(&p.scroll, Some(&i.to_string()));
     }
 
-    // navigation
-    let back = gtk::Button::with_label("Back");
-    let next = gtk::Button::with_label("Next");
-    next.add_css_class("suggested-action");
-    let err = label("", "danger");
-    let nav = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    nav.set_margin_start(40);
-    nav.set_margin_end(40);
-    nav.set_margin_bottom(20);
+    // --- navigation
+    let nav = look::boxed(gtk::Orientation::Horizontal, "vg-nav");
     err.set_hexpand(true);
     nav.append(&err);
-    nav.append(&back);
-    nav.append(&next);
-    let at = Rc::new(RefCell::new(0usize));
+    for b in [&back, &next, &retry, &restart] {
+        b.set_valign(gtk::Align::Center);
+        nav.append(b);
+    }
+    let at = Rc::new(Cell::new(0usize));
+    // how many pages have been answered: that many nodes are lit
+    let answered = Rc::new(Cell::new(0usize));
     let show: Rc<dyn Fn(usize)> = {
-        let (stack, marks, back, next, at) = (stack.clone(), marks.clone(), back.clone(), next.clone(), at.clone());
+        let (stack, side, back, next, err, at, answered) =
+            (stack.clone(), side.clone(), back.clone(), next.clone(), err.clone(), at.clone(), answered.clone());
+        let disk_buttons = disk_buttons.clone();
+        let (lang, kb, fs, full, de) = (lang.clone(), kb.clone(), fs.clone(), full.clone(), de.clone());
         Rc::new(move |i: usize| {
-            *at.borrow_mut() = i;
+            at.set(i);
+            err.set_text("");
             stack.set_visible_child_name(&i.to_string());
-            for (j, m) in marks.iter().enumerate() {
-                m.remove_css_class("now");
-                m.remove_css_class("past");
-                if j == i {
-                    m.add_css_class("now");
-                } else if j < i {
-                    m.add_css_class("past");
-                }
-            }
-            back.set_visible(i > 0 && i < 6);
-            next.set_visible(i < 6);
-            next.set_label(if i == 5 { "Erase and install" } else { "Next" });
-            if i == 5 {
-                next.remove_css_class("suggested-action");
-                next.add_css_class("destructive-action");
-            } else {
-                next.remove_css_class("destructive-action");
-                next.add_css_class("suggested-action");
+            side.show(i, answered.get());
+            back.set_visible(i > 0 && i < INSTALLING);
+            next.set_visible(i < INSTALLING);
+            next.set_label(if i == SUMMARY { "Erase and install" } else { "Next" });
+            look::set_class(&next, "vg-primary", i != SUMMARY);
+            look::set_class(&next, "vg-erase", i == SUMMARY);
+            // the page's first control; on the summary Back, so that one Enter
+            // too many erases nothing
+            let first: Option<gtk::Widget> = match i {
+                0 => Some(lang.clone().upcast()),
+                1 => Some(kb.clone().upcast()),
+                2 => Some(disk_buttons.iter().find(|(b, _)| b.is_active()).map_or(fs.clone().upcast(), |(b, _)| b.clone().upcast())),
+                3 => Some(full.clone().upcast()),
+                4 => Some(de.clone().upcast()),
+                SUMMARY => Some(back.clone().upcast()),
+                _ => None,
+            };
+            if let Some(w) = first {
+                w.grab_focus();
             }
         })
     };
-    show(0);
     {
-        let (show, at, err) = (show.clone(), at.clone(), err.clone());
-        back.connect_clicked(move |_| {
-            err.set_text("");
-            let i = *at.borrow();
-            show(i.saturating_sub(1));
+        let (show, at) = (show.clone(), at.clone());
+        back.connect_clicked(move |_| show(at.get().saturating_sub(1)));
+    }
+    {
+        let (show, view, side, answered) = (show.clone(), view.clone(), side.clone(), answered.clone());
+        retry.connect_clicked(move |_| {
+            view.reset();
+            answered.set(SUMMARY);
+            side.shield.set_lit(SUMMARY);
+            show(SUMMARY);
         });
+    }
+    {
+        // Escape, and a TV remote's Back
+        let keys = gtk::EventControllerKey::new();
+        let back = back.clone();
+        keys.connect_key_pressed(move |_, key, _, _| {
+            if matches!(key, gdk::Key::Escape | gdk::Key::Back) && back.is_visible() {
+                back.emit_clicked();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        win.add_controller(keys);
     }
 
     // collecting and checking each page
@@ -477,7 +880,7 @@ fn main() {
                     c.timezone = zones.get(tz.selected() as usize).cloned().unwrap_or_else(|| "UTC".into());
                 }
                 2 => {
-                    c.disk = disk_buttons.borrow().iter().find(|(b, _)| b.is_active() && b.is_sensitive()).map(|(_, p)| p.clone())
+                    c.disk = disk_buttons.iter().find(|(b, _)| b.is_active() && b.is_sensitive()).map(|(_, d)| d.path.clone())
                         .ok_or("Pick a disk")?;
                     c.filesystem = if fs.selected() == 1 { "btrfs".into() } else { "ext4".into() };
                     c.passphrase = None;
@@ -543,167 +946,55 @@ fn main() {
         });
     }
 
-    let start_install = {
-        let (choice, clock, now, bar, steps_box, restart, err, installing) =
-            (choice.clone(), clock.clone(), now.clone(), bar.clone(), steps_box.clone(), restart.clone(), err.clone(), installing.clone());
-        move || {
-            let json = config_json(&choice.borrow());
-            // root through sudo (the live disc's account has it) or pkexec
-            let eng = engine();
-            let mut child = match Command::new("sudo")
-                .args(["-n", eng.as_str(), "install", "--config", "-", "--events"])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-                .or_else(|_| {
-                    Command::new("pkexec")
-                        .args([eng.as_str(), "install", "--config", "-", "--events"])
-                        .stdin(Stdio::piped())
-                        .stdout(Stdio::piped())
-                        .stderr(Stdio::null())
-                        .spawn()
-                }) {
-                Ok(c) => c,
-                Err(e) => {
-                    err.set_text(&format!("The installer engine didn't start: {e}"));
-                    return;
-                }
-            };
-            if let Some(mut si) = child.stdin.take() {
-                let _ = si.write_all(json.as_bytes());
-            } // stdin closes here: the engine reads to EOF
-            let (tx, rx) = mpsc::channel::<String>();
-            let stdout = child.stdout.take();
-            std::thread::spawn(move || {
-                if let Some(o) = stdout {
-                    for l in BufReader::new(o).lines().map_while(Result::ok) {
-                        if tx.send(l).is_err() {
-                            break;
-                        }
-                    }
-                }
-                let code = child.wait().map(|s| s.code().unwrap_or(1)).unwrap_or(1);
-                let _ = tx.send(format!("{{\"kind\":\"exit\",\"code\":{code}}}"));
-            });
-            let t0 = Instant::now();
-            let rows: Rc<RefCell<Vec<(String, gtk::Label)>>> = Rc::new(RefCell::new(vec![]));
-            installing.set(true);
-            let (clock, now, bar, steps_box, restart, err, installing) =
-                (clock.clone(), now.clone(), bar.clone(), steps_box.clone(), restart.clone(), err.clone(), installing.clone());
-            glib::timeout_add_local(Duration::from_millis(50), move || {
-                if installing.get() {
-                    clock.set_text(&format!("{:.1} s", t0.elapsed().as_secs_f64()));
-                }
-                while let Ok(line) = rx.try_recv() {
-                    let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
-                    match v["kind"].as_str().unwrap_or("") {
-                        "step" => {
-                            let id = v["id"].as_str().unwrap_or("").to_string();
-                            let title = v["title"].as_str().unwrap_or("").to_string();
-                            match v["state"].as_str() {
-                                Some("start") => {
-                                    now.set_text(&format!("{title}…"));
-                                    let l = label(&format!("○  {title}"), "lead");
-                                    steps_box.append(&l);
-                                    rows.borrow_mut().push((id, l));
-                                    if v["id"] != "copy" {
-                                        bar.pulse();
-                                    }
-                                }
-                                Some("done") => {
-                                    if let Some((_, l)) = rows.borrow().iter().find(|(i, _)| *i == id) {
-                                        l.set_text(&format!("✓  {title}  ({:.1} s)", v["secs"].as_f64().unwrap_or(0.0)));
-                                        l.remove_css_class("lead");
-                                        l.add_css_class("ok");
-                                    }
-                                }
-                                Some("failed") => {
-                                    if let Some((_, l)) = rows.borrow().iter().find(|(i, _)| *i == id) {
-                                        l.set_text(&format!("✗  {title}: {}", v["error"].as_str().unwrap_or("")));
-                                        l.add_css_class("danger");
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                        "progress" => {
-                            bar.set_fraction(v["percent"].as_f64().unwrap_or(0.0) / 100.0);
-                        }
-                        "note" => {
-                            let l = label(&format!("    {}", v["msg"].as_str().unwrap_or("")), "lead");
-                            steps_box.append(&l);
-                        }
-                        "done" => {
-                            installing.set(false);
-                            err.set_text("");
-                            clock.set_text(&format!("{:.1} s", v["secs"].as_f64().unwrap_or(0.0)));
-                            now.set_text("VeloGuardOS is installed. Remove the disc and restart. Your AI agents and the default apps arrive in the background after the first start with a network.");
-                            bar.set_fraction(1.0);
-                            restart.set_visible(true);
-                        }
-                        "failed" => {
-                            installing.set(false);
-                            err.set_text("");
-                            now.set_text(&format!("The installation stopped: {}\nNothing was left mounted. The log: /var/log/veloguard-installer.log", v["error"].as_str().unwrap_or("")));
-                            now.add_css_class("danger");
-                        }
-                        "exit" => {
-                            // it ended without a word: refused as root, killed, crashed
-                            if installing.replace(false) {
-                                err.set_text("");
-                                now.set_text(&format!("The installation stopped unexpectedly (exit {}). The disk may be half written: start again. The log: /var/log/veloguard-installer.log", v["code"]));
-                                now.add_css_class("danger");
-                            }
-                            return glib::ControlFlow::Break;
-                        }
-                        _ => {}
-                    }
-                }
-                glib::ControlFlow::Continue
-            });
-        }
-    };
-
     {
-        let (show, at, err, summary, warn, choice) = (show.clone(), at.clone(), err.clone(), summary.clone(), warn.clone(), choice.clone());
-        let start_install = Rc::new(start_install);
+        let (show, at, answered, side, err, choice) = (show.clone(), at.clone(), answered.clone(), side.clone(), err.clone(), choice.clone());
+        let disk_buttons = disk_buttons.clone();
         next.connect_clicked(move |_| {
-            let i = *at.borrow();
+            let i = at.get();
+            if i >= INSTALLING {
+                return;
+            }
             if let Err(e) = gather(i) {
                 err.set_text(&e);
                 return;
             }
-            err.set_text("");
-            if i == 4 {
+            answered.set(answered.get().max(i + 1));
+            if i + 1 == SUMMARY {
                 let c = choice.borrow();
-                summary.set_text(&format!(
-                    "Disk:            {} ({}{})\nYou:             {} ({})\nComputer:        {}\nLanguage:        {}\nKeyboard:        {}{}\nTime zone:       {}\nDesktop:         {}\nAI agents:       {}",
-                    c.disk, c.filesystem, if c.passphrase.is_some() { ", encrypted" } else { "" },
-                    if c.full_name.is_empty() { &c.user } else { &c.full_name }, c.user, c.hostname, c.locale,
-                    c.xkb_layout, if c.xkb_variant.is_empty() { String::new() } else { format!(" ({})", c.xkb_variant) },
-                    c.timezone, c.desktop.clone().unwrap_or_else(|| "the disc's own".into()),
-                    if c.agents.is_empty() { "none".into() } else { c.agents.join(", ") }
-                ));
-                warn.set_text(&format!("Everything on {} will be erased.", c.disk));
-            }
-            if i == 5 {
-                show(6);
-                start_install();
-                return;
+                summary_rows(&summary, &summary_of(&c));
+                if let Some((_, d)) = disk_buttons.iter().find(|(_, d)| d.path == c.disk) {
+                    let model = if d.model.is_empty() { String::new() } else { format!("{}, ", d.model) };
+                    warn.set_text(&format!("Everything on {} ({model}{}) will be erased.", d.name(), size_text(d.size)));
+                }
             }
             show(i + 1);
+            if i == SUMMARY {
+                side.shield.set_lit(answered.get());
+                let json = config_json(&choice.borrow());
+                view.install(&json);
+            }
         });
     }
 
-    let right = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    right.append(&stack);
-    right.append(&nav);
+    let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    column.append(&stack);
+    column.append(&nav);
+    let right = look::clamp(&column, 42.0, true);
+    right.set_hexpand(true);
+    right.set_vexpand(true);
+    let padded = look::boxed(gtk::Orientation::Horizontal, "vg-right");
+    padded.append(&right);
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    root.append(&side);
-    root.append(&right);
-    win.set_child(Some(&root));
+    root.append(&side.panel);
+    root.append(&padded);
+    // never a minimum size of its own: a window made small at once (out of full
+    // screen) takes that size, and the text follows it down
+    let fit = gtk::ScrolledWindow::builder().child(&root).hscrollbar_policy(gtk::PolicyType::External).vscrollbar_policy(gtk::PolicyType::External).build();
+    win.set_child(Some(&fit));
+    win.set_default_widget(Some(&next));
+    win.set_focus_visible(true);
     win.present();
+    show(0);
     main_loop.run();
 }
 
@@ -734,5 +1025,29 @@ mod tests {
         assert_eq!(v["agents"], serde_json::json!(["none"]));
         assert_eq!(v["prompt_b64"], "none");
         assert!(v.get("encrypt_passphrase").is_none());
+    }
+
+    #[test]
+    fn disk_sizes_read_like_the_box() {
+        assert_eq!(size_text(500_107_862_016), "500 GB");
+        assert_eq!(size_text(1_000_204_886_016), "1 TB");
+        assert_eq!(size_text(1_500_301_910_016), "1.5 TB");
+    }
+
+    #[test]
+    fn progress_follows_the_steps_and_never_goes_back() {
+        let mut p = Progress::default();
+        let mut take = |e: serde_json::Value| p.take(&e);
+        for _ in 0..7 {
+            assert!(take(serde_json::json!({ "kind": "step", "state": "done", "id": "plan" })) <= 0.06);
+        }
+        let half = take(serde_json::json!({ "kind": "progress", "id": "copy", "percent": 50 }));
+        assert!((half - 0.39).abs() < 1e-9);
+        assert_eq!(take(serde_json::json!({ "kind": "progress", "id": "copy", "percent": 10 })), half);
+        assert_eq!(take(serde_json::json!({ "kind": "step", "state": "done", "id": "copy" })), 0.72);
+        for _ in 0..10 {
+            assert!(take(serde_json::json!({ "kind": "step", "state": "done", "id": "kernel" })) < 1.0);
+        }
+        assert_eq!(take(serde_json::json!({ "kind": "done" })), 1.0);
     }
 }
