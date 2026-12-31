@@ -15,6 +15,9 @@ pipewire
 pipewire-pulse
 pipewire-alsa
 wireplumber
+# realtime priority for the sound threads (PipeWire asks it): no crackling when
+# a game or a compiler keeps every core busy
+rtkit
 mesa
 
 # VeloGuard security stack (kernel-side userspace the guard drives)
