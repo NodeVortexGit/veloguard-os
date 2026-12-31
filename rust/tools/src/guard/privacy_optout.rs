@@ -79,8 +79,9 @@ pub fn main(_: &[String]) -> i32 {
             fail += 1;
             continue;
         }
-        let code = cmd::out(&["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "20", "-X", "POST",
-                              "--data-urlencode", &format!("email={email}"), "--data-urlencode", "request=opt-out-and-delete", url]);
+        // (the address on curl's input: a command line can be read by any process)
+        let (_, code) = cmd::feed(&["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "20", "-X", "POST",
+                                    "--data-urlencode", "email@-", "--data-urlencode", "request=opt-out-and-delete", url], email.as_bytes());
         if code.parse::<u32>().is_ok_and(|c| (200..400).contains(&c)) {
             log.line(&format!("OK   {name} (HTTP {code})"));
             ok += 1;

@@ -89,19 +89,16 @@ fn connect(ssid: &str, open: bool) {
         let up = cmd::ok(&["nmcli", "connection", "up", "id", ssid]);
         return note(&format!("{} {ssid}", if up { "Connected to" } else { "Couldn't connect to" }));
     }
-    let mut password = String::new();
-    if !open {
+    // (the TV's helper hands nmcli the password on its input: a command line can be read by any process)
+    let (rc, said) = if open {
+        cmd::feed(&["veloguard-tv-wifi", "open", ssid], b"")
+    } else {
         let (rc, typed) = cmd::feed(&["veloguard-dmenu", "--password", "-p", &format!("Password for {ssid}"), "--width", "420"], b"");
         if rc != 0 { return; }
-        password = typed;
-    }
-    // (nmcli takes a new network's password only as an argument)
-    let mut argv = vec!["nmcli", "device", "wifi", "connect", ssid];
-    if !password.is_empty() { argv.extend(["password", &password]); }
-    let out = cmd::both(&argv).1;
-    if out.contains("successfully") { return note(&format!("Connected to {ssid}")); }
-    let why = out.rsplit_once(": ").map_or(out.as_str(), |(_, why)| why);
-    note(&format!("Couldn't connect to {ssid}: {why}"));
+        cmd::feed(&["veloguard-tv-wifi", "join", ssid], format!("{typed}\n").as_bytes())
+    };
+    if rc == 0 { return note(&format!("Connected to {ssid}")); }
+    note(&format!("Couldn't connect to {ssid}: {}", said.lines().last().unwrap_or("that didn't work")));
 }
 
 #[cfg(test)]

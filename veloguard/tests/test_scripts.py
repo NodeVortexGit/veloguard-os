@@ -284,6 +284,32 @@ esac
         rc, out = self.go("join", "Living Room", password="correct-horse", VG_FAIL="No network with SSID 'Living Room' found.")
         self.assertEqual((rc, out), (1, "That network is out of range now"))
 
+    def test_the_bars_menu_keeps_the_password_off_the_command_line_too(self):
+        said = self.d / "said"
+        for name, body in {
+            "nmcli": self.NMCLI.replace('case "$*" in', """case "$*" in
+  "-t radio wifi") echo enabled ;;
+  *IN-USE*) echo ":80:WPA2:Living Room" ;;"""),
+            "veloguard-dmenu": """#!/bin/bash
+printf '%s\n' "$*" >> "$VG_LOG"
+case "$*" in *--password*) echo "$VG_TYPED" ;; *) head -1 ;; esac
+""",
+            "notify-send": f"""#!/bin/bash
+printf '%s\n' "${{@: -1}}" >> {said}
+""",
+        }.items():
+            (self.d / name).write_text(body); (self.d / name).chmod(0o755)
+        (self.d / "veloguard-tv-wifi").symlink_to(program("veloguard-tv-wifi"))
+        for typed, want in (("correct-horse", "Connected to Living Room"),
+                            ("wrong-pass", "Couldn't connect to Living Room: Wrong password")):
+            said.write_text(""); self.known.write_text("")
+            e = {**os.environ, "PATH": f"{self.d}:{os.environ['PATH']}", "VG_LOG": str(self.log), "VG_KNOWN": str(self.known),
+                 "VG_TYPED": typed, "XDG_RUNTIME_DIR": str(self.d)}
+            subprocess.run([program("veloguard-wifi-menu")], env=e, timeout=30, check=True, capture_output=True)
+            self.assertIn(want, said.read_text())
+            self.assertIn("device wifi connect Living Room", self.log.read_text())
+            self.assertNotIn(typed, self.log.read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

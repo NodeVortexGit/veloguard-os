@@ -56,7 +56,13 @@ fn notify_later(why: &str) {
         // SAFETY: descriptors we own: nothing of the session stays open here
         for fd in 0..3 { unsafe { libc::dup2(null.as_raw_fd(), fd) }; }
     }
-    cmd::sleep(12.0);
+    // what's sent before the desktop shows notifications is lost, and from a slow stick that takes its time
+    for _ in 0..90 {
+        cmd::sleep(2.0);
+        if cmd::out(&["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                      "NameHasOwner", "s", "org.freedesktop.Notifications"]) == "b true" { break; }
+    }
+    cmd::sleep(4.0);
     cmd::ok(&["notify-send", "-u", "critical", "-a", "VeloGuard Gaming", "Gaming mode isn't ready", why]);
     // SAFETY: leaving at once, as a subshell does
     unsafe { libc::_exit(0) }

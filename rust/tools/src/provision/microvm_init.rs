@@ -126,7 +126,8 @@ fn new_files(roots: &[PathBuf], after: SystemTime, skip: &[PathBuf], most: usize
 }
 
 /// `ps -eo pid,ppid,comm,args` from /proc itself (the guest may have no ps): by
-/// PID, without `me`, kernel threads and zombies (those have no command line).
+/// PID, without `me`, the kernel's threads and helpers (kthreadd's children, which
+/// no sample can become) and zombies (those have no command line).
 fn processes(proc: &Path, me: u32, most: usize) -> Vec<String> {
     let entries = std::fs::read_dir(proc).into_iter().flatten().flatten();
     let mut pids: Vec<u32> = entries.filter_map(|e| e.file_name().to_str()?.parse().ok()).filter(|&p| p != me).collect();
@@ -142,6 +143,7 @@ fn processes(proc: &Path, me: u32, most: usize) -> Vec<String> {
         let stat = std::fs::read(folder.join("stat")).ok()?;
         let (open, close) = (stat.iter().position(|&b| b == b'(')?, stat.iter().rposition(|&b| b == b')')?);
         let ppid: u32 = std::str::from_utf8(stat.get(close + 1..)?).ok()?.split_ascii_whitespace().nth(1)?.parse().ok()?;
+        if ppid == 2 { return None; }
         Some(format!("{pid} {ppid} {} {}", plain(stat.get(open + 1..close)?), plain(&args)))
     };
     pids.into_iter().filter_map(line).take(most).collect()
@@ -259,17 +261,18 @@ mod tests {
     #[test]
     fn processes_come_from_proc() {
         let d = Temp::folder("vg-test-").unwrap();
-        let process = |pid: &str, comm: &str, cmdline: &[u8]| {
+        let process = |pid: &str, comm: &str, ppid: u32, cmdline: &[u8]| {
             let folder = d.path().join(pid);
             std::fs::create_dir(&folder).unwrap();
-            std::fs::write(folder.join("stat"), format!("{pid} ({comm}) S 7 1 1\n")).unwrap();
+            std::fs::write(folder.join("stat"), format!("{pid} ({comm}) S {ppid} 1 1\n")).unwrap();
             std::fs::write(folder.join("cmdline"), cmdline).unwrap();
         };
-        process("1", "vg-init", b"/vg-init\0");
-        process("2", "kthreadd", b"");
-        process("30", "a) b", b"sh\0-c\0sleep 9\nVG-DONE\0");
-        process("4", "sleep", b"sleep\x009\0");
-        process("self", "x", b"x\0");
+        process("1", "vg-init", 0, b"/vg-init\0");
+        process("2", "kthreadd", 0, b"");
+        process("3", "bpfilter_umh", 2, b"bpfilter_umh\0");
+        process("30", "a) b", 7, b"sh\0-c\0sleep 9\nVG-DONE\0");
+        process("4", "sleep", 7, b"sleep\x009\0");
+        process("self", "x", 7, b"x\0");
         assert_eq!(processes(d.path(), 1, 60), ["4 7 sleep sleep 9", "30 7 a) b sh -c sleep 9\\nVG-DONE"]);
         assert_eq!(processes(d.path(), 1, 1).len(), 1);
     }
