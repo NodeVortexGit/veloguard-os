@@ -55,8 +55,10 @@ ShellRoot {
     readonly property string iconFont: "JetBrainsMono Nerd Font Propo"
 
     // live state, refreshed while the panel is open
+    property bool wifiThere: true
     property bool wifiOn: false
     property string network: ""
+    property bool btThere: true
     property bool btOn: false
     property bool vpnOn: false
     property bool airplane: false
@@ -81,38 +83,39 @@ ShellRoot {
     function sh(cmd) { Quickshell.execDetached(["sh", "-c", cmd]) }
     function refresh() { stateProc.running = true; plansProc.running = true }
 
-    // one shell round-trip for every toggle + slider state
+    // one shell round-trip for every toggle + slider state; each answer is shown
+    // as it comes. Bluetooth is last and only asked with an adapter: without one
+    // its tool waits for good. (No backlight, no slider: brightnessctl would take
+    // the keyboard's NumLock lamp. No radios at all isn't airplane mode.)
     Process {
         id: stateProc
         command: ["sh", "-c",
-            "echo wifi=$(nmcli radio wifi 2>/dev/null);" +
-            "echo net=$(veloguard-netid 2>/dev/null | cut -f3);" +
-            "bluetoothctl show 2>/dev/null | grep -q 'Powered: yes' && echo bt=1 || echo bt=0;" +
-            "veloguard-vpn active >/dev/null 2>&1 && echo vpn=1 || echo vpn=0;" +
-            "rfkill list 2>/dev/null | grep -q 'Soft blocked: no' && echo air=0 || echo air=1;" +
-            "[ \"$(veloguard-session nightlight status)\" = true ] && echo night=1 || echo night=0;" +
-            "echo dnd=$(veloguard-session dnd status);" +
+            "there() { ls -d /sys/class/$1/* >/dev/null 2>&1; };" +
             "echo vol=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null);" +
             "echo mic=$(wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null);" +
-            "echo bri=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                for (const line of this.text.split("\n")) {
-                    const i = line.indexOf("="); if (i < 0) continue
-                    const k = line.slice(0, i), v = line.slice(i + 1).trim()
-                    if (k === "wifi") root.wifiOn = v === "enabled"
-                    else if (k === "net") root.network = v
-                    else if (k === "bt") root.btOn = v === "1"
-                    else if (k === "vpn") root.vpnOn = v === "1"
-                    else if (k === "air") root.airplane = v === "1"
-                    else if (k === "night") root.night = v === "1"
-                    else if (k === "dnd") root.dnd = v === "true"
-                    else if (k === "vol") { const m = v.match(/([0-9.]+)/); root.volume = m ? parseFloat(m[1]) : 0; root.sinkMuted = v.indexOf("MUTED") >= 0 }
-                    else if (k === "mic") root.micMuted = v.indexOf("MUTED") >= 0
-                    else if (k === "bri") root.brightness = v === "" ? -1 : parseInt(v) / 100
-                }
-            }
-        }
+            "echo bri=$(brightnessctl -m -c backlight 2>/dev/null | cut -d, -f4 | tr -d '%');" +
+            "there ieee80211 && echo wifi=$(nmcli radio wifi 2>/dev/null) || echo wifi=none;" +
+            "echo net=$(veloguard-netid 2>/dev/null | cut -f3);" +
+            "veloguard-vpn active >/dev/null 2>&1 && echo vpn=1 || echo vpn=0;" +
+            "case $(rfkill list 2>/dev/null) in ''|*'Soft blocked: no'*) echo air=0 ;; *) echo air=1 ;; esac;" +
+            "[ \"$(veloguard-session nightlight status)\" = true ] && echo night=1 || echo night=0;" +
+            "echo dnd=$(veloguard-session dnd status);" +
+            "if there bluetooth; then timeout 5 bluetoothctl show 2>/dev/null | grep -q 'Powered: yes' && echo bt=1 || echo bt=0; else echo bt=none; fi"]
+        stdout: SplitParser { onRead: line => root.learn(line) }
+    }
+    function learn(line) {
+        const i = line.indexOf("="); if (i < 0) return
+        const k = line.slice(0, i), v = line.slice(i + 1).trim()
+        if (k === "wifi") { root.wifiThere = v !== "none"; root.wifiOn = v === "enabled" }
+        else if (k === "net") root.network = v
+        else if (k === "bt") { root.btThere = v !== "none"; root.btOn = v === "1" }
+        else if (k === "vpn") root.vpnOn = v === "1"
+        else if (k === "air") root.airplane = v === "1"
+        else if (k === "night") root.night = v === "1"
+        else if (k === "dnd") root.dnd = v === "true"
+        else if (k === "vol") { const m = v.match(/([0-9.]+)/); root.volume = m ? parseFloat(m[1]) : 0; root.sinkMuted = v.indexOf("MUTED") >= 0 }
+        else if (k === "mic") root.micMuted = v.indexOf("MUTED") >= 0
+        else if (k === "bri") root.brightness = v === "" ? -1 : parseInt(v) / 100
     }
     Process {
         id: plansProc
@@ -224,10 +227,13 @@ ShellRoot {
                     visible: !root.usageOnly
                     Layout.fillWidth: true
                     columns: 3; columnSpacing: 6; rowSpacing: 6
-                    Toggle { icon: "󰤨"; label: root.wifiOn ? (root.network || "Wi-Fi") : "Wi-Fi off"; on: root.wifiOn
+                    // (without a Wi-Fi adapter: the wired network, as a mere sign)
+                    Toggle { icon: root.wifiThere ? "󰤨" : "󰈀"; there: root.wifiThere
+                             label: !root.wifiThere ? (root.network || "No network") : root.wifiOn ? (root.network || "Wi-Fi") : "Wi-Fi off"
+                             on: root.wifiThere ? root.wifiOn : root.network !== ""
                              onClicked: root.sh(root.wifiOn ? "nmcli radio wifi off" : "nmcli radio wifi on")
                              onSecondary: { root.open = false; root.sh("veloguard-wifi-menu") } }
-                    Toggle { icon: "󰂯"; label: "Bluetooth"; on: root.btOn
+                    Toggle { icon: root.btThere ? "󰂯" : "󰂲"; label: root.btThere ? "Bluetooth" : "No Bluetooth"; on: root.btOn; there: root.btThere
                              onClicked: root.sh(root.btOn ? "bluetoothctl power off" : "rfkill unblock bluetooth; bluetoothctl power on")
                              onSecondary: { root.open = false; root.sh("veloguard-bt-menu") } }
                     Toggle { icon: "󰒃"; label: root.vpnOn ? "VPN on" : "VPN off"; on: root.vpnOn
@@ -261,7 +267,7 @@ ShellRoot {
                 SliderRow {
                     visible: !root.usageOnly && root.brightness >= 0
                     icon: "󰃠"; value: Math.max(0, root.brightness)
-                    onMoved: v => root.sh("brightnessctl -q s " + Math.max(1, Math.round(v * 100)) + "%")
+                    onMoved: v => root.sh("brightnessctl -q -c backlight s " + Math.max(1, Math.round(v * 100)) + "%")
                 }
 
                 // ── media ───────────────────────────────────────────────
@@ -359,10 +365,12 @@ ShellRoot {
         property string icon
         property string label
         property bool on
+        property bool there: true // false: nothing to switch on this computer
         signal clicked()
         signal secondary()
         Layout.fillWidth: true
         implicitHeight: 54
+        opacity: there || on ? 1 : 0.5
         color: on ? Qt.rgba(59 / 255, 91 / 255, 217 / 255, 0.78) : root.tile
         border.color: on ? root.accent2 : root.edge; border.width: 1
         ColumnLayout {
@@ -373,6 +381,7 @@ ShellRoot {
         }
         MouseArea {
             anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; hoverEnabled: true
+            enabled: t.there
             onClicked: m => { if (m.button === Qt.RightButton) t.secondary(); else { t.clicked(); delay.restart() } }
             onEntered: t.border.color = root.accent2
             onExited: t.border.color = t.on ? root.accent2 : root.edge

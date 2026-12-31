@@ -1,6 +1,8 @@
 //! veloguard-bt-menu — Bluetooth from the bar: on/off, your paired devices
 //! (connect / disconnect, battery when the device reports it), pair a new one.
-use crate::cmd;
+use std::time::Duration;
+
+use crate::{cmd, util};
 
 const PAIR: &str = "\u{f00b0}  Pair a new device…";
 const OFF: &str = "\u{f00b2}  Turn Bluetooth off";
@@ -14,8 +16,12 @@ fn note(text: &str) { super::note("Bluetooth", text); }
 fn control(args: &[&str]) -> i32 { super::redirected(&[&["bluetoothctl"], args].concat(), true, false) }
 
 pub fn main(_: &[String]) -> i32 {
-    let (rc, state) = cmd::get(&["bluetoothctl", "show"]);
-    if rc != 0 || !state.contains("Powered: yes") { return turn_on(); }
+    if !util::has_bluetooth() {
+        note("This computer has no Bluetooth adapter");
+        return 0;
+    }
+    let state = util::run_for(&["bluetoothctl", "show"], Duration::from_secs(5));
+    if !state.contains("Powered: yes") { return turn_on(); }
     let mut rows: Vec<String> = paired().lines().filter_map(device).map(|(mac, name)| row(mac, name)).collect();
     rows.extend([PAIR, OFF, SETTINGS].map(String::from));
     let Some(choice) = menu("Bluetooth", &rows) else { return 0 };

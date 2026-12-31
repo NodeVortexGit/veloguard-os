@@ -14,7 +14,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::{cmd, util};
 
@@ -23,6 +23,11 @@ const ATTEMPTS: u32 = 5;
 /// What GTK's layer-shell library says when it takes a window back for good:
 /// the compositor didn't answer it within a second.
 const UNSEEN: &[u8] = b"Timed out waiting for initial .configure";
+
+/// What Waybar says of each of its bars, also of one that was taken back — but
+/// only then, right after the line above. A tooltip that came too late has only
+/// that line; starting the bar again for it swallowed the click it was about.
+const SHOWN: &[u8] = b"Bar configured";
 
 /// As basename(1).
 fn basename(path: &OsStr) -> &OsStr {
@@ -41,6 +46,26 @@ fn log(name: &OsStr, journal: &str) -> Box<dyn Write + Send> {
         Ok(s)
     });
     match stream { Ok(s) => Box::new(s), Err(_) => Box::new(std::io::stderr()) }
+}
+
+/// Follows what the program says: was one of its windows (not a tooltip) taken back?
+#[derive(Default)]
+struct Watch {
+    shown: bool,
+    late: Option<Instant>,
+}
+
+impl Watch {
+    fn taken_back(&mut self, line: &[u8]) -> bool {
+        let says = |what: &[u8]| line.windows(what.len()).any(|w| w == what);
+        if says(UNSEEN) {
+            self.late = Some(Instant::now());
+            return !self.shown;
+        }
+        if !says(SHOWN) { return false; }
+        self.shown = true;
+        self.late.take().is_some_and(|t| t.elapsed() < Duration::from_secs(10))
+    }
 }
 
 /// The program with its output going to `log`; its exit code, and whether it was
@@ -62,10 +87,10 @@ fn run(argv: &[OsString], mut log: Box<dyn Write + Send>, watch: bool) -> (i32, 
     let ended = unseen.clone();
     std::thread::spawn(move || {
         let _copying = copying;
-        let (mut from, mut line) = (BufReader::new(from), Vec::new());
+        let (mut from, mut line, mut windows) = (BufReader::new(from), Vec::new(), Watch::default());
         while from.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
             let _ = log.write_all(&line);
-            if watch && line.windows(UNSEEN.len()).any(|w| w == UNSEEN) && !ended.swap(true, Ordering::Relaxed) {
+            if windows.taken_back(&line) && watch && !ended.swap(true, Ordering::Relaxed) {
                 // SAFETY: plain FFI; our child, which hasn't been waited for while it still writes
                 unsafe { libc::kill(pid, libc::SIGTERM) };
             }
@@ -109,6 +134,20 @@ pub fn main(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_late_tooltip_is_not_a_bar_nobody_sees() {
+        let (late, bar) = (&b"** (waybar:7): WARNING **: 08:09:32.901: Timed out waiting for initial .configure\n"[..],
+                           &b"[info] Bar configured (width: 1280, height: 34) for output: Virtual-1\n"[..]);
+        let taken = |lines: &[&[u8]]| {
+            let mut w = super::Watch::default();
+            lines.iter().map(|l| w.taken_back(l)).collect::<Vec<_>>()
+        };
+        assert_eq!(taken(&[late]), [true]); // the bar itself, at the login
+        assert_eq!(taken(&[bar, late, b"[info] a click\n", late]), [false; 4]); // tooltips
+        assert_eq!(taken(&[bar, late, bar]), [false, false, true]); // a second monitor's bar
+        assert_eq!(taken(&[bar, bar]), [false; 2]);
+    }
+
     #[test]
     fn the_name_is_the_last_part() {
         for (path, name) in [("waybar", "waybar"), ("/usr/bin/qs", "qs"), ("a/b//", "b"), ("/", "/"), ("", "")] {

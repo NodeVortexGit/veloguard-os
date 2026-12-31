@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socketserver
 import subprocess
@@ -290,6 +291,17 @@ exec sleep 30""")
             for said in (self.LOST.encode(), b"shown with an argument", b"<4>waybar "):
                 self.assertIn(said, journal)
 
+    def test_a_late_tooltip_restarts_nothing(self):
+        # the same words for a tooltip on a busy machine: the bar, long on
+        # screen, was started again and the click it was about got lost
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            r, _ = self.start(d, f"""
+echo '[info] Bar configured (width: 1280, height: 34) for output: Virtual-1'
+echo '{self.LOST}' >&2
+sleep 1""")
+            self.assertEqual((r.returncode, (d / "starts").read_text()), (0, "start\n"), r.stderr)
+
     def test_a_script_it_leaves_behind_holds_nothing_up(self):
         with tempfile.TemporaryDirectory() as d:
             began = time.monotonic()
@@ -298,6 +310,39 @@ exec sleep 30""")
             self.assertIn(b"last words", journal)
             self.assertLess(time.monotonic() - began, 10)
             self.assertEqual((Path(d) / "starts").read_text(), "start\n")
+
+
+class TheQuickPanelAsksTheMachine(unittest.TestCase):
+    """The quick panel's state comes from one shell command. On a computer
+    without Bluetooth its tool waits for a service that never comes, and the
+    panel showed nothing but its defaults, for good: "Wi-Fi off", volume 0%."""
+
+    QML = REPO / "iso/airootfs/etc/xdg/quickshell/veloguard/shell.qml"
+    SAYS = {  # a computer without radios, backlight and Bluetooth
+        "wpctl": "case $2 in *SINK*) echo 'Volume: 0.40 [MUTED]' ;; *) exit 1 ;; esac",
+        "brightnessctl": """case "$*" in *"-c backlight"*) exit 1 ;; *) echo 'input1::numlock,leds,1,100%,1' ;; esac""",
+        "nmcli": "echo enabled", "rfkill": ":", "bluetoothctl": "exec sleep 60", "veloguard-vpn": "exit 1",
+        "veloguard-netid": "printf 'wired\\twired:52\\tCable\\twired\\tenp0s1\\n'", "veloguard-session": "echo false",
+    }
+
+    def test_every_answer_arrives_even_when_one_never_comes(self):
+        qml = self.QML.read_text()
+        words = qml.split("id: stateProc", 1)[1].split("command: [", 1)[1].split("\n        stdout:", 1)[0]
+        command = "".join(json.loads(w) for w in re.findall(r'"(?:[^"\\]|\\.)*"', words)[2:])
+        with tempfile.TemporaryDirectory() as d:
+            for name, script in self.SAYS.items():
+                (Path(d) / name).write_text(f"#!/bin/sh\n{script}\n")
+                (Path(d) / name).chmod(0o755)
+            r = subprocess.run(["sh", "-c", command], capture_output=True, text=True, timeout=20, check=False,
+                               env={**os.environ, "PATH": f"{d}:{os.environ['PATH']}"})
+        said = dict(line.split("=", 1) for line in r.stdout.splitlines())
+        self.assertIn(said.pop("bt"), ("none", "0"), r.stderr)           # ("0": the tests' machine has an adapter)
+        self.assertIn(said.pop("wifi"), ("none", "enabled"))
+        self.assertEqual(said, {"vol": "Volume: 0.40 [MUTED]", "mic": "", "bri": "", "net": "Cable",
+                                "vpn": "0", "air": "0", "night": "0", "dnd": "false"})
+        # and each is taken as it comes, not when the last one is there
+        self.assertIn("SplitParser { onRead: line => root.learn(line) }", qml)
+        self.assertEqual({k for k in said} | {"bt", "wifi"}, set(re.findall(r'k === "(\w+)"', qml)))
 
 
 class IsoBuildFromAFreshClone(unittest.TestCase):

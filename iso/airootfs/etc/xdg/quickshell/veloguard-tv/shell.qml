@@ -137,7 +137,7 @@ ShellRoot {
             lister.buf = ""
             if (root.listKind !== root.pageName) return
             root.rows = root.parseRows(root.listKind, out)
-            root.status = root.rows.length ? "" : ({ wifi: "No networks in range", bt: "Nothing found yet — put the device in pairing mode, then press OK", sound: "No sound outputs" })[root.listKind]
+            root.status = root.rows.length ? "" : ({ wifi: "No networks in range", bt: out[0] === "none" ? "This computer has no Bluetooth" : "Nothing found yet — put the device in pairing mode, then press OK", sound: "No sound outputs" })[root.listKind]
             list.reset()
         }
     }
@@ -179,7 +179,7 @@ ShellRoot {
         rows = []
         listKind = pageName
         if (pageName === "wifi") lister.command = ["veloguard-tv-wifi", "list"]
-        else if (pageName === "bt") lister.command = ["sh", "-c", "bluetoothctl power on >/dev/null 2>&1; timeout 8 bluetoothctl --timeout 6 scan on >/dev/null 2>&1; bluetoothctl devices; echo ---; bluetoothctl devices Connected"]
+        else if (pageName === "bt") lister.command = ["sh", "-c", "ls -d /sys/class/bluetooth/* >/dev/null 2>&1 || { echo none; exit; }; timeout 5 bluetoothctl power on >/dev/null 2>&1; timeout 8 bluetoothctl --timeout 6 scan on >/dev/null 2>&1; bluetoothctl devices; echo ---; bluetoothctl devices Connected"]
         else if (pageName === "sound") lister.command = ["sh", "-c", "pactl get-default-sink; echo ---; pactl list short sinks | cut -f2; echo ---; pactl list sinks | sed -n 's/^\\s*Description: //p'"]
         else return
         status = pageName === "bt" ? "Looking for devices…" : "Looking…"

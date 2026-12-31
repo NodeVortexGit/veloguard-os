@@ -14,8 +14,8 @@ pub fn main(args: &[String]) -> i32 {
         ("volume", "down") => (&["--output-volume", "lower"], &["wpctl", "set-volume", SINK, "5%-"]),
         ("volume", "mute") => (&["--output-volume", "mute-toggle"], &["wpctl", "set-mute", SINK, "toggle"]),
         ("mic", "mute") => (&["--input-volume", "mute-toggle"], &["wpctl", "set-mute", SOURCE, "toggle"]),
-        ("brightness", "up") => (&["--brightness", "raise"], &["brightnessctl", "-q", "s", "5%+"]),
-        ("brightness", "down") => (&["--brightness", "lower"], &["brightnessctl", "-q", "s", "5%-"]),
+        ("brightness", "up") => (&["--brightness", "raise"], &["brightnessctl", "-q", "-c", "backlight", "s", "5%+"]),
+        ("brightness", "down") => (&["--brightness", "lower"], &["brightnessctl", "-q", "-c", "backlight", "s", "5%-"]),
         _ => {
             eprintln!("usage: veloguard-osd volume|mic|brightness up|down|mute");
             return 2;
@@ -35,7 +35,7 @@ pub fn main(args: &[String]) -> i32 {
     // No pop-up program (X11 desktops: i3, Xfce — swayosd is Wayland-only): show the level as a
     // notification that replaces itself (dunst / xfce4-notifyd draw the bar from the "value" hint).
     let (title, percent) = match what {
-        "brightness" => ("Brightness".into(), cmd::out(&["brightnessctl", "-m"]).split(',').nth(3).unwrap_or("").replace('%', "")),
+        "brightness" => ("Brightness".into(), cmd::out(&["brightnessctl", "-m", "-c", "backlight"]).split(',').nth(3).unwrap_or("").replace('%', "")),
         _ => {
             let (name, of) = if what == "mic" { ("Microphone", SOURCE) } else { ("Volume", SINK) };
             let level = cmd::out(&["wpctl", "get-volume", of]);
@@ -43,7 +43,7 @@ pub fn main(args: &[String]) -> i32 {
             (if level.contains("MUTED") { format!("{name} (muted)") } else { name.into() }, (percent as i64).to_string())
         }
     };
-    let percent = if percent.is_empty() { "0" } else { &percent };
+    if percent.is_empty() { return 0; } // no backlight (a desktop PC)
     cmd::ok(&["notify-send", "-a", "VeloGuard", "-u", "low", "-t", "1200", "-h", &format!("int:value:{percent}"),
               "-h", "string:x-canonical-private-synchronous:veloguard-osd", "-h", "string:x-dunst-stack-tag:veloguard-osd",
               &title, &format!("{percent}%")]);

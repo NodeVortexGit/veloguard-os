@@ -22,6 +22,12 @@ pub fn which(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| runs(p))
 }
 
+/// Is there a Bluetooth adapter? Without one its service doesn't run, and
+/// bluetoothctl waits for that service for good.
+pub fn has_bluetooth() -> bool {
+    std::fs::read_dir("/sys/class/bluetooth").is_ok_and(|mut adapters| adapters.next().is_some())
+}
+
 /// The program's stdout — whatever its exit status — or "" when it isn't
 /// there or doesn't finish in time.
 pub fn run_for(argv: &[&str], limit: Duration) -> String {

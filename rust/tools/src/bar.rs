@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
-use crate::util::{dumps, home, html_escape, html_unescape, output, run_for, which};
+use crate::util::{dumps, has_bluetooth, home, html_escape, html_unescape, output, run_for, which};
 
 fn run(argv: &[&str]) -> String {
     run_for(argv, Duration::from_secs(8))
@@ -136,12 +136,12 @@ fn ai_usage() -> Button {
 }
 
 fn bluetooth() -> Button {
-    if which("bluetoothctl").is_none() {
-        return Button::default();
+    if which("bluetoothctl").is_none() || !has_bluetooth() {
+        return Button::default(); // no adapter: no button
     }
     let show = run(&["bluetoothctl", "show"]);
     if !show.contains("Controller") {
-        return Button::default(); // no adapter: no button
+        return Button::default();
     }
     if !show.contains("Powered: yes") {
         return button("\u{f00b2}", Some("muted"), "Bluetooth off — click to turn it on", "veloguard-bt-menu");
