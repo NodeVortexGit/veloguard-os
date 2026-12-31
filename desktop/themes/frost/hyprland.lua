@@ -20,3 +20,5 @@ hl.config({
   group = { col = { border_active = active, border_inactive = inactive,
                     border_locked_active = active, border_locked_inactive = inactive } },
 })
+-- until the wallpaper is there: the theme's own dark, not a bare grey
+hl.config({ misc = { background_color = "rgba(05050aff)" } })

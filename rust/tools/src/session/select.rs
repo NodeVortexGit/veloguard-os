@@ -29,8 +29,5 @@ pub fn main(args: &[String]) -> i32 {
         let _ = super::command(&["steam", "-shutdown"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
         return 0;
     }
-    if cmd::ok(&["hyprctl", "dispatch", "hl.dsp.exit()"]) {
-        return 0;
-    }
-    super::hush(&["loginctl", "terminate-session", &cmd::env_or("XDG_SESSION_ID", "")])
+    super::end_desktop()
 }

@@ -1,5 +1,5 @@
 -- Aurora theme — Hyprland: the active window's edge in the shield's three
--- colours (electric blue → cyan → orange), turning slowly; everything else
+-- colours (electric blue → cyan → orange); everything else
 -- stays out of the way. No gaps (the person's call), so no rounding either.
 local active = { colors = { "rgba(4f7cffff)", "rgba(3ad7ffff)", "rgba(ff8a3dff)" }, angle = 45 }
 local inactive = "rgba(1a2240cc)"
@@ -22,6 +22,9 @@ hl.config({
   group = { col = { border_active = active, border_inactive = inactive,
                     border_locked_active = active, border_locked_inactive = inactive } },
 })
--- the edge's colours drift around the window (one turn every 10 s — the
--- slowest Hyprland allows; cheap: only the active border redraws)
-hl.animation({ leaf = "borderangle", enabled = true, speed = 100, bezier = "linear", style = "loop" })
+-- the edge's colours sweep around a window once, as it opens (style "loop"
+-- would keep them turning: a new picture every frame for as long as the
+-- desktop runs, and a laptop pays for that in battery)
+hl.animation({ leaf = "borderangle", enabled = true, speed = 24, bezier = "easeOutQuint", style = "once" })
+-- until the wallpaper is there: the theme's own dark, not a bare grey
+hl.config({ misc = { background_color = "rgba(070a16ff)" } })

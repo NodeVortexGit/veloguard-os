@@ -599,7 +599,7 @@ Scope {
                         // Voice ID knew it was you
                         visible: v.verified && (v.face === "listening" || v.face === "thinking" || v.face === "answer")
                         spacing: 5
-                        Text { text: "󰈷"; color: v.good; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: "󰈷"; color: v.good; font { family: v.shell.iconFont; pixelSize: 13 } anchors.verticalCenter: parent.verticalCenter }
                         Text { text: "Voice ID"; color: v.good; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
                     }
                     Row {
@@ -835,7 +835,7 @@ Scope {
             anchors.centerIn: parent
             text: h.mode === "done" ? "󰄬" : "󰒃"
             color: h.tint
-            font.pixelSize: Math.round(h.width * 0.26)
+            font { family: v.shell.iconFont; pixelSize: Math.round(h.width * 0.26) }
             opacity: h.mode === "dim" ? 0.55 : 0.95
         }
     }
@@ -851,7 +851,14 @@ Scope {
                        : (bm.containsMouse ? Qt.rgba(59 / 255, 91 / 255, 217 / 255, 0.35) : Qt.rgba(1, 1, 1, 0.06))
         border.width: 1
         border.color: primary ? v.accent2 : Qt.rgba(1, 1, 1, 0.12)
-        Text { id: bl; anchors.centerIn: parent; text: b.label; color: b.primary ? "#ffffff" : v.fg; font.pixelSize: 12 }
+        Text {
+            id: bl
+            anchors.centerIn: parent
+            text: b.label
+            color: b.primary ? "#ffffff" : v.fg
+            // (an icon alone is one character, two UTF-16 units)
+            font { family: b.label.length > 2 ? Application.font.family : v.shell.iconFont; pixelSize: 12 }
+        }
         MouseArea { id: bm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: b.clicked() }
     }
 
@@ -861,7 +868,7 @@ Scope {
         signal clicked()
         implicitWidth: 24; implicitHeight: 24
         color: im.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : "transparent"
-        Text { anchors.centerIn: parent; text: ib.glyph; color: im.containsMouse ? v.fg : v.muted; font.pixelSize: 14 }
+        Text { anchors.centerIn: parent; text: ib.glyph; color: im.containsMouse ? v.fg : v.muted; font { family: v.shell.iconFont; pixelSize: 14 } }
         MouseArea { id: im; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ib.clicked() }
     }
 }

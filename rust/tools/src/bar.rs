@@ -109,7 +109,7 @@ fn guard() -> Button {
         "alert" | "grant" => Some("alert"),
         _ => None,
     };
-    button(text(&d, "text", "\u{1f6e1}"), color, plain_text(&text(&d, "tooltip", "")), "veloguard-guard-menu")
+    button(text(&d, "text", "\u{f0498}"), color, plain_text(&text(&d, "tooltip", "")), "veloguard-guard-menu")
 }
 
 const ROBOT: &str = "\u{f06a9}";
@@ -256,7 +256,7 @@ fn panel_state() -> i32 {
     }
     println!("{}", dumps(&json!({
         "vpn": vpn, "network": label, "onNetwork": !key.is_empty(), "trusted": trusted,
-        "guardText": text(&g, "text", "\u{1f6e1}"), "guardClass": text(&g, "class", "ok"),
+        "guardText": text(&g, "text", "\u{f0498}"), "guardClass": text(&g, "class", "ok"),
         "usage": usage.replace(ROBOT, "").trim(), "usageHigh": cls.iter().any(|c| c == "high"),
     })));
     0
@@ -520,11 +520,6 @@ fn polybar(b: &Button, colors: &HashMap<String, String>) -> String {
     while t.contains("%{") {
         t = t.replace("%{", "");
     }
-    // The guard's shield as polybar's own font glyph (Nerd Font), not the emoji:
-    // polybar has it only in its colour-emoji font, which can't take the state
-    // colour (amber untrusted, green VPN, red alert) and on a real Xorg wasn't
-    // drawn at all — the guard button was missing.
-    t = t.replace('\u{1f6e1}', "\u{f0483}");
     match b.color {
         Some(c) if !t.is_empty() => format!("%{{F{}}}{t}%{{F-}}", colors[c]),
         _ => t,

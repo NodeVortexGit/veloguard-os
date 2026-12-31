@@ -6,7 +6,7 @@
 //! (WireGuard interfaces, the current SSID, the trusted-SSID mirror, the staged-
 //! update marker). No privileged action is taken here.
 //!
-//! Output: {"text":"🛡","tooltip":"...","class":"vpn-up|untrusted|update|alert|ok"}
+//! Output: {"text":"󰕥","tooltip":"...","class":"grant|untrusted|update|vpn-up|ok"}
 use crate::{cmd, files, util};
 
 const NETID: &str = "/opt/veloguard/bin/veloguard-netid";
@@ -83,6 +83,23 @@ fn escape(s: &str) -> String {
     out
 }
 
+/// Class and text, the loudest state first: a root grant, a network that isn't
+/// trusted without a VPN, a staged update, the VPN. Shields of the bar's own font:
+/// the emoji 🛡 comes from another one, which put the whole button 3 px too high.
+fn shown(grant: bool, untrusted: bool, update: bool, vpn: bool) -> (&'static str, &'static str) {
+    if grant {
+        ("grant", "\u{f0bc4} root") // shield with a key
+    } else if untrusted && !vpn {
+        ("untrusted", "\u{f0ecc}") // … an exclamation mark
+    } else if update {
+        ("update", "\u{f00aa}") // … an arrow around
+    } else if vpn {
+        ("vpn-up", "\u{f099d}") // … a lock
+    } else {
+        ("ok", "\u{f0565}") // … a tick
+    }
+}
+
 pub fn main(_: &[String]) -> i32 {
     let vpn = tunnel().filter(|v| !v.is_empty());
     let (kind, key, label) = network();
@@ -104,18 +121,7 @@ pub fn main(_: &[String]) -> i32 {
     let grant_line = grant.as_ref().map(|g| format!("\n⚠ {g}")).unwrap_or_default();
     let tooltip = format!("🛡 VeloGuard\n{vpn_line}\n{wifi_line}\n{update_line}{grant_line}\n\nClick: guard menu  ·  Right-click: VPN");
 
-    // the loudest state first: a root grant, untrusted Wi-Fi without VPN, a staged update, the VPN
-    let (class, text) = if grant.is_some() {
-        ("grant", "🛡 root")
-    } else if trusted == Some(false) && vpn.is_none() {
-        ("untrusted", "🛡!")
-    } else if update.is_some() {
-        ("update", "🛡⬆")
-    } else if vpn.is_some() {
-        ("vpn-up", "🛡")
-    } else {
-        ("ok", "🛡")
-    };
+    let (class, text) = shown(grant.is_some(), trusted == Some(false), update.is_some(), vpn.is_some());
     println!("{{\"text\":\"{}\",\"tooltip\":\"{}\",\"class\":\"{class}\"}}", escape(text), escape(&tooltip));
     0
 }
@@ -123,6 +129,19 @@ pub fn main(_: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_loudest_state_shows_in_the_bars_own_font() {
+        assert_eq!(shown(true, true, true, true).0, "grant");
+        assert_eq!(shown(false, true, true, false).0, "untrusted");
+        assert_eq!(shown(false, true, true, true).0, "update");
+        assert_eq!(shown(false, true, false, true).0, "vpn-up");
+        assert_eq!(shown(false, false, false, false).0, "ok");
+        for state in 0..16 {
+            let (_, text) = shown(state & 1 > 0, state & 2 > 0, state & 4 > 0, state & 8 > 0);
+            assert!(('\u{f0001}'..='\u{f1af0}').contains(&text.chars().next().unwrap()), "{text}");
+        }
+    }
 
     #[test]
     fn a_tunnel_counts_only_when_it_carries_the_traffic() {

@@ -44,6 +44,7 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "veloguard-theme", links: &["/usr/local/bin/veloguard-theme"], what: "switch the desktop theme", run: theme::main },
     Tool { name: "veloguard-tv-desktop", links: &["/usr/local/bin/veloguard-tv-desktop"], what: "from VeloGuard TV to the desktop", run: tv::desktop },
     Tool { name: "veloguard-tv-home", links: &["/usr/local/bin/veloguard-tv-home"], what: "the TV remote's Home key", run: tv::home },
+    Tool { name: "veloguard-tv-return", links: &["/usr/local/bin/veloguard-tv-return"], what: "from the desktop back to VeloGuard TV", run: tv::back },
     Tool { name: "veloguard-tv-session", links: &["/usr/local/bin/veloguard-tv-session"], what: "VeloGuard TV's session", run: tv::session },
     Tool { name: "veloguard-tv-volume", links: &["/usr/local/bin/veloguard-tv-volume"], what: "the volume keys in the TV session", run: tv_volume::main },
     Tool { name: "veloguard-tv-web", links: &["/usr/local/bin/veloguard-tv-web"], what: "a browser made for a remote", run: tv_web::main },
@@ -70,6 +71,12 @@ fn await_notifications() {
                       "NameHasOwner", "s", "org.freedesktop.Notifications"]) == "b true" { break; }
     }
     cmd::sleep(4.0);
+}
+
+/// The desktop's session ends; the automatic login goes on from there
+fn end_desktop() -> i32 {
+    if cmd::ok(&["hyprctl", "dispatch", "hl.dsp.exit()"]) { return 0; }
+    hush(&["loginctl", "terminate-session", &cmd::env_or("XDG_SESSION_ID", "")])
 }
 
 /// Our arguments as they really are: `args` went through `to_string_lossy`, and a

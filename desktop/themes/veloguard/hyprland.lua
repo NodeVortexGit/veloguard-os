@@ -14,3 +14,5 @@ hl.config({
     },
   },
 })
+-- until the wallpaper is there: the theme's own dark, not a bare grey
+hl.config({ misc = { background_color = "rgba(13203aff)" } })

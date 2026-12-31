@@ -11,8 +11,9 @@
 //! (Quickshell's window), so the launcher shows again.
 //!
 //! veloguard-tv-desktop: the next login is the VeloGuard Hyprland desktop, and
-//! this session ends so the automatic login takes you there (its "Return to TV"
-//! brings the TV back).
+//! this session ends so the automatic login takes you there.
+//!
+//! veloguard-tv-return: the desktop's "Return to VeloGuard TV", the same way back.
 use crate::cmd;
 
 pub fn session(_: &[String]) -> i32 {
@@ -33,10 +34,21 @@ pub fn home(_: &[String]) -> i32 {
     }
 }
 
-pub fn desktop(_: &[String]) -> i32 {
-    if cmd::run(&["pkexec", "/usr/local/bin/veloguard-session-switch", "hyprland"]) != 0 {
-        cmd::run(&["notify-send", "VeloGuard TV", "Couldn't switch to the desktop"]);
-        return 1;
+/// The next automatic login's session; says so on screen when it can't be set
+fn next_login(session: &str, failed: &str) -> bool {
+    let set = cmd::run(&["pkexec", "/usr/local/bin/veloguard-session-switch", session]) == 0;
+    if !set {
+        cmd::run(&["notify-send", "VeloGuard TV", failed]);
     }
+    set
+}
+
+pub fn desktop(_: &[String]) -> i32 {
+    if !next_login("hyprland", "Couldn't switch to the desktop") { return 1; }
     super::silent(&["hyprctl", "dispatch", "hl.dsp.exit()"])
+}
+
+pub fn back(_: &[String]) -> i32 {
+    if !next_login("veloguard-tv", "Couldn't switch back to the TV") { return 1; }
+    super::end_desktop()
 }

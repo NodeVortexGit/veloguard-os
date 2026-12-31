@@ -56,7 +56,7 @@
       <property name="use-label" type="bool" value="false"/>
       <property name="text" type="string" value=""/>
       <property name="enable-single-row" type="bool" value="true"/>
-      <property name="font" type="string" value="JetBrainsMono Nerd Font 11"/>
+      <property name="font" type="string" value="JetBrainsMono Nerd Font Propo 11"/>
     </property>
     <property name="plugin-20" type="string" value="genmon">
       <property name="command" type="string" value="veloguard-bar voice --genmon"/>
@@ -64,7 +64,7 @@
       <property name="use-label" type="bool" value="false"/>
       <property name="text" type="string" value=""/>
       <property name="enable-single-row" type="bool" value="true"/>
-      <property name="font" type="string" value="JetBrainsMono Nerd Font 11"/>
+      <property name="font" type="string" value="JetBrainsMono Nerd Font Propo 11"/>
     </property>
     <property name="plugin-2" type="string" value="whiskermenu"/>
     <property name="plugin-3" type="string" value="pager">
@@ -96,7 +96,7 @@
       <property name="use-label" type="bool" value="false"/>
       <property name="text" type="string" value=""/>
       <property name="enable-single-row" type="bool" value="true"/>
-      <property name="font" type="string" value="JetBrainsMono Nerd Font 11"/>
+      <property name="font" type="string" value="JetBrainsMono Nerd Font Propo 11"/>
     </property>
     <property name="plugin-9" type="string" value="genmon">
       <property name="command" type="string" value="veloguard-bar guard --genmon"/>
@@ -104,7 +104,7 @@
       <property name="use-label" type="bool" value="false"/>
       <property name="text" type="string" value=""/>
       <property name="enable-single-row" type="bool" value="true"/>
-      <property name="font" type="string" value="JetBrainsMono Nerd Font 11"/>
+      <property name="font" type="string" value="JetBrainsMono Nerd Font Propo 11"/>
     </property>
     <property name="plugin-10" type="string" value="xkb">
       <property name="display-type" type="uint" value="2"/>
@@ -116,7 +116,7 @@
       <property name="use-label" type="bool" value="false"/>
       <property name="text" type="string" value=""/>
       <property name="enable-single-row" type="bool" value="true"/>
-      <property name="font" type="string" value="JetBrainsMono Nerd Font 11"/>
+      <property name="font" type="string" value="JetBrainsMono Nerd Font Propo 11"/>
     </property>
     <property name="plugin-12" type="string" value="genmon">
       <property name="command" type="string" value="veloguard-bar bluetooth --genmon"/>
@@ -124,7 +124,7 @@
       <property name="use-label" type="bool" value="false"/>
       <property name="text" type="string" value=""/>
       <property name="enable-single-row" type="bool" value="true"/>
-      <property name="font" type="string" value="JetBrainsMono Nerd Font 11"/>
+      <property name="font" type="string" value="JetBrainsMono Nerd Font Propo 11"/>
     </property>
     <property name="plugin-13" type="string" value="pulseaudio">
       <property name="enable-keyboard-shortcuts" type="bool" value="true"/>
@@ -137,7 +137,7 @@
       <property name="use-label" type="bool" value="false"/>
       <property name="text" type="string" value=""/>
       <property name="enable-single-row" type="bool" value="true"/>
-      <property name="font" type="string" value="JetBrainsMono Nerd Font 11"/>
+      <property name="font" type="string" value="JetBrainsMono Nerd Font Propo 11"/>
     </property>
     <property name="plugin-16" type="string" value="systray">
       <property name="square-icons" type="bool" value="true"/>
@@ -149,7 +149,7 @@
       <property name="use-label" type="bool" value="false"/>
       <property name="text" type="string" value=""/>
       <property name="enable-single-row" type="bool" value="true"/>
-      <property name="font" type="string" value="JetBrainsMono Nerd Font 11"/>
+      <property name="font" type="string" value="JetBrainsMono Nerd Font Propo 11"/>
     </property>
     <property name="plugin-19" type="string" value="genmon">
       <property name="command" type="string" value="veloguard-bar power --genmon"/>
@@ -157,7 +157,7 @@
       <property name="use-label" type="bool" value="false"/>
       <property name="text" type="string" value=""/>
       <property name="enable-single-row" type="bool" value="true"/>
-      <property name="font" type="string" value="JetBrainsMono Nerd Font 11"/>
+      <property name="font" type="string" value="JetBrainsMono Nerd Font Propo 11"/>
     </property>
   </property>
 </channel>

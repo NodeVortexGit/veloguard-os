@@ -630,6 +630,9 @@ ShellRoot {
         }
     }
 
+    // the same place in a row of another length (the letters are ten wide, the actions five)
+    function across(at, from, to) { return Math.min(to - 1, Math.floor((at + 0.5) * to / from)) }
+
     function onKey(e) {
         touched = true
         result = ""
@@ -641,15 +644,15 @@ ShellRoot {
             const c = cols.slice()
             if (e.key === Qt.Key_Right) { c[row] = Math.min(n - 1, c[row] + 1); cols = c }
             else if (e.key === Qt.Key_Left) { c[row] = Math.max(0, c[row] - 1); cols = c }
-            else if (e.key === Qt.Key_Down) row = 1
-            else if (e.key === Qt.Key_Up) { if (apps.length) row = 0 }
+            // up and down lead to what's above and below: four cards, five tiles
+            else if (e.key === Qt.Key_Down && row === 0) { c[1] = across(c[0], apps.length, system.length); cols = c; row = 1 }
+            else if (e.key === Qt.Key_Up && row === 1 && apps.length) { c[0] = across(c[1], system.length, apps.length); cols = c; row = 0 }
             else if (ok) openFocused()
             return
         }
         if (pageName === "keyboard") {
             const len = r => r < keys.length ? keys[r].length : actions.length
-            // the letter rows are ten wide, the actions five: keep the place across
-            const cross = (from, to) => Math.min(len(to) - 1, Math.floor((kb.col + 0.5) * len(to) / len(from)))
+            const cross = (from, to) => across(kb.col, len(from), len(to))
             if (back) { typed = ""; reveal = false; pageName = "wifi"; refresh(); return }
             if (e.key === Qt.Key_Right) kb.col = Math.min(len(kb.row) - 1, kb.col + 1)
             else if (e.key === Qt.Key_Left) kb.col = Math.max(0, kb.col - 1)

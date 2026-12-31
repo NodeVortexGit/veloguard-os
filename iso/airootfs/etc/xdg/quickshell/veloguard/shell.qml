@@ -51,6 +51,8 @@ ShellRoot {
     readonly property color accent2: "#6b9bff"
     readonly property color fg: "#d8dcea"
     readonly property color muted: "#6a7290"
+    // the icons' own widths: the plain variant draws them off centre
+    readonly property string iconFont: "JetBrainsMono Nerd Font Propo"
 
     // live state, refreshed while the panel is open
     property bool wifiOn: false
@@ -365,7 +367,7 @@ ShellRoot {
         border.color: on ? root.accent2 : root.edge; border.width: 1
         ColumnLayout {
             anchors.centerIn: parent; spacing: 2
-            Text { Layout.alignment: Qt.AlignHCenter; text: t.icon; color: t.on ? "#ffffff" : root.fg; font.pixelSize: 17 }
+            Text { Layout.alignment: Qt.AlignHCenter; text: t.icon; color: t.on ? "#ffffff" : root.fg; font { family: root.iconFont; pixelSize: 17 } }
             Text { Layout.alignment: Qt.AlignHCenter; text: t.label; color: t.on ? "#ffffff" : root.fg; font.pixelSize: 11
                    elide: Text.ElideRight; Layout.maximumWidth: t.width - 12 }
         }
@@ -385,7 +387,7 @@ ShellRoot {
         signal moved(real v)
         signal iconClicked()
         Layout.fillWidth: true; spacing: 10
-        Text { text: s.icon; color: root.fg; font.pixelSize: 17
+        Text { text: s.icon; color: root.fg; font { family: root.iconFont; pixelSize: 17 }
                MouseArea { anchors.fill: parent; onClicked: s.iconClicked() } }
         Slider {
             id: sl
@@ -412,7 +414,7 @@ ShellRoot {
         signal clicked()
         implicitWidth: 32; implicitHeight: 32
         color: ma.containsMouse ? Qt.rgba(59 / 255, 91 / 255, 217 / 255, 0.45) : "transparent"
-        Text { anchors.centerIn: parent; text: ib.icon; color: root.fg; font.pixelSize: 17 }
+        Text { anchors.centerIn: parent; text: ib.icon; color: root.fg; font { family: root.iconFont; pixelSize: 17 } }
         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: ib.clicked() }
     }
 
@@ -427,7 +429,7 @@ ShellRoot {
         border.color: root.edge; border.width: 1
         RowLayout {
             anchors.centerIn: parent; spacing: 6
-            Text { text: a.icon; color: root.fg; font.pixelSize: 15 }
+            Text { text: a.icon; color: root.fg; font { family: root.iconFont; pixelSize: 15 } }
             Text { text: a.label; color: root.fg; font.pixelSize: 11 }
         }
         MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; onClicked: a.clicked() }

@@ -6,7 +6,9 @@
   border: none;
   border-radius: 0;
   min-height: 0;
-  font-family: 'JetBrainsMono Nerd Font', 'Noto Sans CJK JP', sans-serif;
+  /* "Propo": the plain variant gives every icon one letter's width, and wider
+     ones stick out to the right, off the middle of their pill */
+  font-family: 'JetBrainsMono Nerd Font Propo', 'JetBrainsMono Nerd Font', 'Noto Sans CJK JP', sans-serif;
   font-size: 13px;
 }
 
@@ -43,6 +45,9 @@ tooltip label { padding: 7px 10px; }
 #battery:hover, #custom-notifications:hover, #custom-ai-usage:hover {
   background-color: alpha(@accent, 0.28);
 }
+/* a pill with one icon in it: all the same width */
+#custom-voice, #custom-ai-usage, #custom-guard, #network, #bluetooth, #backlight,
+#power-profiles-daemon, #custom-expand-icon, #custom-notifications { min-width: 14px; padding: 0 7px; }
 /* nothing focused: no empty pill for the window title */
 window#waybar.empty #window { background-color: transparent; }
 
@@ -77,10 +82,9 @@ window#waybar.empty #window { background-color: transparent; }
   font-size: 15px;
   color: @solid;
   background-image: linear-gradient(135deg, @accent, @accent2);
-  padding: 0 11px 0 9px;
 }
 /* Hey Guard: the voice card hangs from the bar under it */
-#custom-voice { font-size: 14px; color: @foreground; padding: 0 10px; }
+#custom-voice { font-size: 14px; color: @foreground; }
 #custom-voice:hover { color: @accent2; }
 
 #custom-ai-usage { color: @accent2; }
@@ -102,7 +106,7 @@ window#waybar.empty #window { background-color: transparent; }
 #custom-quickpanel {
   font-size: 14px;
   background-color: alpha(@accent, 0.38);
-  padding: 0 13px;
+  padding: 0 11px;
 }
 #custom-quickpanel:hover { background-color: alpha(@accent, 0.62); }
 

@@ -9,7 +9,7 @@ Item {
     property bool trusted: false
     property bool onNetwork: false
     property string network: ""
-    property string guardText: "🛡"
+    property string guardText: "󰒘"
     property string guardClass: "ok"
     property string usage: ""
     property bool usageHigh: false
