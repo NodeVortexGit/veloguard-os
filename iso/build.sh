@@ -112,7 +112,8 @@ sed -i 's/^MENU ROWS .*/MENU ROWS 8/' "$PROFILE/syslinux/archiso_head.cfg"
 [ "$(cat "$L"/*.conf "$C" | grep -c 'veloguard\.install$')" = 2 ] || { echo "ERROR: archiso's boot entries look different now: no Install entry" >&2; exit 1; }
 # What the live session writes is kept in RAM, as it's written: up to half of
 # it, not archiso's 256 MB — Steam's client alone is over 1 GB the first time.
-echo 'kernel_params="cow_spacesize=50%"' >> "$PROFILE/profiledef.sh"
+# (mkarchiso takes one variable per architecture; ARM's has options of its own.)
+echo "kernel_params_$ARCH+=' cow_spacesize=50%'" >> "$PROFILE/profiledef.sh"
 
 # 2.5 AUR: git + base-devel ship in the image (packages.extra), so the user has
 #     full MANUAL AUR out of the box: git clone <aur-url> && (cd pkg && makepkg -si)
@@ -468,5 +469,11 @@ if [ -d "$WORK" ]; then rmdir -- "$WORK"; fi          # (empty: checked above)
 # parent is missing — the default $REPO/work/<flavour> on a fresh clone
 mkdir -p "$(dirname "$WORK")"
 mkarchiso -v -r -w "$WORK" -o "$OUT" "$PROFILE"
+ISO=$(ls -t "$OUT"/"$(fconf ISO_NAME veloguardos)"-*.iso | head -1)
+# what the boot menu really hands the kernel (a parameter that isn't there fails nothing)
+for e in 01-archiso-linux 01-veloguard-install; do
+  O=$(bsdtar -xOf "$ISO" "loader/entries/$e.conf" | grep '^options') || true
+  case " $O " in *" cow_spacesize=50% "*) ;; *) echo "ERROR: $e.conf on the disc lacks our kernel parameters: ${O:-no such entry}" >&2; exit 1 ;; esac
+done
 echo "✅ $FLAVOUR ISO written to: $OUT"
-ls -lh "$OUT"/"$(fconf ISO_NAME veloguardos)"-*.iso
+ls -lh "$ISO"
