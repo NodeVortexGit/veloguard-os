@@ -4,7 +4,8 @@
 // Guard, Voice ID and the microphone, volume and brightness, what's playing,
 // every AI subscription's plan usage, and screenshot / lock / agent / power.
 // Frosted glass (Hyprland layer rule "veloguard-quickpanel"), Frost colours.
-// The same shell draws the "Hey Guard" voice pop-up (VoicePopup.qml).
+// The same shell draws the "Hey Guard" voice pop-up (VoicePopup.qml) and the
+// sound pop-up (SoundPopup.qml).
 //
 // The same panel on every desktop that can host it: a layer over the screen
 // on Hyprland, niri and COSMIC, an X11 panel window on i3 and Xfce (GNOME
@@ -72,6 +73,8 @@ ShellRoot {
 
     // "Hey Guard": the voice pop-up, hanging from the bar (VoicePopup.qml)
     VoicePopup { id: voice; shell: root }
+    // volume, microphone, brightness, and where the sound goes (SoundPopup.qml)
+    SoundPopup { id: sound; shell: root }
 
     IpcHandler {
         target: "panel"
@@ -263,6 +266,12 @@ ShellRoot {
                     icon: root.sinkMuted ? "󰝟" : "󰕾"; value: root.volume
                     onIconClicked: root.sh("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
                     onMoved: v => root.sh("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ " + v.toFixed(2))
+                }
+                Outputs {
+                    visible: !root.usageOnly && sound.outputs.length > 1
+                    Layout.fillWidth: true
+                    shell: root; outputs: sound.outputs; pending: sound.pending
+                    onChosen: id => sound.use(id)
                 }
                 SliderRow {
                     visible: !root.usageOnly && root.brightness >= 0

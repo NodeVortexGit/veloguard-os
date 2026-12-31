@@ -1,0 +1,17 @@
+[Unit]
+Description=VeloGuard sound — the device connected last gets the sound
+Documentation=file:///opt/veloguard/README.md
+After=pipewire-pulse.service wireplumber.service
+PartOf=pipewire-pulse.service
+# A person's session only: not root's or a system account's, and not the
+# throwaway users GDM's login screen runs as
+ConditionUser=!@system
+ConditionGroup=!gdm
+
+[Service]
+ExecStart=/usr/local/bin/veloguard-sound watch
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=pipewire-pulse.service

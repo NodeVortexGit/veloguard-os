@@ -17,6 +17,7 @@ mod osd;
 mod polybar;
 mod powermenu;
 mod quickpanel;
+mod sound;
 mod tor_browser;
 mod waybar_guard;
 mod wifi_menu;
@@ -42,6 +43,8 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "veloguard-polybar", links: &["/usr/local/bin/veloguard-polybar"], what: "(re)start the top bar on i3", run: polybar::main },
     Tool { name: "veloguard-powermenu", links: &["/usr/local/bin/veloguard-powermenu"], what: "the power menu on every desktop", run: powermenu::main },
     Tool { name: "veloguard-quickpanel", links: &["/usr/local/bin/veloguard-quickpanel"], what: "the top bar's quick panel", run: quickpanel::main },
+    Tool { name: "veloguard-sound", links: &["/usr/local/bin/veloguard-sound"], what: "where the sound plays: the device connected last, or the one you pick",
+           run: sound::main },
     Tool { name: "veloguard-switch-layout", links: &["/usr/local/bin/veloguard-switch-layout"], what: "the next keyboard layout",
            run: workspace::switch_layout },
     Tool { name: "veloguard-tor-browser", links: &[], what: "the Tor Project's browser on ARM, where Arch's launcher has none", run: tor_browser::main },

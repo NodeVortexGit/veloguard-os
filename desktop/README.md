@@ -173,9 +173,33 @@ What makes that possible:
 | `veloguard-desktop-autostart` | Starts the VeloGuard session on niri, COSMIC, i3, Xfce and GNOME. |
 | `veloguard-desktop-setup` | Puts a desktop's VeloGuard configs into an account (the installer runs it; files already there are kept). |
 | `veloguard-polybar` | polybar on i3, with this machine's battery / Wi-Fi filled in. |
+| `veloguard-sound` | Where the sound plays: `watch` (the service), `list`, `use NAME`, `next`, `show` (below). |
+| `veloguard-osd` | The volume, microphone and brightness keys. |
 
 Changing your mind later: `sudo /opt/veloguard/bin/veloguard-target desktop <desktop> <you>` installs
 another desktop with its VeloGuard rice; pick it at the login screen.
+
+### Sound: the device connected last plays
+
+Plug in a TV, connect earbuds: the sound moves there by itself, playing streams
+included, and a card at the screen's lower edge says so, with a tile for every
+output. When the device goes, the sound returns to where it was before. Turning the
+volume, muting, the microphone's key and the brightness keys show the same card for a
+moment, only the level.
+
+- **Change it by hand**: a tile on the card, the bar's volume button (opens the card),
+  the quick panel (tiles under the volume), or `Super+Shift+O`; pressed again, the
+  next output. In a terminal: `veloguard-sound list`, `veloguard-sound use buds`.
+- **What counts as new**: anything that is plugged in, connected or switched on after
+  login. Not: a monitor that only slept, what comes back with the computer's own sleep,
+  S/PDIF sockets, and the headphone sockets of game controllers and microphones.
+- `veloguard-sound watch` (user service `veloguard-sound`, started with the sound
+  server) does it on every desktop and writes `$XDG_RUNTIME_DIR/veloguard/sound.json`,
+  which the pop-ups read. The card is `quickshell/veloguard/SoundPopup.qml`. On GNOME
+  it's a banner with the outputs as buttons. GNOME and COSMIC keep their own volume
+  pop-up. VeloGuard TV shows a note over the film and has its Sound page.
+- Don't want it: `systemctl --user mask --now veloguard-sound` (the volume part of the
+  card stays).
 
 Known gap: **night light on COSMIC**. The button is there, but COSMIC 1.11's
 compositor doesn't let apps tint the screen (no wlr-gamma-control), so it says

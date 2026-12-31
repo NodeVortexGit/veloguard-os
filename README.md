@@ -84,6 +84,10 @@ do anything outside policy.
   Voice Match-style: say a few phrases once and only *your* voice wakes it — a
   friend's "hey guard" is ignored. Nothing but the question leaves the machine.
   See [`veloguard/README.md`](veloguard/README.md#hey-guard--voice-voice-id-and-the-pop-up).
+- **🔊 Sound that follows** — connect earbuds or a TV and the sound moves there by
+  itself; unplug it and the sound goes back. A card at the screen's lower edge shows
+  the volume as you turn it, and every output to pick from (`Super+Shift+O`). See
+  [`desktop/README.md`](desktop/README.md#sound-the-device-connected-last-plays).
 - **🇧🇬 Bulgarian Mode** — an easter egg. You'll find it.
 
 ## Quick start (the guard)

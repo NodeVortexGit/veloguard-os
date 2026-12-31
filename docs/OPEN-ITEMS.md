@@ -48,8 +48,9 @@ made before keeps its old init until `sudo
 
 ## 2. Waiting for the owner
 
-- **The sound switcher** and other additions of their own: the mechanism is
-  there and tested, `owner/` holds only its README.
+- **Additions of their own**: the mechanism is there and tested, `owner/` holds
+  only its README. Their sound switcher is only needed if it does more than
+  `veloguard-sound` (`desktop/README.md`, "Sound").
 - **The phone app**: the same way in.
 - **The signature** (§1, step 7).
 
@@ -91,6 +92,9 @@ at all. The first real run is the check.
 - Steam's gamepad UI under gamescope on a real graphics card; NVIDIA's driver
   from the disc.
 - HDMI-CEC and infrared remotes, YouTube's TV site in the TV browser.
+- Sound moving to a real TV over HDMI/DisplayPort and to real Bluetooth earbuds:
+  the rule ran with sound cards plugged into an emulated computer, and with the
+  data such devices report.
 - Proton VPN's app and the VPN lock's two-minute path; a real access point with
   NetworkManager's own policies.
 - `iso/test/boot.sh` with KVM: every boot here was emulated.

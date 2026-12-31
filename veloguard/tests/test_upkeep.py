@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socketserver
 import subprocess
 import tempfile
@@ -394,6 +395,95 @@ class TheTorBrowserOnArm(unittest.TestCase):
         self.assertIn("isn't signed by the Tor Project", (self.home / "told").read_text())
         left = [p.name for p in (self.home / ".local/share/torbrowser/tbb").glob("*/*")]
         self.assertEqual(left, [".lock"] if left else [])
+
+
+class TheSoundGoesToTheNewestDevice(unittest.TestCase):
+    """veloguard-sound watch: earbuds, then a TV, each gets the sound as it's
+    connected, and the state file says what happened. (pactl is played here:
+    its cards live in a file, and `subscribe` speaks when the file changes.)"""
+
+    PACTL = """#!/usr/bin/env python3
+import json, os, sys, time
+state, args = os.environ["SOUND_STATE"], sys.argv[1:]
+if args == ["subscribe"]:
+    seen = None
+    while os.path.exists(state):
+        now = os.stat(state).st_mtime_ns
+        if seen not in (None, now):
+            print("Event 'change' on server #0", flush=True)
+        seen = now
+        time.sleep(0.02)
+    sys.exit()
+with open(state) as f:
+    s = json.load(f)
+if args[-1] == "cards":
+    print(json.dumps([{"name": c["name"], "active_profile": "on", "profiles": {},
+                       "properties": {"object.id": c["name"], "device.bus": c["bus"], "device.description": c["desc"],
+                                      "device.plugged.usec": str(c["plugged"])},
+                       "ports": {"analog-output": {"type": c["type"], "availability": "availability unknown",
+                                                   "description": c["desc"], "priority": 1, "profiles": ["on"]}}}
+                      for c in s["cards"]]))
+elif args[-1] == "sinks":
+    print(json.dumps([{"index": i, "name": "sink-" + c["name"], "active_port": "analog-output",
+                       "ports": [{"name": "analog-output"}], "properties": {"device.id": c["name"]}}
+                      for i, c in enumerate(s["cards"])]))
+elif args[0] == "get-default-sink":
+    print(s["default"])
+elif args[0] == "set-default-sink":
+    s["default"] = args[1]
+    with open(state + ".new", "w") as f:
+        json.dump(s, f)
+    os.replace(state + ".new", state)
+    with open(state + ".chosen", "a") as f:
+        print(args[1], file=f)
+"""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="vg-sound-"))
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        (self.dir / "pactl").write_text(self.PACTL)
+        (self.dir / "pactl").chmod(0o755)
+        self.cards = [self.card("builtin", "pci", "Speaker", "Speakers")]
+        self.plug("sink-builtin")
+
+    @staticmethod
+    def card(name: str, bus: str, kind: str, desc: str) -> dict:
+        return {"name": name, "bus": bus, "type": kind, "desc": desc, "plugged": time.monotonic_ns() // 1000}
+
+    def plug(self, default: str) -> None:
+        (self.dir / "next").write_text(json.dumps({"cards": self.cards, "default": default}))
+        os.replace(self.dir / "next", self.dir / "state")
+
+    def told(self, why: str, what: str) -> list[str]:
+        """The active output's names, once the state file says this."""
+        end = time.monotonic() + 8
+        while True:
+            try:
+                said = json.loads((self.dir / "veloguard/sound.json").read_text())
+            except FileNotFoundError:
+                said = {}
+            if (said.get("why"), said.get("what")) == (why, what):
+                return [o["name"] for o in said["outputs"] if o["active"]]
+            self.assertLess(time.monotonic(), end, said)
+            time.sleep(0.02)
+
+    def test_buds_then_a_tv_then_back(self):
+        env = {**os.environ, "PATH": f"{self.dir}:{os.environ['PATH']}", "XDG_RUNTIME_DIR": str(self.dir),
+               "SOUND_STATE": str(self.dir / "state")}
+        watch = subprocess.Popen([program("veloguard-sound"), "watch"], env=env, start_new_session=True)
+        self.addCleanup(watch.wait)
+        self.addCleanup(os.killpg, watch.pid, signal.SIGKILL)   # ours alone, with its `subscribe`
+        self.assertEqual(self.told("", ""), ["Speakers"])
+        self.cards.append(self.card("bluez_card.buds", "bluetooth", "Headset", "My Buds"))
+        self.plug("sink-builtin")
+        self.assertEqual(self.told("connected", "My Buds"), ["My Buds"])
+        self.cards.append(self.card("telly", "usb", "Analog", "Living Room"))
+        self.plug("sink-bluez_card.buds")
+        self.assertEqual(self.told("connected", "Living Room"), ["Living Room"])
+        self.cards.pop()
+        self.plug("sink-bluez_card.buds")          # as the session manager goes back by itself
+        self.assertEqual(self.told("gone", "Living Room"), ["My Buds"])
+        self.assertEqual((self.dir / "state.chosen").read_text().split(), ["sink-bluez_card.buds", "sink-telly"])
 
 
 class TheQuickPanelAsksTheMachine(unittest.TestCase):

@@ -119,6 +119,7 @@ const KEYS: &[(&str, &str)] = &[
     ("<Shift><Super>g", "veloguard-guard-menu"), ("<Shift><Super>v", "veloguard-guard-menu vpn"), ("<Shift><Super>a", "veloguard-agent"),
     ("<Shift><Super>e", "veloguard-agent ask"), ("<Super>u", "veloguard-quickpanel"), ("<Super>x", "veloguard-powermenu"),
     ("<Shift><Super>t", "veloguard-theme menu"), ("<Super>l", "veloguard-session lock"), ("<Primary><Super>v", "veloguard-session clipboard"),
+    ("<Shift><Super>o", "veloguard-sound next"),
 ];
 
 fn home() -> String { util::home().to_string_lossy().into_owned() }

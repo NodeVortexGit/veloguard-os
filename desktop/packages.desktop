@@ -21,9 +21,9 @@ qt6-wayland
 kvantum
 
 # Bar, notifications (swaync), the quick panel (Quickshell: toggles, sliders,
-# media, AI plan usage), launcher (Albert — from the local [veloguard] repo,
-# iso/pkgs-src/albert; wofi for the bar's menus), wallpaper, the volume /
-# brightness pop-up (swayosd). mako stays as the fallback notification daemon.
+# media, AI plan usage, the sound and brightness pop-ups), launcher (Albert —
+# from the local [veloguard] repo, iso/pkgs-src/albert; wofi for the bar's menus),
+# wallpaper. mako stays as the fallback notification daemon.
 waybar
 swaync
 quickshell
@@ -31,7 +31,6 @@ albert
 mako
 wofi
 swaybg
-swayosd
 
 # Login manager
 sddm

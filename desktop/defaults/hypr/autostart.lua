@@ -14,11 +14,10 @@ hl.on("hyprland.start", function()
   -- then Albert, the search bar (Super+Alt / Super+R): it reads its theme once.
   -- fcitx5: Japanese input (jp layout)
   hl.exec_cmd("veloguard-theme ensure; exec veloguard-session-start albert")
-  -- The quick panel (Quickshell) and the volume / brightness pop-up (swayosd)
+  -- The quick panel and the pop-ups: the sound, the brightness, "Hey Guard" (Quickshell)
   hl.exec_cmd("veloguard-session-start qs -c veloguard -n")
   -- "Hey Guard" (if turned on: veloguard-voice on); its pop-up is in the qs shell
   hl.exec_cmd("systemctl --user start veloguard-voice.service")
-  hl.exec_cmd("veloguard-session-start swayosd-server")
   hl.exec_cmd("fcitx5 -d --replace")
   -- Clipboard history (Super+Ctrl+V): nothing recorded it before, so the
   -- history was always empty. Text and images, as they're copied.

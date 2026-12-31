@@ -24,6 +24,9 @@ hl.window_rule({ name = "tv-everything-fullscreen", match = { class = ".*" }, fu
 
 hl.on("hyprland.start", function()
   hl.exec_cmd("qs -c veloguard-tv")
+  -- the sound server from the start (no bar here that wakes it): headphones
+  -- connected before the first film are noticed too (veloguard-sound.service)
+  hl.exec_cmd("systemctl --user start pipewire-pulse.service")
   hl.exec_cmd("veloguard-cec-keys")
   hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
   hl.exec_cmd("systemctl --user import-environment $(env | cut -d'=' -f 1)")

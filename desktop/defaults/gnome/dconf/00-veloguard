@@ -28,7 +28,7 @@ button-layout='appmenu:minimize,maximize,close'
 # doesn't already have its own for the job: Super+S quick settings, Super+V
 # notifications, Super+L lock, Super+Space keyboard layout)
 [org/gnome/settings-daemon/plugins/media-keys]
-custom-keybindings=['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-guard/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-vpn/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-agent/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-ask/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-usage/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-search/']
+custom-keybindings=['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-guard/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-vpn/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-agent/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-ask/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-usage/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-search/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-sound/']
 
 [org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-guard]
 name='VeloGuard: guard menu'
@@ -59,3 +59,8 @@ binding='<Shift><Super>u'
 name='Search (Albert)'
 command='albert toggle'
 binding='<Super>r'
+
+[org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veloguard-sound]
+name='VeloGuard: next sound output'
+command='veloguard-sound next'
+binding='<Shift><Super>o'

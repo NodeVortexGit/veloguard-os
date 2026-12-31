@@ -3,7 +3,7 @@
 //! the same bar, quick panel, notifications, launcher, lock, wallpaper and
 //! guard helpers, in the form each desktop takes them.
 //!
-//!   niri   — Waybar (niri layout), swaync, the quick panel, swayosd, Albert,
+//!   niri   — Waybar (niri layout), swaync, the quick panel, Albert,
 //!            hypridle/hyprlock, swaybg, clipboard history, polkit, VPN auto-protect
 //!   cosmic — Waybar (COSMIC layout; COSMIC's own top panel steps aside), the
 //!            quick panel, Albert, clipboard history
@@ -60,7 +60,7 @@ fn waybar(layout: &str) {
 
 fn niri() {
     waybar("niri");
-    for program in ["swaync", "swayosd-server", "hypridle"] { unless_running(program, &[program]); }
+    for program in ["swaync", "hypridle"] { unless_running(program, &[program]); }
     cmd::run(&["veloguard-session", "wallpaper"]);
     clipboard_history();
     polkit_agent();

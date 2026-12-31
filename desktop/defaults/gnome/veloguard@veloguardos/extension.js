@@ -9,6 +9,8 @@
 //             that hangs from the top bar there — it slides out from under
 //             the bar and back in, as on the other desktops' bars (Quickshell,
 //             VoicePopup.qml)
+//   sound     a banner when the sound moves to another device (a TV, earbuds):
+//             where it plays now, with the other outputs as buttons
 //   restart dialog  "Update VeloGuardOS on restart" when a kernel is staged
 //   D-Bus     io.veloguard.Shell at /io/veloguard/Shell, so VeloGuard's keys
 //             (and veloguard-quickpanel / veloguard-session) can open these
@@ -31,6 +33,7 @@ import Cairo from 'cairo';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {QuickToggle, QuickMenuToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
@@ -1338,6 +1341,91 @@ function unpatchEndSession() {
     _origOpen = _origConfirm = null;
 }
 
+// ── where the sound plays ───────────────────────────────────────────────────
+// `veloguard-sound watch` gives the sound to the device connected last and
+// writes what happened into its state file. The volume has GNOME's own pop-up.
+const SOUND_ICONS = {
+    speakers: 'audio-speakers', headphones: 'audio-headphones', buds: 'audio-headphones',
+    headset: 'audio-headset', tv: 'video-display', bluetooth: 'bluetooth-active',
+};
+
+// Its buttons are the changer: out from the start, not only under the pointer.
+const OpenPolicy = GObject.registerClass(
+class OpenPolicy extends MessageTray.NotificationGenericPolicy {
+    get forceExpanded() {
+        return true;
+    }
+});
+
+class SoundNote {
+    constructor() {
+        this._file = Gio.File.new_for_path(`${GLib.get_user_runtime_dir()}/veloguard/sound.json`);
+        this._at = this._read()?.at;
+        this._monitor = this._file.monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
+        this._monitor.connect('changed', () => this._look());
+    }
+
+    destroy() {
+        this._monitor.cancel();
+        this._close();
+    }
+
+    _close() {
+        if (this._timer)
+            GLib.source_remove(this._timer);
+        this._timer = 0;
+        this._source?.destroy();
+    }
+
+    _read() {
+        try {
+            return JSON.parse(new TextDecoder().decode(this._file.load_contents(null)[1]));
+        } catch (_e) {
+            return null;            // not there yet
+        }
+    }
+
+    _look() {
+        const sound = this._read();
+        if (!sound || sound.at === this._at)
+            return;
+        this._at = sound.at;
+        const playing = sound.outputs?.find(o => o.active);
+        // picked in the quick settings: they show it already
+        if (sound.why && playing && !Main.panel.statusArea.quickSettings.menu.isOpen)
+            this._show(playing, sound);
+    }
+
+    _show(playing, {why, what, outputs}) {
+        this._close();
+        const source = this._source = new MessageTray.Source({
+            title: 'Sound', iconName: 'audio-speakers-symbolic', policy: new OpenPolicy(),
+        });
+        source.connect('destroy', () => {
+            if (this._source === source)
+                this._source = null;
+        });
+        Main.messageTray.add(source);
+        const news = {connected: 'Connected. ', gone: `${what} disconnected. `}[why] ?? '';
+        const note = new MessageTray.Notification({
+            source, title: playing.name, body: `${news}The sound plays here now.`,
+            iconName: `${SOUND_ICONS[playing.kind] ?? 'audio-card'}-symbolic`,
+            isTransient: true, forFeedback: true,       // over a full-screen film too
+        });
+        for (const {id, name} of outputs.filter(o => !o.active).slice(0, 3))
+            note.addAction(name, () => Gio.Subprocess.new(['veloguard-sound', 'use', id], Gio.SubprocessFlags.NONE));
+        source.addNotification(note);
+        // GNOME keeps a banner until someone touches the mouse: not this one, over a film
+        this._timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 7, () => {
+            if (Main.messageTray._pointerInNotification)
+                return GLib.SOURCE_CONTINUE;
+            this._timer = 0;
+            this._close();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+}
+
 export default class VeloGuardExtension extends Extension {
     enable() {
         this._state = new State();
@@ -1354,6 +1442,7 @@ export default class VeloGuardExtension extends Extension {
         this._voice.anchorTo(this._guard);
         this._indicator = new Indicator(this._state, this._voice);
         Main.panel.statusArea.quickSettings.addExternalIndicator(this._indicator);
+        this._sound = new SoundNote();
         try {
             patchEndSession();
         } catch (e) {
@@ -1371,6 +1460,8 @@ export default class VeloGuardExtension extends Extension {
         } catch (e) {
             logError(e, 'veloguard');
         }
+        this._sound?.destroy();
+        this._sound = null;
         this._indicator?.destroy();
         this._indicator = null;
         this._voiceButton?.destroy();

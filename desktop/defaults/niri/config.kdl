@@ -132,7 +132,7 @@ layer-rule {
     match namespace="^waybar$"
     match namespace="^veloguard-quickpanel$"
     match namespace="^wofi$"
-    match namespace="^swayosd$"
+    match namespace="^veloguard-sound$"
     background-effect {
         blur true
     }
@@ -153,6 +153,7 @@ binds {
     Mod+X hotkey-overlay-title="Power menu" { spawn "veloguard-powermenu"; }
     XF86PowerOff allow-when-locked=true { spawn "veloguard-powermenu"; }
     Mod+Shift+T hotkey-overlay-title="Theme" { spawn "veloguard-theme" "menu"; }
+    Mod+Shift+O repeat=false hotkey-overlay-title="Sound output (again: the next one)" { spawn "veloguard-sound" "next"; }
     Mod+Space hotkey-overlay-title="Keyboard layout" { spawn "veloguard-session" "layout"; }
     Mod+Ctrl+V hotkey-overlay-title="Clipboard history" { spawn "veloguard-session" "clipboard"; }
     Mod+Shift+Space hotkey-overlay-title="Show / hide the top bar" { spawn "veloguard-session" "bar"; }
@@ -164,7 +165,7 @@ binds {
     Super+Alt+L hotkey-overlay-title="Lock" { spawn "veloguard-session" "lock"; }
     Super+Alt+S allow-when-locked=true hotkey-overlay-title=null { spawn-sh "pkill orca || exec orca"; }
 
-    // Volume, microphone and brightness with the frosted pop-up (swayosd)
+    // Volume, microphone and brightness: the pop-up at the lower edge shows each change
     XF86AudioRaiseVolume allow-when-locked=true { spawn "veloguard-osd" "volume" "up"; }
     XF86AudioLowerVolume allow-when-locked=true { spawn "veloguard-osd" "volume" "down"; }
     XF86AudioMute        allow-when-locked=true { spawn "veloguard-osd" "volume" "mute"; }

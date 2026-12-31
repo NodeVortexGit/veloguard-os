@@ -72,6 +72,8 @@ bindsym XF86AudioMute exec --no-startup-id veloguard-osd volume mute
 bindsym XF86AudioMicMute exec --no-startup-id veloguard-osd mic mute
 bindsym XF86MonBrightnessUp exec --no-startup-id veloguard-osd brightness up
 bindsym XF86MonBrightnessDown exec --no-startup-id veloguard-osd brightness down
+# The sound's outputs; pressed again: the next one
+bindsym $mod+Shift+o exec --no-startup-id veloguard-sound next
 bindsym XF86AudioPlay exec --no-startup-id playerctl play-pause
 bindsym XF86AudioNext exec --no-startup-id playerctl next
 bindsym XF86AudioPrev exec --no-startup-id playerctl previous

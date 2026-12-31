@@ -128,6 +128,7 @@ ShellRoot {
     // one reader for the list pages
     property var rows: []                // { label, value, extra, code, on, secured }
     property string listKind: ""
+    property string kept: ""             // the row to be on again when the list is back
     Process {
         id: lister
         property string buf: ""
@@ -138,7 +139,7 @@ ShellRoot {
             if (root.listKind !== root.pageName) return
             root.rows = root.parseRows(root.listKind, out)
             root.status = root.rows.length ? "" : ({ wifi: "No networks in range", bt: out[0] === "none" ? "This computer has no Bluetooth" : "Nothing found yet — put the device in pairing mode, then press OK", sound: "No sound outputs" })[root.listKind]
-            list.reset()
+            list.currentIndex = Math.max(0, root.rows.findIndex(r => r.value === root.kept))
         }
     }
     Process {
@@ -164,7 +165,7 @@ ShellRoot {
             root.failed = code !== 0
             root.result = code === 0 ? "Done" : (why || "That didn't work")
             netProbe.running = true
-            if (["wifi", "bt", "sound"].indexOf(root.pageName) >= 0) root.refresh()
+            if (["wifi", "bt", "sound"].indexOf(root.pageName) >= 0) root.refresh(true)
         }
     }
     function act(cmd, secret, keyboard) {
@@ -175,12 +176,13 @@ ShellRoot {
         actor.running = true
     }
 
-    function refresh() {
+    function refresh(again) {
+        kept = again && rows[list.currentIndex] ? rows[list.currentIndex].value : ""
         rows = []
         listKind = pageName
         if (pageName === "wifi") lister.command = ["veloguard-tv-wifi", "list"]
         else if (pageName === "bt") lister.command = ["sh", "-c", "ls -d /sys/class/bluetooth/* >/dev/null 2>&1 || { echo none; exit; }; timeout 5 bluetoothctl power on >/dev/null 2>&1; timeout 8 bluetoothctl --timeout 6 scan on >/dev/null 2>&1; bluetoothctl devices; echo ---; bluetoothctl devices Connected"]
-        else if (pageName === "sound") lister.command = ["sh", "-c", "pactl get-default-sink; echo ---; pactl list short sinks | cut -f2; echo ---; pactl list sinks | sed -n 's/^\\s*Description: //p'"]
+        else if (pageName === "sound") lister.command = ["veloguard-sound", "list", "--json"]
         else return
         status = pageName === "bt" ? "Looking for devices…" : "Looking…"
         lister.running = true
@@ -211,16 +213,37 @@ ShellRoot {
                 r.push({ label: m[2], value: m[1], on: on, code: 0xF00AF, extra: on ? "connected" : "OK pairs it" })
             }
         } else if (kind === "sound") {
-            const parts = lines.join("\n").split("---")
-            const def = (parts[0] || "").trim()
-            const names = (parts[1] || "").trim().split("\n")
-            const descs = (parts[2] || "").trim().split("\n")
-            for (let i = 0; i < names.length; i++) {
-                if (!names[i]) continue
-                r.push({ label: descs[i] || names[i], value: names[i], on: names[i] === def, code: 0xF04C3, extra: names[i] === def ? "playing here" : "" })
-            }
+            for (const o of readJson(lines[0]) || [])
+                r.push({ label: o.name, value: o.id, on: o.active, code: soundCode(o.kind), extra: o.active ? "playing here" : "" })
         }
         return r
+    }
+    function readJson(text) { try { return JSON.parse(text) } catch (e) { return null } }
+
+    // --- where the sound plays ----------------------------------------------------
+    // The device connected last gets it (veloguard-sound watch, a user service);
+    // its state file says so, and the note below shows it over whatever is playing.
+    function soundCode(kind) {
+        return ({ headphones: 0xF02CB, headset: 0xF02CE, buds: 0xF184F, tv: 0xF0502, usb: 0xF0553, bluetooth: 0xF09A2 })[kind] || 0xF04C3
+    }
+    FileView {
+        property real at: -1
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/veloguard/sound.json"
+        watchChanges: true
+        printErrors: false               // not there before the sound server's first start
+        onFileChanged: reload()
+        onLoaded: {
+            const s = root.readJson(text())
+            if (!s) return
+            const on = s.outputs.find(o => o.active)
+            if (at >= 0 && s.at !== at && s.why && on && root.pageName !== "sound") {
+                moved.name = on.name; moved.kind = on.kind
+                moved.news = s.why === "gone" ? s.what + " is off. The sound plays here now" : "The sound plays here now"
+                movedTimer.restart()
+            }
+            at = s.at
+            if (root.pageName === "sound" && !actor.running && !lister.running) root.refresh(true)
+        }
     }
     readonly property var powerRows: [
         { label: "Sleep", value: "suspend", code: 0xF04B2, extra: "", on: false },
@@ -563,7 +586,7 @@ ShellRoot {
         Rectangle {
             anchors.fill: parent
             radius: height / 2
-            color: "#e60a1022"
+            color: "#f80a1022"
             border.width: 1; border.color: "#33ffffff"
             Row {
                 anchors.verticalCenter: parent.verticalCenter
@@ -590,6 +613,52 @@ ShellRoot {
         }
     }
 
+    // --- the sound moved to another device ---------------------------------------------
+    Timer { id: movedTimer; interval: 5000 }
+    PanelWindow {
+        id: moved
+        property string name: ""
+        property string kind: ""
+        property string news: ""
+        visible: movedTimer.running && !osdTimer.running
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "veloguard-tv-osd"
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        mask: Region {}
+        anchors.bottom: true
+        margins.bottom: Math.round(90 * root.u)
+        implicitWidth: Math.round(Math.max(620 * root.u, 214 * root.u + Math.max(movedName.implicitWidth, movedNews.implicitWidth)))
+        implicitHeight: Math.round(150 * root.u)
+        Rectangle {
+            anchors.fill: parent
+            radius: height / 2
+            color: "#f80a1022"
+            border.width: 1; border.color: "#33ffffff"
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left; anchors.leftMargin: 24 * root.u
+                spacing: 32 * root.u
+                Rectangle {
+                    width: 102 * root.u; height: width; radius: width / 2
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: root.blue }
+                        GradientStop { position: 1.0; color: root.cyan }
+                    }
+                    Text { anchors.centerIn: parent; text: root.icon(root.soundCode(moved.kind)); font.family: root.iconFont; font.pixelSize: 54 * root.u; color: root.night }
+                }
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4 * root.u
+                    Text { id: movedName; text: moved.name; textFormat: Text.PlainText; color: root.fg; font.pixelSize: 38 * root.u; font.weight: Font.Bold }
+                    Text { id: movedNews; text: moved.news; textFormat: Text.PlainText; color: root.muted; font.pixelSize: 26 * root.u }
+                }
+            }
+        }
+    }
+
     // --- the remote --------------------------------------------------------------------
     function openFocused() {
         const t = focused
@@ -612,7 +681,7 @@ ShellRoot {
             act(["sh", "-c", 'bluetoothctl pair "$1" >/dev/null 2>&1; bluetoothctl trust "$1" >/dev/null && bluetoothctl connect "$1"', "bt", it.value])
             return
         }
-        if (pageName === "sound") act(["pactl", "set-default-sink", it.value])
+        if (pageName === "sound") act(["veloguard-sound", "use", it.value])
     }
 
     function typeKey() {

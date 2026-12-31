@@ -12,9 +12,8 @@ hl.bind("SUPER + SHIFT + E", hl.dsp.exec_cmd("veloguard-agent ask"),      { desc
 hl.bind("SUPER + ESCAPE",    hl.dsp.exec_cmd("veloguard-powermenu"),      { description = "Power menu" })
 hl.bind("XF86PowerOff",      hl.dsp.exec_cmd("veloguard-powermenu"),      { locked = true })
 
--- Volume, microphone and brightness keys with on-screen feedback: a frosted bar
--- near the bottom (swayosd, via veloguard-osd — plain wpctl/brightnessctl if
--- the pop-up isn't running). Work on the lock screen; repeat when held.
+-- Volume, microphone and brightness keys; the pop-up at the lower edge shows
+-- each change (the quick panel's shell). Work on the lock screen; repeat when held.
 local function rebind(k, dsp, opts) pcall(hl.unbind, k); hl.bind(k, dsp, opts) end
 local osd = { locked = true, repeating = true }
 rebind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("veloguard-osd volume up"), osd)
@@ -23,6 +22,7 @@ rebind("XF86AudioMute",         hl.dsp.exec_cmd("veloguard-osd volume mute"), { 
 rebind("XF86AudioMicMute",      hl.dsp.exec_cmd("veloguard-osd mic mute"), { locked = true })
 rebind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("veloguard-osd brightness up"), osd)
 rebind("XF86MonBrightnessDown", hl.dsp.exec_cmd("veloguard-osd brightness down"), osd)
+hl.bind("SUPER + SHIFT + O", hl.dsp.exec_cmd("veloguard-sound next"),    { description = "Sound output (again: the next one)" })
 hl.bind("SUPER + SHIFT + T", hl.dsp.exec_cmd("veloguard-theme menu"),     { description = "Theme" })
 hl.bind("SUPER + SHIFT + SPACE", hl.dsp.exec_cmd("pkill -SIGUSR1 waybar"), { description = "Toggle top bar" })
 hl.bind("SUPER + CTRL + L",  hl.dsp.exec_cmd("loginctl lock-session"),    { description = "Lock" })

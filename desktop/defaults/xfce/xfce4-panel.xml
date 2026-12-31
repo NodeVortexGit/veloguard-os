@@ -128,7 +128,8 @@
     </property>
     <property name="plugin-13" type="string" value="pulseaudio">
       <property name="enable-keyboard-shortcuts" type="bool" value="true"/>
-      <property name="show-notifications" type="bool" value="true"/>
+      <!-- 0 = none: the pop-up at the lower edge shows each change -->
+      <property name="show-notifications" type="uint" value="0"/>
     </property>
     <property name="plugin-14" type="string" value="power-manager-plugin"/>
     <property name="plugin-15" type="string" value="genmon">

@@ -19,6 +19,8 @@
 #   DISK      a raw image attached as a virtio disk (an install target);
 #             with ISO "none" the machine boots from it (an installed system)
 #   HOSTFWD   e.g. tcp::2222-:22 — a host port forwarded into the guest
+#   VM_ARGS   more arguments for QEMU, e.g. a sound card:
+#             "-audiodev none,id=snd -device ich9-intel-hda -device hda-micro,audiodev=snd"
 #   OVMF_CODE / OVMF_VARS   UEFI firmware, if not in a known place
 #
 # With a writable /dev/kvm (and a guest of this machine's architecture) it uses
@@ -89,6 +91,7 @@ fi
 cd_=()
 [ "$ISO" = none ] || cd_=(-drive "file=$ISO,media=cdrom,if=none,id=cd,readonly=on" "${cdrom[@]}")
 nic="user,model=virtio-net-pci${HOSTFWD:+,hostfwd=$HOSTFWD}"
+read -ra more <<< "${VM_ARGS:-}"
 
 exec "qemu-system-$ARCH" "${board[@]}" "${accel[@]}" -smp "${VM_CPUS:-4}" -m "${VM_MEM:-6144}" \
   "${fw[@]}" \
@@ -106,4 +109,4 @@ exec "qemu-system-$ARCH" "${board[@]}" "${accel[@]}" -smp "${VM_CPUS:-4}" -m "${
   -serial chardev:s0 \
   -monitor "unix:$VM_DIR/mon.sock,server,nowait" \
   -qmp "unix:$VM_DIR/qmp.sock,server,nowait" \
-  -pidfile "$VM_DIR/qemu.pid"
+  -pidfile "$VM_DIR/qemu.pid" "${more[@]}"

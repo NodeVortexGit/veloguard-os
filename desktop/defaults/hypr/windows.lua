@@ -71,16 +71,17 @@ hl.window_rule({
 })
 
 -- Frosted layers: the bar, the quick panel and notifications (swaync), the
--- "Hey Guard" pop-up, wofi menus and the lock screen
+-- "Hey Guard" and sound pop-ups, wofi menus and the lock screen
 -- blur what's behind them (only where they draw: ignore_alpha).
 for _, ns in ipairs({ "waybar", "swaync-control-center", "swaync-notification-window",
-                      "veloguard-quickpanel", "veloguard-voice", "swayosd", "wofi",
+                      "veloguard-quickpanel", "veloguard-voice", "veloguard-sound", "wofi",
                       "notifications", "logout_dialog" }) do
   hl.layer_rule({ name = "frost-" .. ns, match = { namespace = ns }, blur = true, ignore_alpha = 0.15 })
 end
--- The "Hey Guard" card slides out of the bar and back in by itself: a layer
--- fade on top would show it ghosting in and out of thin air.
-hl.layer_rule({ name = "voice-no-anim", match = { namespace = "veloguard-voice" }, no_anim = true })
+-- The "Hey Guard" card slides out of the bar and back in by itself, the sound's
+-- card out of the screen's lower edge: a layer fade on top would show them
+-- ghosting in and out of thin air.
+hl.layer_rule({ name = "cards-no-anim", match = { namespace = "^veloguard-(voice|sound)$" }, no_anim = true })
 
 -- Screen capture, allowed for the tools that are meant to (enforce_permissions
 -- is on in looknfeel.lua: anything else asks).

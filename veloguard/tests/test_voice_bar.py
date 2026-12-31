@@ -146,7 +146,7 @@ class TheButtonIsOnEveryBar(unittest.TestCase):
 
     def test_hyprland_doesnt_fade_the_card(self):
         lua = (DESKTOP / "defaults/hypr/windows.lua").read_text()
-        self.assertIn('match = { namespace = "veloguard-voice" }, no_anim = true', lua)
+        self.assertIn('match = { namespace = "^veloguard-(voice|sound)$" }, no_anim = true', lua)
 
     def test_picom_neither_fades_nor_dims_the_card(self):
         # i3: picom faded every window in as it mapped (the card's first
@@ -154,9 +154,11 @@ class TheButtonIsOnEveryBar(unittest.TestCase):
         # always got inactive-opacity 0.80 on top of its own 0.93
         conf = (DESKTOP / "defaults/picom/picom.conf").read_text()
         rules = conf.split("opacity-rule = [", 1)[1].split("];", 1)[0]
-        self.assertIn("\"100:name = 'VeloGuard voice'\"", rules)
         fades = conf.split("fade-exclude = [", 1)[1].split("];", 1)[0]
-        self.assertIn("\"name = 'VeloGuard voice'\"", fades)
+        for card, qml in (("voice", QML), ("sound", QML.with_name("SoundPopup.qml"))):
+            self.assertIn(f"\"100:name = 'VeloGuard {card}'\"", rules)
+            self.assertIn(f"\"name = 'VeloGuard {card}'\"", fades)
+            self.assertIn(f'title: "VeloGuard {card}"', qml.read_text())
 
 
 class TheCardHangsFromTheBar(unittest.TestCase):

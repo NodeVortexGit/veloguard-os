@@ -137,7 +137,7 @@
     "format-muted": "󰝟",
     "format-icons": { "headphone": "󰋋", "headset": "󰋎", "default": ["󰕿", "󰖀", "󰕾"] },
     "scroll-step": 5,
-    "on-click": "pavucontrol",
+    "on-click": "veloguard-sound show",
     "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
     "tooltip-format": "{desc} · {volume}%"
   },
@@ -145,8 +145,8 @@
     "format": "{icon}",
     "format-icons": ["󰃞", "󰃟", "󰃠"],
     "tooltip-format": "Brightness {percent}%",
-    "on-scroll-up": "brightnessctl s 5%+",
-    "on-scroll-down": "brightnessctl s 5%-"
+    "on-scroll-up": "veloguard-osd brightness up",
+    "on-scroll-down": "veloguard-osd brightness down"
   },
   "power-profiles-daemon": {
     "format": "{icon}",
