@@ -1,0 +1,14 @@
+[Unit]
+Description=VeloGuardOS: install the AI agents the installer had to postpone
+ConditionPathExists=/var/lib/veloguard/agents-pending
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/veloguard/provision/install-agents.sh --pending
+Restart=on-failure
+RestartSec=5min
+
+[Install]
+WantedBy=multi-user.target

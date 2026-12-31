@@ -1,11 +1,14 @@
 # VeloGuardOS provisioning — setup screen, local AI + GPU
 
+The `install-*.sh` steps below are Rust programs (`rust/tools/src/provision/`),
+each still found under its old name in `/opt/veloguard/provision/`.
+
 The installer lays the **infrastructure** (Ollama + the right GPU acceleration);
 the **setup screen** lets the user choose their AI plane — local or API — and is
 where keys and models get configured.
 
 ```bash
-sudo ./install-ai-stack.sh        # installs Ollama + GPU accel, then runs the wizard
+sudo /opt/veloguard/provision/install-ai-stack.sh        # installs Ollama + GPU accel, then runs the wizard
 ```
 
 ## The setup screen
@@ -132,20 +135,20 @@ make olddefconfig
 GPU drivers are modules so only your card loads; DRM core + virtio-gpu are
 built in so VeloGuardOS always reaches a graphical session (bare metal *or* VM).
 
-## 2. Userspace side — `install-desktop.sh`
+## 2. Userspace side
+
+The disc carries it, and the installer's Desktop page picks one. To change to
+another desktop later:
 
 ```bash
-sudo ./install-desktop.sh        # Arch (reference); other distros: install the
-                                 # Hyprland stack, then re-run to deploy config
+sudo /opt/veloguard/bin/veloguard-target desktop hyprland "$USER"   # or niri, i3, xfce, gnome, cosmic, cleanconfig
 ```
 
-An **Omarchy-derived Hyprland** desktop (see [`../../desktop/`](../../desktop/)):
-Hyprland + Waybar + mako + wofi + SDDM, PipeWire + WirePlumber, the Hyprland
-portal — curated, "like Arch", not a full DE. The script installs the package
-set from `desktop/packages.desktop`, deploys the config layer to
-`/usr/share/veloguard` + `/etc/skel`, installs the guard↔desktop helpers to
-`/usr/local/bin`, enables **SDDM**, and turns on PipeWire per user. The guard is
-wired into the bar (a Waybar 🛡 module) and a `Super+Shift+G` menu.
+The default is an **Omarchy-derived Hyprland** desktop (see
+[`../../desktop/`](../../desktop/)): Hyprland + Waybar + mako + wofi + SDDM,
+PipeWire + WirePlumber, the Hyprland portal — curated, "like Arch", not a full
+DE. The guard is wired into the bar (a Waybar 🛡 module) and a `Super+Shift+G`
+menu.
 
 ## Why this stack suits a *security* OS
 
@@ -225,7 +228,7 @@ works via SIMPLEDRM today; the dedicated Asahi GPU driver isn't upstream yet.
 ## 2. Userspace side — `install-firmware-codecs.sh`
 
 ```bash
-sudo ./install-firmware-codecs.sh    # firmware + microcode + VA-API + codecs
+sudo /opt/veloguard/provision/install-firmware-codecs.sh    # firmware + microcode + VA-API + codecs
 ```
 
 - **`linux-firmware` + SOF firmware** — the blobs Wi-Fi/GPU/Bluetooth/audio
@@ -253,7 +256,7 @@ binfmt_misc) is in `kernel/veloguardos-base.config`; userspace is two scripts.
 ## Enable the runtimes — `install-app-formats.sh`
 
 ```bash
-sudo ./install-app-formats.sh
+sudo /opt/veloguard/provision/install-app-formats.sh
 ```
 
 Installs **Flatpak** (+ Flathub), **Snap** (snapd), **AppImage** support (FUSE +

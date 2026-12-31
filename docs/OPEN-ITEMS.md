@@ -162,7 +162,7 @@ are the *server path*, in this order:
 4. agent plugin connect (`desktop/bin/veloguard-agent-connect`) and the agent
    sandbox (bwrap);
 5. the voice daemon (sherpa-onnx ships an aarch64 wheel —
-   `veloguard/provision/install-voice.sh` still to check on the Pi).
+   `rust/tools/src/provision/voice.rs` still to check on the Pi).
 
 The Pi 5 boots through its own firmware (no UEFI by default): an SD/NVMe image
 with Arch Linux ARM's Raspberry Pi kernel, not the generic UEFI ISO. A
@@ -187,7 +187,7 @@ Two things the Pi will hit (reported by the owner's agent from its own box):
 
 **Already there:** kernel config fragments validated on arm64 (README: 72
 symbols), `veloguard/bin/veloguard-kernel-sync --arch arm64`, Firecracker image
-fetch keyed on `uname -m` (`veloguard/provision/install-sandbox.sh`).
+fetch keyed on `uname -m` (`rust/tools/src/provision/sandbox.rs`).
 
 **Packages** (checked 2026-12-05 against Arch Linux ARM `core/extra/alarm/aur`
 for aarch64): of the 48 in `iso/packages.extra` only **`openai-codex`** is
@@ -221,7 +221,7 @@ in both PKGBUILDs). VM flavour (`iso/flavours/vm/packages.add`):
   Tests: `rust/tests/updater.rs`; format in
   `veloguard/keys/SIGNING.md`. Still x86-only: the build-from-source path's
   `x86_64_defconfig` (`apply_kernel`).
-- Firmware/microcode: `veloguard/provision/install-firmware-codecs.sh`
+- Firmware/microcode: `rust/tools/src/provision/firmware_codecs.rs`
   (`intel-ucode amd-ucode`), `calamares-target-cleanup.sh` (removes x86 bits —
   harmless on ARM but check the list).
 - CI: `.github/workflows/build-iso.yml` runs on `ubuntu-latest`; add a job on

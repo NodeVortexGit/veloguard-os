@@ -424,15 +424,16 @@ fn desktop(cfg: &Config, r: &Runner, target: &Path) -> Res<()> {
 
 fn queue(cfg: &Config, r: &Runner, target: &Path) -> Res<()> {
     let p = |s: &str| format!("{PROVISION}/{s}");
-    let mut args: Vec<String> = vec![p("install-agents.sh"), "--queue-only".into(), "--user".into(), cfg.user.name.clone()];
+    // (the provisioning steps are programs, not shell scripts: run by their paths)
+    let mut args: Vec<String> = vec!["--queue-only".into(), "--user".into(), cfg.user.name.clone()];
     args.push("--prompt-b64".into());
     args.push(cfg.prompt_b64.clone().unwrap_or_else(|| "none".into()));
     args.extend(cfg.agents.iter().cloned());
     let a: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    if let Err(e) = r.chroot(target, "bash", &a, &[]) {
+    if let Err(e) = r.chroot(target, &p("install-agents.sh"), &a, &[]) {
         r.note(&format!("AI agents: {e}"));
     }
-    if let Err(e) = r.chroot(target, "bash", &[&p("install-default-apps.sh"), "--queue-only", &cfg.user.name], &[]) {
+    if let Err(e) = r.chroot(target, &p("install-default-apps.sh"), &["--queue-only", &cfg.user.name], &[]) {
         r.note(&format!("default apps: {e}"));
     }
     // the sandbox tiers + ClamAV's database: veloguard-sandbox-pending.service

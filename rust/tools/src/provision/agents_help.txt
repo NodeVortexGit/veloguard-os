@@ -1,0 +1,24 @@
+install-agents.sh — the AI coding agents VeloGuard can use as its brain
+(agent plugins, /usr/share/veloguard/agents/plugins): Claude Code, Codex,
+Kimi Code, Hermes Agent, OpenClaw. Run by the installer (Calamares, in the
+target chroot) for the new account; also the way to add one later:
+
+  sudo install-agents.sh [--user NAME] [AGENT...]      # default: claude-code codex kimi
+  sudo install-agents.sh --user NAME all | none          # all five / nothing
+  sudo install-agents.sh --user NAME --prompt-b64 B64 …  # + your standing
+                   instructions for the agent (base64 UTF-8; the installer's
+                   AI agents page) → ~/.config/veloguard/system-prompt.md
+  veloguard-agent install codex                         # same, with an Approve click
+  install-agents.sh --pending                           # first boot: finish the rest
+  install-agents.sh --queue-only --user U [agents…]      # queue them all for the first online boot
+
+Where each one comes from — the vendor's own channel, nothing repackaged:
+  claude-code  Anthropic's native installer    → ~/.local/bin/claude (self-updating)
+  codex        Arch [extra] openai-codex       → /usr/bin/codex
+  kimi         npm @moonshot-ai/kimi-code      → ~/.local/bin/kimi (Kimi Code; the
+               old PyPI kimi-cli is unmaintained, and the vendor's own download
+               host isn't reachable from everywhere — npm is their listed fallback)
+  hermes       Nous Research's install.sh      → ~/.hermes, ~/.local/bin/hermes
+  openclaw     npm openclaw (user prefix)      → ~/.local/bin/openclaw
+Third-party installers and npm/uv run as THE USER, never as root; only the
+distro packages (pacman) are installed as root. Then VeloGuard's plugin goes

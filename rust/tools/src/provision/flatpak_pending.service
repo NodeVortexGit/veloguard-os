@@ -1,0 +1,14 @@
+[Unit]
+Description=VeloGuardOS: install default apps the installer had to postpone
+ConditionPathExists=/var/lib/veloguard/flatpak-pending
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/veloguard/flatpak-pending
+Restart=on-failure
+RestartSec=2min
+
+[Install]
+WantedBy=multi-user.target

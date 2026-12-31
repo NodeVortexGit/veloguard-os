@@ -1,8 +1,7 @@
 # VeloGuardOS desktop stack — Omarchy-style Hyprland, from OFFICIAL Arch repos plus
 # our own compositor package (no AUR, so the ISO stays hermetic). Single source of truth: appended to the
-# archiso package list by iso/build.sh and installed by
-# veloguard/provision/install-desktop.sh. One package per line; '#' comments and
-# blank lines are ignored by consumers.
+# archiso package list by iso/build.sh. One package per line; '#' comments and
+# blank lines are ignored.
 
 # Wayland compositor + session. The compositor is NodeVortex's Hyprland fork
 # (Hyprland 0.57.2 + a cursor per pointer device): it provides/conflicts

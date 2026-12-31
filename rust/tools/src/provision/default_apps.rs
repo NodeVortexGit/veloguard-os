@@ -1,0 +1,166 @@
+//! veloguard-install-default-apps — the default application set: Brave (not
+//! Firefox), Tor Browser, Discord, Dolphin, Viber, ZapZap, LibreOffice,
+//! Transmission, GNOME Software, Waydroid — mostly Flatpaks, so they're the
+//! same on any base distro.
+//!   sudo install-default-apps.sh [--queue-only] [USER]
+//! The installer passes the new account.
+
+use super::{Step, boot_unit, check, exists_user, file, first_person, hush, install, mkdirs, must, need_root, pipe, say, strike, warn};
+use crate::{cmd, files};
+
+const FLATPAKS: [&str; 7] = [
+    "com.brave.Browser", // the default browser
+    "com.discordapp.Discord",
+    "org.kde.dolphin", // the file manager
+    "com.viber.Viber",
+    "com.rtosta.zapzap", // ZapZap — WhatsApp client
+    "org.libreoffice.LibreOffice",
+    "com.transmissionbt.Transmission",
+];
+const PENDING: &str = "/var/lib/veloguard/flatpak-pending";
+
+/// Run a program as the desktop user (defaults are per-user, not root).
+fn as_user(user: &str, argv: &[&str]) -> i32 {
+    let uid = files::account(user).map(|a| a.uid.to_string()).unwrap_or_default();
+    let runtime = format!("XDG_RUNTIME_DIR=/run/user/{uid}");
+    hush(&[&["sudo", "-u", user, "env", &runtime], argv].concat())
+}
+
+/// What isn't installed yet is picked up by veloguard-flatpak-pending.service.
+fn queue() -> Step {
+    mkdirs("/var/lib/veloguard")?;
+    file(PENDING, std::fs::write(PENDING, FLATPAKS.map(|a| format!("{a}\n")).concat()))?;
+    install("/usr/local/lib/veloguard/flatpak-pending", include_bytes!("flatpak_pending.sh"), 0o755)?;
+    boot_unit("veloguard-flatpak-pending.service", include_str!("flatpak_pending.service"))
+}
+
+/// One app per transaction: a single failure used to take the whole set with it.
+/// Apps with "extra data" (Viber) unpack it in bubblewrap, which can't start in
+/// the installer's chroot: those are left for the first online boot.
+fn flatpaks() -> Step {
+    say("installing Flatpak apps (Brave, Discord, Dolphin, Viber, ZapZap, LibreOffice, Transmission)…");
+    // queued first, struck off as they land: a step stopped at the installer's time limit loses nothing
+    queue()?;
+    let mut failed = Vec::new();
+    for app in FLATPAKS {
+        if cmd::run(&["flatpak", "install", "-y", "--noninteractive", "--system", "flathub", app]) == 0 {
+            strike(PENDING, app);
+        } else {
+            failed.push(app);
+        }
+    }
+    if failed.is_empty() {
+        let _ = std::fs::remove_file(PENDING);
+        let _ = std::fs::remove_file("/etc/systemd/system/multi-user.target.wants/veloguard-flatpak-pending.service");
+    } else {
+        warn(&format!("not installed yet: {} — will be installed on the first online boot", failed.join(" ")));
+    }
+    Ok(())
+}
+
+/// Install these with whichever package manager there is (dnf, apt-get, pacman).
+fn package(dnf: &[&str], apt: &[&str], pacman: &[&str]) -> Step {
+    if cmd::have("dnf") {
+        must(&[&["dnf", "install", "-y"], dnf].concat())
+    } else if cmd::have("apt-get") {
+        must(&[&["apt-get", "install", "-y"], apt].concat())
+    } else if cmd::have("pacman") {
+        must(&[&["pacman", "-S", "--noconfirm", "--needed"], pacman].concat())
+    } else {
+        Ok(())
+    }
+}
+
+fn ensure_flatpak() -> Step {
+    if !cmd::have("flatpak") {
+        if cmd::have("dnf") {
+            must(&["dnf", "install", "-y", "flatpak"])?;
+        } else if cmd::have("apt-get") {
+            // (a failed update goes on: the next step says what is wrong)
+            if cmd::run(&["apt-get", "update"]) == 0 { must(&["apt-get", "install", "-y", "flatpak"])?; }
+        } else if cmd::have("pacman") {
+            must(&["pacman", "-S", "--noconfirm", "--needed", "flatpak"])?;
+        }
+    }
+    // the repo file, not a .flatpakref: the old flathub.flatpakref URL is a 404
+    must(&["flatpak", "remote-add", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"])
+}
+
+fn waydroid() -> Step {
+    if cmd::have("waydroid") {
+        say("waydroid already present");
+        return Ok(());
+    }
+    if cmd::have("apt-get") {
+        say("installing Waydroid (Android container)…");
+        if pipe(&["curl", "-fsSL", "https://repo.waydro.id"], &["bash"]) != (0, 0) {
+            warn("waydroid repo add failed");
+            return Ok(());
+        }
+        must(&["apt-get", "install", "-y", "waydroid"])?;
+    } else if cmd::have("dnf") {
+        warn("Waydroid on Fedora: enable COPR  → sudo dnf copr enable aleasto/waydroid && sudo dnf install waydroid");
+    } else if cmd::have("pacman") {
+        warn("Waydroid on Arch: install 'waydroid' from the AUR (e.g. yay -S waydroid)");
+    }
+    if cmd::have("waydroid") { say("Waydroid installed — first run: 'waydroid init' (downloads ~1GB Android image)"); }
+    Ok(())
+}
+
+/// The distribution's torbrowser-launcher (it fetches the browser from the Tor
+/// Project and checks its signature); else the same launcher from Flathub.
+fn tor_browser() {
+    if cmd::have("torbrowser-launcher") { return say("Tor Browser launcher already present"); }
+    say("installing the Tor Browser launcher…");
+    let native = [("pacman", &["-S", "--noconfirm", "--needed"][..]), ("dnf", &["install", "-y"]), ("apt-get", &["install", "-y"])]
+        .into_iter().find(|(manager, _)| cmd::have(manager));
+    if native.is_some_and(|(manager, args)| cmd::run(&[&[manager], args, &["torbrowser-launcher"]].concat()) == 0) { return; }
+    if cmd::run(&["flatpak", "install", "-y", "--noninteractive", "--system", "flathub", "org.torproject.torbrowser-launcher"]) != 0 {
+        warn("Tor Browser not installed — sudo pacman -S torbrowser-launcher");
+    }
+}
+
+/// Brave as the browser, Dolphin as the file manager.
+fn defaults(user: &str) {
+    say(&format!("setting Brave as the default browser, Dolphin as the file manager (for {user})…"));
+    if as_user(user, &["xdg-settings", "set", "default-web-browser", "com.brave.Browser.desktop"]) != 0 {
+        warn("set Brave default manually in Settings");
+    }
+    as_user(user, &["xdg-mime", "default", "org.kde.dolphin.desktop", "inode/directory"]);
+    as_user(user, &["xdg-mime", "default", "com.brave.Browser.desktop", "x-scheme-handler/https", "x-scheme-handler/http"]);
+}
+
+/// The account the defaults are for: the one given, sudo's, else the first person.
+fn who(given: &str) -> Result<String, i32> {
+    let mut user = if given.is_empty() { cmd::env_or("SUDO_USER", "") } else { given.into() };
+    if !exists_user(&user) { user = first_person(); }
+    if !user.is_empty() { return Ok(user); }
+    std::env::var("USER").or_else(|_| {
+        warn("no desktop account found — pass its name");
+        check(1).map(|()| String::new())
+    })
+}
+
+pub fn main(args: &[String]) -> Step {
+    need_root("run as root (sudo)")?;
+    let queue_only = args.first().is_some_and(|a| a == "--queue-only");
+    let user = who(args.get(usize::from(queue_only)).map_or("", String::as_str))?;
+    if queue_only {
+        // the fast installer: the first online boot installs the apps and sets the defaults
+        queue()?;
+        let marker = "/var/lib/veloguard/flatpak-defaults";
+        file(marker, std::fs::OpenOptions::new().create(true).append(true).open(marker).and_then(|f| f.set_modified(std::time::SystemTime::now())))?;
+        say(&format!("default apps queued for the first online boot: {}", FLATPAKS.join(" ")));
+        return Ok(());
+    }
+    ensure_flatpak()?;
+    flatpaks()?;
+    // native: GNOME Software (+ its Flatpak plugin)
+    package(&["gnome-software"], &["gnome-software", "gnome-software-plugin-flatpak"], &["gnome-software"])?;
+    tor_browser();
+    waydroid()?;
+    defaults(&user);
+    say("Done. Default apps installed; Brave is the default browser.");
+    say("GNOME Nautilus stays available too; Dolphin is the default file manager.");
+    Ok(())
+}
