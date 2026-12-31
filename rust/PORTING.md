@@ -6,7 +6,7 @@ Layout (one workspace):
 |-------|----------------|
 | `rust/` (`src/`) | the guard: `veloguard` (the command, `src/cli.rs`), `veloguard-mcp`, `veloguard-check` (the command guard), `veloguard-hook` (agents' hooks), `veloguard-integrity`, `veloguard-elevate-root` |
 | `voice/` | `veloguard-voiced`, the "Hey Guard" daemon |
-| `tools/` | `veloguard-tools`: the small helpers, one program under many names (a new one: its file, its line in `main.rs`, its name in `iso/install-tree.sh`, section 6a) |
+| `tools/` | `veloguard-tools`: every small helper, one program under many names, in groups (`guard/`, `desktop/`, `session/`, `system/`, `provision/`). A new one: its file and its line in the group's `TOOLS` (name, the links that lead to it, what it does); `iso/install-tree.sh` reads the links from the archive. One that a polkit rule lets run as root without a password goes into `src/bin/` and `ALONE` instead: polkit sees the program a link leads to, so a rule for the shared one would open them all |
 | `hw/` | `veloguard-hwplan`: which driver and firmware packages this machine needs |
 | `fleet/` | `veloguard-fleet` |
 | `ask/`, `installer-gui/` | `veloguard-ask` (the approval dialog) and the installer's window, both GTK 4 |

@@ -16,7 +16,9 @@ from pathlib import Path
 from tests.programs import REPO, program
 
 PROGRAMS = {"veloguard", "veloguard-tools", "veloguard-check", "veloguard-integrity", "veloguard-mcp", "veloguard-hwplan", "veloguard-fleet",
-            "veloguard-hook", "veloguard-elevate-root", "veloguard-voiced"}
+            "veloguard-hook", "veloguard-elevate-root", "veloguard-voiced",
+            # programs of their own because a polkit rule names them
+            "veloguard-vpn", "veloguard-wifi-trust", "veloguard-arm-offline-update", "veloguard-session-switch"}
 
 
 class Prebuilt(unittest.TestCase):
