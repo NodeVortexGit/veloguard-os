@@ -6,6 +6,8 @@ Documentation=file:///opt/veloguard/README.md
 # what's shipped changed, so most logins this does nothing. A person's session
 # only, as with the watch.
 ConditionUser=!@system
+# GDM's login screen runs as throwaway users outside systemd's idea of "system"
+ConditionGroup=!gdm
 
 [Service]
 # Off the login path: exec (not oneshot) lets default.target be reached at
