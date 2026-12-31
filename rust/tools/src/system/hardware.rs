@@ -6,7 +6,7 @@
 //!
 //! Each step runs as a process of its own, so one failing (or irrelevant) never
 //! stops the rest; what they print goes to the log. Exit 75: the upgrade failed
-//! (offline?), so the service isn't marked done and tries again at the next boot.
+//! (offline?), so the service isn't marked done and tries again later.
 //!
 //! Environment: VELOGUARD_HW_LOG, VELOGUARD_HW_USER, VELOGUARD_HW_OFFLINE=1 (the
 //! installer: no network), VELOGUARD_HW_SKIP_INITRAMFS=1, VELOGUARD_INPUT_GROUP=1,
@@ -163,7 +163,7 @@ fn all() -> i32 {
 }
 
 /// Drivers come from the network, so offline (no Wi-Fi yet, or its driver is what's
-/// missing) means: try again at the next boot, don't stamp this run as done.
+/// missing) means: try again later, don't stamp this run as done.
 fn upgrade(log: &Log, offline: bool) -> bool {
     // a lock with no pacman running is left from a killed run (power loss, a timeout
     // mid-transaction) and would block every package operation forever
@@ -178,9 +178,9 @@ fn upgrade(log: &Log, offline: bool) -> bool {
     // Keyring first (the one sanctioned partial update): the disc's predates every
     // packager who joined since. Then a FULL -Syu, never a bare -Sy: that is a partial
     // upgrade, and DKMS needs headers matching the kernel that's actually installed.
-    log.program(&["pacman", "-Sy", "--noconfirm", "--needed", "archlinux-keyring"]);
-    if log.program(&["pacman", "-Syu", "--noconfirm"]) != 0 {
-        log.say("system sync/upgrade failed (offline?) — will retry on next boot");
+    cmd::pacman(|| log.program(&["pacman", "-Sy", "--noconfirm", "--needed", "archlinux-keyring"]));
+    if cmd::pacman(|| log.program(&["pacman", "-Syu", "--noconfirm"])) != 0 {
+        log.say("system sync/upgrade failed (offline?) — will retry");
         return false;
     }
     true

@@ -229,7 +229,7 @@ pub fn bcm43xx(_: &[String]) -> i32 {
     }
     // broadcom-wl conflicts with -dkms: swapped in ONE transaction (--ask 4 accepts
     // the removal), so a failed install can't leave the machine with neither
-    cmd::run(&["pacman", "-S", "--noconfirm", "--needed", "--ask", "4", wl])
+    cmd::pacman(|| cmd::run(&["pacman", "-S", "--noconfirm", "--needed", "--ask", "4", wl]))
 }
 
 /// Power, thermals and sensors, only where the probe says laptop.

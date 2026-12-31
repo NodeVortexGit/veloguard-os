@@ -17,13 +17,13 @@ pub fn add(packages: &[&str]) -> bool {
     let (repo, aur): (Vec<&str>, Vec<&str>) = missing.into_iter().partition(|p| cmd::ok(&["pacman", "-Si", p]));
     let mut ok = true;
     if !repo.is_empty() {
-        ok = cmd::run(&[&["pacman", "-S", "--noconfirm", "--needed"], &repo[..]].concat()) == 0;
+        ok = cmd::pacman(|| cmd::run(&[&["pacman", "-S", "--noconfirm", "--needed"], &repo[..]].concat())) == 0;
     }
     if !aur.is_empty() {
         // AUR helpers refuse root: they build as the desktop user
         let user = cmd::env_or("VELOGUARD_HW_USER", "veloguard");
         let built = ["yay", "paru"].into_iter().find(|h| cmd::have(h))
-            .is_some_and(|helper| cmd::run(&[&["sudo", "-u", &user, helper, "-S", "--noconfirm", "--needed"], &aur[..]].concat()) == 0);
+            .is_some_and(|helper| cmd::pacman(|| cmd::run(&[&["sudo", "-u", &user, helper, "-S", "--noconfirm", "--needed"], &aur[..]].concat())) == 0);
         if !built {
             eprintln!("vg-hardware: not in the enabled repos (no AUR helper): {}", aur.join(" "));
             ok = false;

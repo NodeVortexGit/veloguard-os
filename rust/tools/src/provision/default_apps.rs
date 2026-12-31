@@ -88,7 +88,7 @@ fn package(dnf: &[&str], apt: &[&str], pacman: &[&str]) -> Step {
     } else if cmd::have("apt-get") {
         must(&[&["apt-get", "install", "-y"], apt].concat())
     } else if cmd::have("pacman") {
-        must(&[&["pacman", "-S", "--noconfirm", "--needed"], pacman].concat())
+        check(cmd::pacman(|| cmd::run(&[&["pacman", "-S", "--noconfirm", "--needed"], pacman].concat())))
     } else {
         Ok(())
     }
@@ -102,7 +102,7 @@ fn ensure_flatpak() -> Step {
             // (a failed update goes on: the next step says what is wrong)
             if cmd::run(&["apt-get", "update"]) == 0 { must(&["apt-get", "install", "-y", "flatpak"])?; }
         } else if cmd::have("pacman") {
-            must(&["pacman", "-S", "--noconfirm", "--needed", "flatpak"])?;
+            check(cmd::pacman(|| cmd::run(&["pacman", "-S", "--noconfirm", "--needed", "flatpak"])))?;
         }
     }
     // the repo file, not a .flatpakref: the old flathub.flatpakref URL is a 404
@@ -137,7 +137,10 @@ fn tor_browser() {
     say("installing the Tor Browser launcher…");
     let native = [("pacman", &["-S", "--noconfirm", "--needed"][..]), ("dnf", &["install", "-y"]), ("apt-get", &["install", "-y"])]
         .into_iter().find(|(manager, _)| cmd::have(manager));
-    if native.is_some_and(|(manager, args)| cmd::run(&[&[manager], args, &["torbrowser-launcher"]].concat()) == 0) { return; }
+    if let Some((manager, args)) = native {
+        let install = [&[manager][..], args, &["torbrowser-launcher"]].concat();
+        if cmd::pacman(|| cmd::run(&install)) == 0 { return; }
+    }
     if cmd::run(&["flatpak", "install", "-y", "--noninteractive", "--system", "flathub", "org.torproject.torbrowser-launcher"]) != 0 {
         warn("Tor Browser not installed — sudo pacman -S torbrowser-launcher");
     }

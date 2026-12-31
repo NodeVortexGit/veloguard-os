@@ -128,7 +128,8 @@ pub fn main(_: &[String]) -> Step {
         return Err(1);
     };
     // the microphone comes through PipeWire's PulseAudio side (parecord), else ALSA
-    if cmd::have("pacman") && !cmd::ok(&["pacman", "-S", "--noconfirm", "--needed", "libpulse", "alsa-utils", "libarchive"]) {
+    let sound = ["pacman", "-S", "--noconfirm", "--needed", "libpulse", "alsa-utils", "libarchive"];
+    if cmd::have("pacman") && cmd::pacman(|| i32::from(!cmd::ok(&sound))) != 0 {
         warn("couldn't add libpulse/alsa-utils — the listener needs parecord or arecord");
     }
 

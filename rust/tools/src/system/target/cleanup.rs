@@ -70,6 +70,8 @@ fn live_session() {
     rm("/etc/dconf/db/local.d/90-veloguard-live");
     let units = ["pacman-init.service", "choose-mirror.service", "veloguard-live-user.service", "reflector.service", "reflector.timer",
                  "etc-pacman.d-gnupg.mount", "livecd-talk.service", "livecd-alsa-unmuter.service", "veloguard-hwprobe.service",
+                 // offline it would hold every timer back that wants the right time
+                 "systemd-time-wait-sync.service",
                  "cloud-config.service", "cloud-final.service", "cloud-init-local.service", "cloud-init-main.service", "cloud-init-network.service"];
     let system = "/etc/systemd/system";
     let wants: Vec<String> = fs::read_dir(system).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned())

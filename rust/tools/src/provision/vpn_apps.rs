@@ -67,7 +67,7 @@ pub fn main(args: &[String]) -> Step {
         let mut argv = vec!["timeout", "-s", "INT", "-k", "30", "900", "pacman", "-S", "--noconfirm", "--needed"];
         if !headless { argv.push("proton-vpn-gtk-app"); }
         argv.push("proton-vpn-cli");
-        if cmd::run(&argv) == 0 {
+        if cmd::pacman(|| cmd::run(&argv)) == 0 {
             say(&format!("{app}: ready"));
         } else {
             warn(&format!("{app}: not installed"));

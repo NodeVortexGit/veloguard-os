@@ -31,7 +31,7 @@ fn light() -> Step {
             // (a failed update goes on: the tiers below say what there is)
             if privileged(&["apt-get", "update"]) { must_privileged(&["apt-get", "install", "-y", "bubblewrap"])?; }
         } else if cmd::have("pacman") {
-            must_privileged(&["pacman", "-S", "--noconfirm", "--needed", "bubblewrap"])?;
+            check(cmd::pacman(|| cmd::run(&cmd::as_root(&["pacman", "-S", "--noconfirm", "--needed", "bubblewrap"]))))?;
         } else {
             warn("install 'bubblewrap' manually");
         }
@@ -214,7 +214,9 @@ fn keep(work: &Path, kernel: &str, rootfs: &str) -> Step {
 /// kernel + Ubuntu rootfs, with VeloGuard's /vg-init added.
 fn firecracker() -> Step {
     say("installing Firecracker + the detonation VM for the 'vm' tier…");
-    if cmd::have("pacman") { privileged(&["pacman", "-S", "--noconfirm", "--needed", "firecracker", "squashfs-tools", "e2fsprogs"]); }
+    if cmd::have("pacman") {
+        cmd::pacman(|| cmd::run(&cmd::as_root(&["pacman", "-S", "--noconfirm", "--needed", "firecracker", "squashfs-tools", "e2fsprogs"])));
+    }
     if !cmd::have("firecracker") {
         warn("firecracker isn't installed — the vm tier stays off");
         return Ok(());

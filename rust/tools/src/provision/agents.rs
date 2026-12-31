@@ -144,7 +144,9 @@ impl User {
 }
 
 /// The distro's own packages, as root.
-fn packages(names: &[&str]) -> bool { cmd::run(&[&TIMEOUT[..], &["pacman", "-S", "--noconfirm", "--needed"], names].concat()) == 0 }
+fn packages(names: &[&str]) -> bool {
+    cmd::pacman(|| cmd::run(&[&TIMEOUT[..], &["pacman", "-S", "--noconfirm", "--needed"], names].concat())) == 0
+}
 
 /// The queue: who it is for, then an agent a line.
 fn queued(text: &str) -> (String, Vec<String>) {

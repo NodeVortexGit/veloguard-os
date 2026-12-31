@@ -36,6 +36,23 @@ fn complain(program: &OsStr, e: &std::io::Error) {
     eprintln!("{}: {why}", program.to_string_lossy());
 }
 
+/// A package operation (its exit code), when it's its turn: pacman gives up at once while another
+/// one holds its database, and on the first boot several of ours start together.
+/// (A lock without a running pacman is left from a killed one; pacman says what to do.)
+pub fn pacman(operation: impl Fn() -> i32) -> i32 {
+    let busy = || std::path::Path::new("/var/lib/pacman/db.lck").exists() && ok(&["pgrep", "-x", "pacman"]);
+    let mut told = false;
+    loop {
+        while busy() {
+            if !told { eprintln!("waiting for another package operation to finish…") }
+            told = true;
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        let code = operation();
+        if code == 0 || !busy() { return code }
+    }
+}
+
 /// `argv… >/dev/null 2>&1`: did it succeed?
 pub fn ok<S: AsRef<OsStr>>(argv: &[S]) -> bool { code(command(argv).stdout(Stdio::null()).stderr(Stdio::null()).status()) == 0 }
 

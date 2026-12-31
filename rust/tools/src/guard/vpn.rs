@@ -661,7 +661,8 @@ fn app_command(app: &str, what: &str) -> Done {
         "install" => {
             // the official app and CLI, both in Arch's own repos; the keyring keeps
             // the sign-in (SDDM's PAM unlocks it at login)
-            need(&["pacman", "-S", "--noconfirm", "--needed", "proton-vpn-gtk-app", "proton-vpn-cli", "gnome-keyring"])?;
+            let wanted = ["pacman", "-S", "--noconfirm", "--needed", "proton-vpn-gtk-app", "proton-vpn-cli", "gnome-keyring"];
+            match cmd::pacman(|| privileged(&wanted)) { 0 => (), rc => return Err(rc) }
             say(&format!("{} app installed — sign in once: veloguard-vpn app {app} open", label(app)));
             Ok(())
         }

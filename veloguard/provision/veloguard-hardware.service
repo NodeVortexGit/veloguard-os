@@ -15,14 +15,18 @@ ConditionKernelCommandLine=!archisobasedir
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/bin/veloguard-hardware
-# Only stamped when the run succeeds; veloguard-hardware exits 75 when offline so the
-# drivers are retried on the next boot instead of being skipped forever.
+# Only stamped when the run succeeds. 75 is "no network" (Wi-Fi not set up yet, say):
+# tried again after a while, and at every boot until it has worked.
 ExecStartPost=/usr/bin/bash -c 'mkdir -p /var/lib/veloguard && touch /var/lib/veloguard/.hardware-done'
 # A first-boot full upgrade + DKMS builds — and, after an offline install, the
 # chosen desktop (Clean Config builds from source) — take a while on slow
 # links. Nothing waits on this unit (it isn't ordered before any target), and
 # a timeout here would kill pacman mid-transaction.
 TimeoutStartSec=3h
+RestartForceExitStatus=75
+RestartSec=1min
+RestartSteps=5
+RestartMaxDelaySec=30min
 
 [Install]
 WantedBy=multi-user.target
