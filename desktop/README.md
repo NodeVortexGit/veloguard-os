@@ -192,7 +192,8 @@ moment, only the level.
   next output. In a terminal: `veloguard-sound list`, `veloguard-sound use buds`.
 - **What counts as new**: anything that is plugged in, connected or switched on after
   login. Not: a monitor that only slept, what comes back with the computer's own sleep,
-  S/PDIF sockets, and the headphone sockets of game controllers and microphones.
+  and S/PDIF sockets. The headphone socket of a game controller or a microphone is a
+  tile like any other, but it only plays when you pick it.
 - `veloguard-sound watch` (user service `veloguard-sound`, started with the sound
   server) does it on every desktop and writes `$XDG_RUNTIME_DIR/veloguard/sound.json`,
   which the pop-ups read. The card is `quickshell/veloguard/SoundPopup.qml`. On GNOME

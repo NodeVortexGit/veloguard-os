@@ -30,6 +30,9 @@ Scope {
     property string note: ""
     property bool hovered: false
     property bool dragging: false
+    // on the screen: a slow machine can take a second for a window's first
+    // frame, and neither the rise nor the time to read it may be lost to that
+    property bool drawn: false
 
     // ── the outputs, as the sound service writes them ───────────────────
     property var outputs: []
@@ -60,7 +63,8 @@ Scope {
         if (news && !(d.why === "switched" && shell.open))
             changer(d.why === "connected" ? "connected" : d.why === "gone" ? d.what + " disconnected" : "")
     }
-    Timer { id: unconfirmed; interval: 4000; onTriggered: s.pending = "" }
+    // (longer than veloguard-sound waits for a device that takes its time)
+    Timer { id: unconfirmed; interval: 6000; onTriggered: s.pending = "" }
     function use(id) {
         pending = id
         unconfirmed.restart()
@@ -132,7 +136,8 @@ Scope {
     function stay() { if (away.running) away.restart() }
     Timer {
         id: away
-        interval: s.face === "outputs" ? 6000 : 1600
+        // (not drawn after a minute: there's no screen; don't pop up when one comes)
+        interval: !s.drawn ? 60000 : s.face === "outputs" ? 6000 : 1600
         running: s.shown && !s.hovered && !s.dragging
         onTriggered: s.hide()
     }
@@ -236,12 +241,23 @@ Scope {
         readonly property bool choosing: s.face === "outputs"
 
         onWantChanged: show(want)
+        onPresentChanged: s.drawn = false
         Component.onCompleted: if (want) show(true)
+        Connections {
+            target: c.Window.window
+            // (always listening: the first frame can come before a binding here would know of the window,
+            // and while nothing moves there is no second)
+            function onFrameSwapped() {
+                if (s.drawn || !c.present) return
+                s.drawn = true
+                if (c.want) c.show(true)
+            }
+        }
         function show(on) {
             if (on) {
                 leave.stop()
                 if (!present) { out = 0; present = true }
-                if (out < 1 && !enter.running) enter.start()
+                if (s.drawn && out < 1 && !enter.running) enter.start()
             } else {
                 enter.stop()
                 if (present) leave.start()
@@ -356,7 +372,7 @@ Scope {
                     anchors.baseline: title.baseline
                     x: title.x + title.width + 8
                     width: Math.min(implicitWidth, title.room - title.width - 8)
-                    text: s.note; textFormat: Text.PlainText; color: s.shell.muted; elide: Text.ElideRight; font.pixelSize: 12
+                    text: s.note; textFormat: Text.PlainText; color: s.shell.muted; elide: Text.ElideRight; font.pixelSize: 11
                 }
                 Rectangle {
                     x: 42; y: 27

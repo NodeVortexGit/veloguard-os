@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 use std::os::unix::fs::DirBuilderExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -101,6 +101,8 @@ struct Output {
     off: bool,
     /// a socket that's usually empty, on something that isn't there for listening: a game controller's, a microphone's
     aside: bool,
+    /// the session manager's own ranking (0: its sink plays on another port now)
+    rank: u64,
 }
 
 /// For the pop-ups and the TV's Sound page.
@@ -178,12 +180,12 @@ fn outputs(cards: &Value, sinks: &Value, default: &str) -> Vec<Output> {
             };
             let card_name = text(&card["name"]);
             let sink = sink_of(sinks, card, port);
+            let plays = sink.is_some_and(|s| bus == "bluetooth" || array(&s["ports"]).is_empty() || s["active_port"] == port.as_str());
             all.push(Output {
                 id: if bus == "bluetooth" { card_name.into() } else { format!("{card_name} {port}") },
                 kind: kind(bus, &name, kind_of, true),
                 name,
-                active: sink.is_some_and(|s| s["name"] == default
-                    && (bus == "bluetooth" || array(&s["ports"]).is_empty() || s["active_port"] == port.as_str())),
+                active: plays && sink.is_some_and(|s| s["name"] == default),
                 card: card_name.into(),
                 port: (*port).clone(),
                 sink: sink.map_or("", |s| text(&s["name"])).into(),
@@ -193,6 +195,7 @@ fn outputs(cards: &Value, sinks: &Value, default: &str) -> Vec<Output> {
                 sure: p["availability"] == "available",
                 off,
                 aside: bus == "usb" && desc.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "microphone" | "mic")),
+                rank: sink.filter(|_| plays).and_then(|s| text(&s["properties"]["priority.session"]).parse().ok()).unwrap_or(0),
             });
         }
     }
@@ -403,14 +406,26 @@ fn newcomer<'a>(memory: &Memory, before: &Reading, now: &'a Reading) -> Option<&
     .min_by_key(|o| match o.kind { "headphones" | "buds" | "headset" => 0, "tv" => 1, _ => 2 })
 }
 
-/// The session manager ranks any USB card above the speakers, so a controller's
-/// empty socket has just taken the sound: the output it was taken from.
-fn robbed<'a>(memory: &Memory, before: &Reading, now: &'a Reading) -> Option<&'a Output> {
-    let thief = now.outputs.iter().find(|o| o.active && o.aside)?;
-    // (later than that, someone chose it: there is a headset in the socket)
-    if memory.cards.get(&thief.card).is_some_and(|(since, _)| now.mono - since > 3.0) { return None; }
-    let was = before.outputs.iter().find(|o| o.active && o.id != thief.id)?;
-    now.outputs.iter().find(|o| o.id == was.id)
+/// The session manager ranks any USB card above the speakers, so a controller's or
+/// a microphone's empty socket gets the sound when it's plugged in, when what played
+/// is gone, or at startup. Unless someone picked it (there's a headset in it), the
+/// sound belongs to what played before, or else to the first in line of the others.
+fn astray<'a>(before: Option<&Reading>, now: &'a Reading, picked: impl Fn(&str) -> bool) -> Option<&'a Output> {
+    let here = now.outputs.iter().find(|o| o.active && o.aside)?;
+    if picked(&here.sink) { return None; }
+    let was = |o: &Output| before.is_some_and(|b| b.outputs.iter().any(|b| b.active && b.id == o.id));
+    now.outputs.iter().filter(|o| !o.aside && (was(o) || o.rank > 0)).max_by_key(|o| (was(o), o.rank))
+}
+
+/// Has anyone ever picked this sink? The session manager has the last choice at
+/// once, and all of them, so that it can go back, a moment later in its state.
+fn picked(sink: &str) -> bool {
+    let key = "default.configured.audio.sink";
+    let state = cmd::env("XDG_STATE_HOME").map(PathBuf::from)
+        .or_else(|| cmd::env("HOME").map(|h| Path::new(&h).join(".local/state"))).unwrap_or_default();
+    std::fs::read_to_string(state.join("wireplumber/default-nodes")).unwrap_or_default().lines()
+        .any(|l| l.starts_with(key) && l.split_once('=').is_some_and(|(_, v)| v == sink))
+        || cmd::out(&["pw-metadata", "-n", "default", "0", key]).contains(&format!("\"{sink}\""))
 }
 
 /// A new card may still be without a profile: one that stays off was switched off on purpose.
@@ -434,19 +449,19 @@ struct Shown {
 }
 
 impl Shown {
-    /// The new line, when there's something new to say.
-    fn say(&mut self, outputs: &[&Output], connected: Option<&str>, ms: u64) -> Option<String> {
+    /// The new line, when there's something new to say. `returned`: we set it right ourselves.
+    fn say(&mut self, outputs: &[&Output], connected: Option<&str>, returned: bool, ms: u64) -> Option<String> {
         let active = outputs.iter().find(|o| o.active);
         let event = if self.line.is_empty() {
             Some(("", String::new()))
         } else {
             match (&self.active, active) {
                 (_, Some(a)) if connected == Some(a.id.as_str()) => Some(("connected", a.name.clone())),
-                (Some((id, name)), Some(a)) if *id != a.id => Some(if outputs.iter().any(|o| o.id == *id) {
-                    ("switched", String::new())
-                } else {
-                    ("gone", name.clone())
-                }),
+                (Some((id, name)), Some(a)) if *id != a.id => match outputs.iter().any(|o| o.id == *id) {
+                    true if returned => None,
+                    true => Some(("switched", String::new())),
+                    false => Some(("gone", name.clone())),
+                },
                 _ => None,
             }
         };
@@ -459,7 +474,7 @@ impl Shown {
     }
 }
 
-fn publish(memory: &Memory, r: &Reading, connected: Option<&str>, shown: &mut Shown) {
+fn publish(memory: &Memory, r: &Reading, connected: Option<&str>, returned: bool, shown: &mut Shown) {
     let mut list: Vec<&Output> = r.outputs.iter().collect();
     // built-in cards first, then by when they appeared
     let since = |o: &Output| memory.cards.get(key(o)).map_or(r.mono, |c| c.0);
@@ -467,7 +482,7 @@ fn publish(memory: &Memory, r: &Reading, connected: Option<&str>, shown: &mut Sh
         let other = |o: &Output| o.card.is_empty() || matches!(o.bus.as_str(), "usb" | "bluetooth");
         other(a).cmp(&other(b)).then(since(a).total_cmp(&since(b)))
     });
-    let Some(line) = shown.say(&list, connected, (util::now() * 1000.0) as u64) else { return };
+    let Some(line) = shown.say(&list, connected, returned, (util::now() * 1000.0) as u64) else { return };
     let Some(runtime) = cmd::env("XDG_RUNTIME_DIR") else { return };
     let dir = Path::new(&runtime).join("veloguard");
     let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir);
@@ -493,11 +508,11 @@ fn watch() -> i32 {
         if let Some(now) = settled() {
             let new = before.as_ref().and_then(|b| newcomer(&memory, b, &now));
             let chosen = new.filter(|o| (!o.off || wakes(&o.card)) && switch(&o.id)).map(|o| o.id.clone());
-            let returned = chosen.is_none() && before.as_ref().and_then(|b| robbed(&memory, b, &now)).is_some_and(|o| switch(&o.id));
+            let returned = chosen.is_none() && astray(before.as_ref(), &now, picked).is_some_and(|o| switch(&o.id));
             memory.update(before.as_ref(), &now);
             // (`now` stays what the next reading is compared with: whatever came while we switched is still news)
             let after = if returned || chosen.is_some() { settled() } else { None };
-            publish(&memory, after.as_ref().unwrap_or(&now), chosen.as_deref(), &mut shown);
+            publish(&memory, after.as_ref().unwrap_or(&now), chosen.as_deref(), returned, &mut shown);
             before = Some(now);
         }
         if events.recv().is_err() { break; }
@@ -544,9 +559,13 @@ mod tests {
 
     #[test]
     fn a_built_in_card() {
-        let all = outputs(&json!([built_in()]), &json!([sink("s", 49, "analog-output-speaker", &["analog-output-speaker"])]), "s");
+        let mut s = sink("s", 49, "analog-output-speaker", &["analog-output-speaker"]);
+        s["properties"]["priority.session"] = json!("1009");
+        let all = outputs(&json!([built_in()]), &json!([s]), "s");
         assert_eq!(brief(&all), [("Speakers", "speakers", true)]);
-        assert_eq!(all[0].id, "alsa_card.pci analog-output-speaker");
+        assert_eq!((all[0].id.as_str(), all[0].rank), ("alsa_card.pci analog-output-speaker", 1009));
+        s["active_port"] = json!("analog-output-headphones");
+        assert_eq!(outputs(&json!([built_in()]), &json!([s]), "s")[0].rank, 0);
     }
 
     #[test]
@@ -644,6 +663,9 @@ mod tests {
 
     fn speakers() -> Output { out("pci", "pci", "speakers") }
 
+    /// on the same card, but not what it plays on now
+    fn tv_off() -> Output { out("pci", "pci", "tv") }
+
     #[test]
     fn the_newest_gets_the_sound() {
         let (buds, tv) = (out("bluez_card.A", "bluetooth", "buds"), out("tv", "usb", "tv"));
@@ -663,17 +685,28 @@ mod tests {
     }
 
     #[test]
-    fn a_controller_gives_back_the_sound_the_session_manager_gave_it() {
+    fn a_controllers_socket_plays_only_when_someone_picked_it() {
         let playing = |o: Output| Output { active: true, ..o };
-        let pad = Output { aside: true, ..out("pad", "usb", "usb") };
-        let mut w = Watch::new(&[playing(speakers())]);
-        let taken = reading(&[speakers(), playing(pad.clone())], 500.0);
-        assert_eq!(robbed(&w.memory, &w.last, &taken).map(|o| &o.id), Some(&speakers().id));
-        // listed first, given the sound a moment later
-        assert_eq!(w.see(reading(&[playing(speakers()), pad.clone()], 500.0)), None);
-        assert!(robbed(&w.memory, &w.last, &Reading { mono: 501.0, ..reading(&[speakers(), playing(pad.clone())], 0.0) }).is_some());
-        // someone picks it: there's a headset in its socket
-        assert!(robbed(&w.memory, &w.last, &Reading { mono: 510.0, ..reading(&[speakers(), playing(pad)], 0.0) }).is_none());
+        let ranked = |o: Output, rank| Output { rank, ..o };
+        let (pad, buds) = (Output { aside: true, sink: "pad".into(), ..out("pad", "usb", "usb") }, out("bluez_card.A", "bluetooth", "buds"));
+        let taken = |others: &[Output]| reading(&[others, &[playing(ranked(pad.clone(), 1109))]].concat(), 500.0);
+        let went = |before: Option<&Reading>, now: &Reading, picked: bool| {
+            astray(before, now, |sink| { assert_eq!(sink, "pad"); picked }).map(|o| o.id.clone())
+        };
+        let speakers = ranked(speakers(), 1009);
+        // plugged in, and it took the sound: back to what played, even if something else ranks higher
+        let dac = ranked(out("dac", "usb", "usb"), 1109);
+        let before = reading(&[playing(speakers.clone()), dac.clone()], 400.0);
+        assert_eq!(went(Some(&before), &taken(&[speakers.clone(), dac.clone()]), false), Some(speakers.id.clone()));
+        // someone picked it: there's a headset in its socket
+        assert_eq!(went(Some(&before), &taken(&[speakers.clone(), dac.clone()]), true), None);
+        // the buds went, and it was the first in line; or it has been in since the start
+        let before = reading(&[speakers.clone(), pad.clone(), playing(buds)], 400.0);
+        assert_eq!(went(Some(&before), &taken(&[speakers.clone(), tv_off()]), false), Some(speakers.id.clone()));
+        assert_eq!(went(None, &taken(&[speakers.clone(), dac.clone()]), false), Some(dac.id));
+        // there's nothing else
+        assert_eq!(went(None, &taken(&[tv_off()]), false), None);
+        assert_eq!(went(None, &reading(&[playing(speakers), pad.clone()], 500.0), false), None);
         let mics = json!([usb(1, "a", "Yeti Stereo Microphone"), usb(2, "b", "Podcaster Mic"), usb(3, "c", "Michi Amp")]);
         assert_eq!(outputs(&mics, &json!([]), "").iter().map(|o| o.aside).collect::<Vec<_>>(), [true, true, false]);
     }
@@ -733,7 +766,7 @@ mod tests {
         (a.name, b.name, a.active) = ("Speakers".into(), "Buds".into(), true);
         let mut shown = Shown::default();
         let mut say = |list: &[&Output], connected: Option<&str>, ms| {
-            shown.say(list, connected, ms).map(|l| {
+            shown.say(list, connected, false, ms).map(|l| {
                 let v: Value = serde_json::from_str(&l).unwrap();
                 format!("{} {} {}", v["at"], text(&v["why"]), text(&v["what"]))
             })
@@ -750,5 +783,11 @@ mod tests {
         say(&[&a, &b], None, 7);
         a.active = true;
         assert_eq!(say(&[&a], None, 8), Some("8 gone Buds".into()));
+        // what we set right ourselves is no news, unless what played is gone
+        b.active = false;
+        let mut shown = Shown { active: Some((b.id.clone(), b.name.clone())), line: "x".into(), ..Shown::default() };
+        assert!(shown.say(&[&a, &b], None, true, 9).is_some_and(|l| l.contains("\"at\":0,\"why\":\"\"")));
+        shown.active = Some((b.id.clone(), b.name.clone()));
+        assert!(shown.say(&[&a], None, true, 10).is_some_and(|l| l.contains("\"at\":10,\"why\":\"gone\",\"what\":\"Buds\"")));
     }
 }
