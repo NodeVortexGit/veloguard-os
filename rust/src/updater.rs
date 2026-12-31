@@ -357,7 +357,11 @@ impl Updater {
     /// architecture's. A manifest names one per architecture, {"kernel":
     /// {"x86_64": {…}, "aarch64": {…}}}; every manifest from before ARM has a
     /// single block, the x86_64 kernel, and still reads as that.
+    /// A board that starts the kernel its own firmware loads (a card image's
+    /// flavour, the Raspberry Pi) is offered none: it couldn't start ours.
     pub fn kernel_block(&self, m: &Value) -> Option<Map<String, Value>> {
+        let flavour = read(&self.lists.join("flavour.conf")).unwrap_or_default();
+        if assignments(&flavour).any(|(k, v)| k == "IMAGE" && !v.is_empty()) { return None; }
         let k = m.get("kernel")?.as_object()?;
         if k.contains_key("version") {
             return (self.machine == "x86_64").then(|| k.clone());
@@ -395,7 +399,7 @@ impl Updater {
         domains.insert("kernel".into(), if offers {
             let new = lat.as_ref().is_some_and(|l| if ours == "none" { !self.older_than_running(l) } else { vercmp(l, &ours).is_gt() });
             let mut d = json!({"current": ours, "latest": lat, "update_available": new});
-            if lat.is_none() { d["note"] = json!(format!("the signed manifest has no VeloGuard kernel for {}", self.machine)); }
+            if lat.is_none() { d["note"] = json!(format!("the signed manifest has no VeloGuard kernel for this machine ({})", self.machine)); }
             d
         } else if ours == "none" {
             // No kernel in the signed manifest at all: the VeloGuard kernel channel
@@ -1101,7 +1105,7 @@ impl Updater {
         let m = self.load_manifest(source)?; // verifies the signature first
         let Some(k) = self.kernel_block(&m) else {
             if !dry { forget(); } // nothing offered (any more): never install a stale stage
-            return not_offered(format!("the signed manifest has no VeloGuard kernel for {}", self.machine));
+            return not_offered(format!("the signed manifest has no VeloGuard kernel for this machine ({})", self.machine));
         };
         let ver = k.get("version").and_then(Value::as_str).unwrap_or("").to_string();
         let items = self.kernel_artifacts(&k)?;

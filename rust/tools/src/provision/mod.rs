@@ -15,6 +15,7 @@ mod firmware_codecs;
 mod gaming;
 mod microvm_init;
 mod sandbox;
+mod server_setup;
 mod voice;
 mod vpn_apps;
 
@@ -32,6 +33,7 @@ macro_rules! tool {
 pub const TOOLS: &[Tool] = &[
     Tool { name: "veloguard-albert", links: &[], what: "fuzzel in Albert's place, while Clean Config can't build it", run: clean_config::stand_in },
     Tool { name: "vg-init", links: &[], what: "PID 1 of the micro-VM a suspicious file is detonated in", run: microvm_init::main },
+    Tool { name: "veloguard-server-setup", links: &["/usr/local/bin/veloguard-server-setup"], what: "a server card's first start, from veloguard.txt", run: server_setup::main },
     tool!("agents", agents, "the AI coding agents, for one account"),
     tool!("ai-stack", ai_stack, "Ollama with the right GPU acceleration"),
     tool!("app-formats", app_formats, "Flatpak, Snap and AppImage support"),

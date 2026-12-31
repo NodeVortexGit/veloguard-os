@@ -28,6 +28,10 @@ class Layout(unittest.TestCase):
                  "etc/systemd/system/veloguard-hwprobe.service",
                  "etc/systemd/system/multi-user.target.wants/veloguard-hwprobe.service")
 
+    # files where a desktop's own go, which are some package's on a real system
+    PACKAGES_OWN = ("etc/xdg/systemd/a-package", "etc/skel/.bashrc", "usr/share/applications/a-package.desktop",
+                    "usr/share/backgrounds/a-package")
+
     @classmethod
     def setUpClass(cls):
         repo = HERE.parent.parent
@@ -35,12 +39,23 @@ class Layout(unittest.TestCase):
             raise unittest.SkipTest("no iso/pkgs package in this checkout")
         cls.tmp = Path(tempfile.mkdtemp(prefix="vg-layout-"))
         cls.repo = repo
-        for mode in ("installed", "live"):
-            for flavour, name in (("regular", mode), ("vm", f"vm-{mode}")):
-                r = subprocess.run(["bash", str(repo / "iso" / "install-tree.sh"), "--src", str(repo),
-                                    "--root", str(cls.tmp / name), "--mode", mode, "--flavour", flavour],
-                                   capture_output=True, text=True)
-                assert r.returncode == 0, r.stderr
+        for name, mode, flavour in (("installed", "installed", "regular"), ("live", "live", "regular"),
+                                    ("vm-installed", "installed", "vm"), ("vm-live", "live", "vm"),
+                                    ("gaming-installed", "installed", "gaming"), ("theater-installed", "installed", "theater")):
+            r = subprocess.run(["bash", str(repo / "iso" / "install-tree.sh"), "--src", str(repo),
+                                "--root", str(cls.tmp / name), "--mode", mode, "--flavour", flavour],
+                               capture_output=True, text=True)
+            assert r.returncode == 0, r.stderr
+        # the server (a Pi's card image): laid into a root that has the packages'
+        # own files already, as iso/build-pi.sh does it
+        for rel in cls.PACKAGES_OWN:
+            own = cls.tmp / "server-installed" / rel
+            own.parent.mkdir(parents=True, exist_ok=True)
+            own.write_text("a package's\n")
+        r = subprocess.run(["bash", str(repo / "iso" / "install-tree.sh"), "--src", str(repo), "--root",
+                            str(cls.tmp / "server-installed"), "--mode", "installed", "--flavour", "server"],
+                           capture_output=True, text=True, env={**os.environ, "VELOGUARD_ARCH": "aarch64"})
+        assert r.returncode == 0, r.stderr
 
     @classmethod
     def tearDownClass(cls):
@@ -70,7 +85,7 @@ class Layout(unittest.TestCase):
                     self.assertTrue(os.access(root / to.lstrip("/"), os.X_OK), f"{mode}: {link.name} → {to}")
 
     def test_nothing_it_lays_out_is_on_the_deny_list(self):
-        for name in ("installed", "vm-installed"):
+        for name in ("installed", "vm-installed", "server-installed"):
             empty = self.tmp / f"empty-{name}"
             empty.mkdir()
             r = subprocess.run([program("veloguard"), "sysdeploy", "--stage", str(self.tmp / name), "--root", str(empty),
@@ -79,7 +94,9 @@ class Layout(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             report = json.loads(r.stdout)
             self.assertTrue(report["added"], name)
-            self.assertEqual(report["skipped_denied"], [], name)
+            # (the server image's initramfs settings: an update never writes a machine's)
+            own = ["etc/mkinitcpio.conf.d/10-veloguard.conf"] if name == "server-installed" else []
+            self.assertEqual(report["skipped_denied"], own, name)
 
     def test_each_flavour_is_recorded_for_the_updater(self):
         for name, flavour in (("installed", "regular"), ("live", "regular"), ("vm-installed", "vm"),
@@ -106,6 +123,70 @@ class Layout(unittest.TestCase):
         for name in ("installed", "live"):                      # the regular disc stays as it was
             self.assertFalse((self.tmp / name / "etc/dconf").exists(), name)
             self.assertIn("linux-firmware-intel", (self.tmp / name / "usr/share/veloguard/packages.extra").read_text().split())
+
+    def test_the_way_back_from_the_desktop_is_only_where_one_started_elsewhere(self):
+        for name, back in (("installed", []), ("live", []), ("vm-installed", []),
+                           ("gaming-installed", ["veloguard-return-to-gaming.desktop"]),
+                           ("theater-installed", ["veloguard-return-to-tv.desktop"])):
+            entries = (self.tmp / name / "usr/share/applications").glob("veloguard-return-to-*")
+            self.assertEqual([e.name for e in entries], back, name)
+
+    def test_the_server_has_no_desktop_and_keeps_the_guard(self):
+        r = self.tmp / "server-installed"
+        here = lambda rel: (r / rel).exists() or (r / rel).is_symlink()
+        for rel in ("opt/Bulgarian_Mode", "usr/share/veloguard/repo", "usr/share/veloguard/desktop",
+                    "usr/share/veloguard/themes", "usr/share/veloguard/packages.desktop",
+                    "usr/share/veloguard/packages.gnome", "usr/share/veloguard/owner", "usr/share/gnome-shell",
+                    "usr/share/sddm", "usr/share/wayland-sessions", "usr/share/pixmaps", "etc/skel/.config",
+                    "etc/sddm.conf.d", "etc/xdg/quickshell", "etc/xdg/autostart", "etc/systemd/user/swaync.service.d",
+                    "etc/systemd/user/blueman-applet.service", "etc/systemd/system/cups.service.d",
+                    "etc/systemd/system/proton.VPN.service.d", "etc/pacman.d/hooks/90-veloguard-hyprland-lua.hook",
+                    "etc/pacman.d/hooks/zz-veloguard-fc-cache.hook", "usr/share/applications/bulgarian-mode.desktop",
+                    "etc/polkit-1/rules.d/49-veloguard-session-switch.rules", "etc/calamares",
+                    "etc/systemd/system/veloguard-hwprobe.service"):
+            self.assertFalse(here(rel), rel)
+        for rel in self.PACKAGES_OWN:
+            self.assertEqual((r / rel).read_text(), "a package's\n", rel)
+        for rel in ("opt/veloguard/bin/veloguard", "usr/share/veloguard/hardware", "usr/share/veloguard/agents",
+                    "usr/local/bin/veloguard-update", "usr/local/bin/veloguard-wifi-trust", "etc/veloguard/firewall.nft",
+                    "etc/sysctl.d/90-veloguard-hardening.conf", "etc/NetworkManager/conf.d/90-veloguard-privacy.conf",
+                    "etc/systemd/system/veloguard-integrity.timer", "etc/systemd/system/veloguard-update.timer",
+                    "etc/systemd/system/multi-user.target.wants/veloguard-firewall.service",
+                    "etc/systemd/system/multi-user.target.wants/veloguard-honeypot.service"):
+            self.assertTrue(here(rel), rel)
+        conf = (r / "usr/share/veloguard/flavour.conf").read_text()
+        for line in ("FLAVOUR=server\n", "IMAGE=raspberrypi\n", "DESKTOP=none\n"):
+            self.assertIn(line, conf)
+
+    def test_the_servers_package_list_is_its_whole_list(self):
+        listed = (self.tmp / "server-installed/usr/share/veloguard/packages.extra").read_text()
+        self.assertEqual(listed, (self.repo / "iso/flavours/server/packages.list").read_text())
+        names = [l.split("#")[0].strip() for l in listed.splitlines()]
+        for need in ("base", "linux-rpi", "archlinuxarm-keyring", "networkmanager", "openssh", "nftables", "docker"):
+            self.assertIn(need, names)
+        for never in ("linux", "hyprland", "gtk4", "grub"):
+            self.assertNotIn(never, names)
+
+    def test_the_servers_first_start_and_network(self):
+        r = self.tmp / "server-installed"
+        unit = (r / "etc/systemd/system/veloguard-server-setup.service").read_text()
+        for line in ("ConditionPathExists=!/var/lib/veloguard/server-ready", "Before=getty@tty1.service",
+                     "ExecStart=/usr/local/bin/veloguard-server-setup", "TimeoutStartSec=infinity"):
+            self.assertIn(line + "\n", unit)
+        tools = (self.repo / "rust/tools/src/provision/mod.rs").read_text()
+        self.assertIn('links: &["/usr/local/bin/veloguard-server-setup"]', tools)
+        self.assertIn("MulticastDNS=yes", (r / "etc/systemd/resolved.conf.d/95-veloguard-server.conf").read_text())
+        self.assertNotIn("autodetect ", (r / "etc/mkinitcpio.conf.d/10-veloguard.conf").read_text())
+        ha = (r / "etc/systemd/system/veloguard-home-assistant.service").read_text()
+        self.assertNotIn("--privileged", ha)
+        self.assertIn("--network host", ha)
+        self.assertFalse((r / "etc/systemd/system/multi-user.target.wants/veloguard-home-assistant.service").is_symlink())
+        template = (self.repo / "iso/flavours/server/boot/veloguard.txt").read_text()
+        keys = [l.split("=")[0].strip() for l in template.splitlines() if "=" in l and not l.startswith("#")]
+        setup = (self.repo / "rust/tools/src/provision/server_setup.rs").read_text()
+        for key in keys:
+            self.assertIn(f'("{key}", ', setup, key)
+        self.assertEqual(len(keys), 13)
 
     def test_the_installer_preselects_the_discs_desktop_and_its_display_manager(self):
         cal = self.tmp / "vm-live" / "etc/calamares"

@@ -1,0 +1,25 @@
+# Home Assistant in Docker. Switched on by home_assistant = yes in veloguard.txt,
+# or: sudo systemctl enable --now veloguard-home-assistant
+# A Zigbee or Z-Wave stick: in /etc/veloguard/home-assistant.env
+#   HA_ARGS=--device /dev/ttyACM0
+[Unit]
+Description=Home Assistant
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+StateDirectory=homeassistant
+EnvironmentFile=-/etc/veloguard/home-assistant.env
+ExecStartPre=-/usr/bin/docker rm -f homeassistant
+ExecStart=/usr/bin/docker run --rm --name homeassistant --pull missing --network host \
+  -v /var/lib/homeassistant:/config -v /etc/localtime:/etc/localtime:ro -v /run/dbus:/run/dbus:ro \
+  $HA_ARGS ghcr.io/home-assistant/home-assistant:stable
+ExecStop=/usr/bin/docker stop homeassistant
+Restart=on-failure
+RestartSec=30
+# the first start downloads about 2 GB
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

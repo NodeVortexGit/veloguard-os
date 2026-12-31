@@ -18,6 +18,9 @@
 # A flavour says which architectures it's for (flavour.conf ARCHES; gaming is
 # x86_64 only: Steam is).
 #
+# The server flavour isn't a disc: a card image for the Raspberry Pi
+# (IMAGE=raspberrypi; `bash iso/build.sh server` hands over to iso/build-pi.sh).
+#
 # A flavour is iso/flavours/<name>/: flavour.conf (which desktop is on the disc,
 # its display manager, the ISO's name), packages.add / packages.drop, and an
 # airootfs/ overlay. The regular one is VeloGuard Hyprland on real hardware;
@@ -32,6 +35,7 @@ fi
 [[ "$FLAVOUR" =~ ^[a-z0-9][a-z0-9-]*$ ]] && [ -f "$REPO/iso/flavours/$FLAVOUR/flavour.conf" ] \
   || { echo "ERROR: no flavour '$FLAVOUR' (iso/flavours/*/flavour.conf: $(ls "$REPO/iso/flavours" | tr '\n' ' '))" >&2; exit 2; }
 FDIR="$REPO/iso/flavours/$FLAVOUR"
+! grep -qx IMAGE=raspberrypi "$FDIR/flavour.conf" || exec bash "$REPO/iso/build-pi.sh" "$FLAVOUR"   # a card image, not a disc
 ARCH="${ARCH:-$(uname -m)}"
 case "$ARCH" in
   x86_64|aarch64) ;;
@@ -267,6 +271,12 @@ mkdir -p "$PROFILE/airootfs/etc/systemd/system/multi-user.target.wants" \
          "$PROFILE/airootfs/etc/systemd/system/timers.target.wants"
 ln -sf /usr/lib/systemd/system/NetworkManager.service \
   "$PROFILE/airootfs/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+# The live session's package keyring: archiso makes it once the internet has set
+# the clock, so never without a network; the installer copies it. Make it at
+# every start, behind everything that draws the desktop.
+KEYRING="$PROFILE/airootfs/etc/systemd/system/pacman-init.service"
+sed -i -e 's/^\(After=.*\) time-sync\.target$/\1/' -e 's/^\[Service\]$/&\nNice=15/' "$KEYRING"
+! grep -q time-sync "$KEYRING" && grep -q '^Nice=15$' "$KEYRING" || { echo "ERROR: archiso's pacman-init.service changed" >&2; exit 1; }
 # Printing: CUPS starts when something prints or asks for printers (its
 # socket); a printer plugged in also starts it (udev's printer.target).
 mkdir -p "$PROFILE/airootfs/etc/systemd/system/sockets.target.wants"

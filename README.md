@@ -132,6 +132,11 @@ All but gaming (Steam is x86 only) also come for **ARM** (aarch64, UEFI). In
 the boot menu, *Start* is the live system and *Install* goes straight to the
 installer.
 
+For a **Raspberry Pi 5** (or 4) there is a card image instead, a server without a
+desktop: the guard, an AI agent, Home Assistant, voice. Write it to a card, fill
+in `veloguard.txt` on it, switch the Pi on
+([how](iso/README.md#the-server-image-raspberry-pi-5)).
+
 ## ⚡ Installation: offline, under a minute
 
 **Install VeloGuardOS** on the disc is VeloGuard's own installer

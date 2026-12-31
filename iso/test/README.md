@@ -80,6 +80,34 @@ Other helpers: `click.py X Y [left|right|middle]` / `click.py move X Y`
 Find QEMU with `pgrep qemu-system` — `pgrep -x qemu-system-x86_64` never
 matches (process names stop at 15 characters).
 
+## The server card image (`boot-pi.sh`)
+
+A Pi has no UEFI, so the card image (`iso/build-pi.sh`) is started with the
+kernel, initramfs and device tree from its own boot partition. Host needs:
+`qemu-system-aarch64`, `qemu-img`, `mtools`.
+
+```bash
+xz -dk out/veloguardos-server-rpi-*.img.xz
+export VM_DIR=/tmp/vg-pi
+# fill in a user first, or the first start waits at the screen:
+#   mcopy -i IMG@@4M ::/veloguard.txt . ; edit ; mcopy -o -i IMG@@4M veloguard.txt ::/
+iso/test/boot-pi.sh out/veloguardos-server-rpi-*.img > /tmp/vg-pi.log 2>&1 &   # virt (default) or raspi3b
+tail -f "$VM_DIR/serial.log"
+mtype -i "$VM_DIR/card.img@@4M" ::/veloguard-status.txt      # after the first start
+kill "$(cat "$VM_DIR/qemu.pid")"
+```
+
+It boots a copy, `$VM_DIR/card.img`, grown to `VM_SIZE` (8 G): a first start
+writes to the card. A reboot in the guest ends QEMU (the first start rewrites
+`cmdline.txt`, which has to be read again): give `$VM_DIR/card.img` itself to
+start the same card again.
+`virt` (Cortex-A76, virtio-MMIO disk and network) is the quicker one and has
+only the serial console; `raspi3b` is QEMU's Raspberry Pi 3 with the image as
+its SD card, its screen read with the monitor's `screendump`: it shows the Pi
+kind of boot, but prints nothing on serial. Neither is a Pi 5: the Pi 5's own
+hardware (RP1: its USB, Ethernet and GPIO; NVMe; Wi-Fi) is only tried on a real
+one. Emulated, a first start takes many minutes.
+
 ## Building the ISO without Arch (a container)
 
 `iso/build.sh` needs an Arch userland (`mkarchiso`). On another distro: unpack

@@ -1,0 +1,68 @@
+# The server image's WHOLE package list (iso/packages.extra is a desktop's and
+# isn't used). Arch Linux ARM's names. iso/build-pi.sh installs it; the updater
+# compares it with a new release's to add what's newly here.
+
+# the system, the Pi's kernel (with its firmware and bootloader as
+# dependencies), its tools and EEPROM updates, Wi-Fi firmware and country rules,
+# and the keys Arch Linux ARM signs its packages with
+base
+linux-rpi
+raspberrypi-utils
+rpi5-eeprom
+linux-firmware-broadcom
+wireless-regdb
+archlinuxarm-keyring
+
+# network: NetworkManager (with wpa_supplicant), SSH, the firewall, VPN, Bluetooth
+networkmanager
+wpa_supplicant
+iw
+openssh
+nftables
+wireguard-tools
+bluez
+bluez-utils
+
+# administration at the keyboard or over SSH
+sudo
+polkit
+nano
+less
+man-db
+htop
+tmux
+usbutils
+pciutils
+zstd
+unzip
+
+# the guard: sandbox tiers, virus scanner; the agents: git, Python, Node
+bubblewrap
+firecracker
+squashfs-tools
+clamav
+jq
+git
+python
+uv
+nodejs
+npm
+sqlite
+
+# compressed swap in RAM, and the card's file systems
+zram-generator
+dosfstools
+e2fsprogs
+
+# Home Assistant runs in a container
+docker
+docker-compose
+
+# a USB microphone and speaker: provision/install-voice.sh adds the voice stack
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+rtkit
+alsa-utils
+libpulse

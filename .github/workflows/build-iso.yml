@@ -82,13 +82,15 @@ jobs:
     # UEFI, servers, VMs on Apple silicon): the same build.sh on an ARM runner,
     # inside Arch Linux ARM — its official root tarball, signature checked
     # against its build key. Gaming is x86_64 only (Steam is).
+    # server: not a disc but the Raspberry Pi's card image (iso/build-pi.sh);
+    # nothing is compiled for it, and it needs no archiso.
     name: iso-arm (${{ matrix.flavour }}, aarch64)
     needs: programs
     if: inputs.arch != 'x86_64'
     strategy:
       fail-fast: false
       matrix:
-        flavour: [regular, vm, theater]
+        flavour: [regular, vm, theater, server]
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -117,6 +119,7 @@ jobs:
           echo "ARCHISO=$ARCHISO" >> "$GITHUB_ENV"
 
       - name: Tools in the ARM root (archiso, Rust)
+        if: matrix.flavour != 'server'
         run: |
           sudo chroot /alarm env ARCHISO="$ARCHISO" /bin/bash -euxc '
             pacman-key --init
@@ -128,24 +131,39 @@ jobs:
           '
           sudo chroot /alarm pacman -Q archiso rust
 
+      - name: Tools in the ARM root (the card image's)
+        if: matrix.flavour == 'server'
+        run: |
+          sudo chroot /alarm /bin/bash -euxc '
+            pacman-key --init
+            pacman-key --populate archlinuxarm
+            pacman -Syu --noconfirm --needed git arch-install-scripts mkinitcpio mtools dosfstools e2fsprogs xz
+          '
+
       - name: VeloGuard's Rust on aarch64 (build + tests)
+        if: matrix.flavour != 'server'
         run: sudo chroot /alarm /bin/bash -euxc 'cd /root/veloguard-os/rust && cargo test --release --locked --workspace'
 
       - name: Build the ${{ matrix.flavour }} ISO (aarch64)
         run: sudo chroot /alarm /bin/bash -euxc 'cd /root/veloguard-os && OUT=/out WORK=/root/work bash iso/build.sh ${{ matrix.flavour }}'
 
-      - name: Upload ISO as a build artifact
+      - name: Upload the ISO or card image as a build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: veloguardos-${{ matrix.flavour }}-aarch64-iso
-          path: /alarm/out/*.iso
+          name: ${{ matrix.flavour == 'server' && 'veloguardos-server-rpi-aarch64-image' || format('veloguardos-{0}-aarch64-iso', matrix.flavour) }}
+          path: |
+            /alarm/out/*.iso
+            /alarm/out/*.img.xz
+            /alarm/out/*.img.xz.sha256
+          compression-level: ${{ matrix.flavour == 'server' && '0' || '6' }}
           if-no-files-found: error
 
       - name: Split for the Release (on tags)
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           mkdir -p /tmp/rel && cd /alarm/out
-          for f in *.iso; do
+          shopt -s nullglob
+          for f in *.iso *.img.xz; do
             sha256sum "$f" >> /tmp/rel/SHA256SUMS-${{ matrix.flavour }}-aarch64
             if [ "$(stat -c %s "$f")" -ge 2000000000 ]; then
               split -b 1900M -d -a 2 "$f" "/tmp/rel/$f.part"

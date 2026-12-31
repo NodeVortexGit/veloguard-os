@@ -28,8 +28,8 @@ ship with it. Until they say so: no tag, no merge, no release. Then, in order:
 4. Merge into `main`. Only commits that descend from the installed one are ever
    deployed, so never squash or rebase what a disc was built from.
 5. Actions → *Build VeloGuardOS ISO* → `all` builds the seven discs (regular,
-   vm, gaming, theater for x86_64; regular, vm, theater for aarch64) in about
-   20 minutes. Boot each one.
+   vm, gaming, theater for x86_64; regular, vm, theater for aarch64) and the
+   Raspberry Pi's card image in about 20 minutes. Boot each one.
 6. Tag `vX.Y.Z`: CI builds them once more and attaches them to the Release (over
    1.9 GB in parts: `cat` puts them back together, `SHA256SUMS` covers the
    parts and the whole). GitHub adds the source as `.zip` and `.tar.gz` itself.
@@ -68,12 +68,6 @@ made before keeps its old init until `sudo
   boot of Firecracker's own guest kernel and image, never in Firecracker itself.
   Whether that runs on a Raspberry Pi 5 has to be tried on one. `system_state`
   says which sandboxes a machine has.
-- **A launcher that starts a sibling program** (an agent's CLI as a wrapper
-  script) ends with exit 127 in the agent sandbox: only the launcher itself is
-  bound (`desktop/agents/plugins/*.json`).
-- **The Raspberry Pi 5** boots through its own firmware, not UEFI: the aarch64
-  discs are for UEFI machines and virtual machines. A server image for the Pi
-  (guard, agent, voice, no desktop) isn't started.
 - **The default wallpaper on X11 desktops**: no blur behind the "Hey Guard"
   card there, so about 7 % of what's behind it shows through.
 - **The old installer pictures**
@@ -85,6 +79,10 @@ made before keeps its old init until `sudo
 No container here has the hardware, so these have run only in emulation or not
 at all. The first real run is the check.
 
+- **The card image on a real Raspberry Pi 5** (or 4): its first start, second
+  start, SSH and firewall ran in QEMU's generic ARM machine, and it starts on
+  QEMU's Raspberry Pi 3. Not the Pi 5's own Ethernet, USB, NVMe and Wi-Fi, and
+  no fleet, agent, Home Assistant or voice on it yet.
 - A microphone: the wake phrase was measured on synthetic speech and
   recordings; questions and answers ran from recordings.
 - The Brother DCP-T530DW itself: the driver's filter ran on test pages, the

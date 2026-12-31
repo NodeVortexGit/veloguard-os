@@ -128,7 +128,8 @@ mod tests {
         let held = lock(d.path().join("l"), false).unwrap();
         assert!(lock(d.path().join("l"), false).is_none());
         drop(held);
-        assert!(lock(d.path().join("l"), false).is_some());
+        // (waiting: a program another test is starting has a copy of ours until its exec)
+        assert!(lock(d.path().join("l"), true).is_some());
         let folder = d.path().to_path_buf();
         drop(d);
         assert!(!folder.exists());

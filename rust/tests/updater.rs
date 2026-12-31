@@ -648,7 +648,11 @@ fn a_machine_is_offered_its_own_architectures_kernel() {
         assert_eq!(line["update_available"], machine == "x86_64", "{line}");
         if machine != "x86_64" { has(line["note"].as_str().unwrap(), machine); }
     }
-    not_offered(w.u.stage_kernel(old_manifest.as_deref(), true), "no VeloGuard kernel for riscv64");
+    not_offered(w.u.stage_kernel(old_manifest.as_deref(), true), "no VeloGuard kernel for this machine (riscv64)");
+    // a Raspberry Pi starts the kernel its firmware loads
+    w.u.machine = "aarch64".into();
+    put(&w.d.join("lists/flavour.conf"), "FLAVOUR=server\nIMAGE=raspberrypi\n");
+    assert_eq!(w.u.kernel_block(&new), None);
 }
 
 /// The channel is retired: a manifest without a kernel means "keep yours", and

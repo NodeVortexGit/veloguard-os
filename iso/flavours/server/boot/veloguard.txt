@@ -1,0 +1,33 @@
+# VeloGuardOS server: fill this in, put the card into the Pi, switch it on.
+# It is read at the first start, and then the passwords in it are erased.
+# What happened is written beside it, to veloguard-status.txt.
+# One "key = value" a line; lines starting with # are comments.
+
+# the machine's name: reachable as NAME.local
+name = veloguard-pi
+# your account (lowercase letters, digits, - _) and its password (4 or more)
+user =
+password =
+# your SSH public key (the line in ~/.ssh/id_ed25519.pub); repeat for more.
+# Without ssh_key or fleet the machine is reached only with a screen and
+# keyboard: SSH never takes passwords here.
+ssh_key =
+# the line "veloguard-fleet join-info" prints on your main computer
+fleet =
+
+# Wi-Fi (leave empty when there is a cable), and the two-letter country code
+wifi =
+wifi_password =
+country =
+
+# en_US.UTF-8, bg_BG.UTF-8 or ja_JP.UTF-8
+language = en_US.UTF-8
+# console keyboard layout: us, bg_bds-utf8, jp106, de, ...
+keyboard = us
+# e.g. Europe/Sofia
+timezone = UTC
+
+# AI agents to install: none, or some of: claude-code codex kimi hermes openclaw
+agents = none
+# yes: run Home Assistant (http://NAME.local:8123)
+home_assistant = no

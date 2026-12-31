@@ -16,6 +16,9 @@
 # sudo, which display manager, which services are on) stays in build.sh:
 # that is the ISO's business, never an update's.
 #
+# A flavour without a desktop (DESKTOP=none: the server) gets none of what only
+# a desktop reads.
+#
 #   --flavour NAME  which disc (iso/flavours/NAME): regular (the default) or vm.
 #               Its overlay and package lists go in, and its flavour.conf is
 #               kept as /usr/share/veloguard/flavour.conf, so veloguard-update
@@ -54,6 +57,7 @@ fconf() {   # fconf KEY DEFAULT
 }
 DESKTOP="$(fconf DESKTOP hyprland)" DESKTOP_NAME="$(fconf DESKTOP_NAME "VeloGuard Hyprland")"
 DM="$(fconf DISPLAY_MANAGER sddm)"
+desktop() { [ "$DESKTOP" != none ]; }
 
 # (lenient: an older tree may lack a source — skip it instead of failing)
 src() { [ -e "$1" ] || [ -L "$1" ] || { [ "$LENIENT" -eq 1 ] && return 1; }; return 0; }
@@ -61,25 +65,38 @@ src() { [ -e "$1" ] || [ -L "$1" ] || { [ "$LENIENT" -eq 1 ] && return 1; }; ret
 # 3.6 our self-built packages (the Hyprland fork, Albert) — kept on the system:
 #     an installed system has no [veloguard] repo, and the installer's "add a
 #     desktop later" path reinstalls them from /usr/share/veloguard/repo.
-install -d "$R/usr/share/veloguard/repo"
-if compgen -G "$SRC/iso/pkgs/hyprland-multicursor-[0-9]*.pkg.tar.zst" >/dev/null; then
+if ! desktop; then :
+elif install -d "$R/usr/share/veloguard/repo"; compgen -G "$SRC/iso/pkgs/hyprland-multicursor-[0-9]*.pkg.tar.zst" >/dev/null; then
   cp "$SRC/iso/pkgs/"hyprland-multicursor-[0-9]*.pkg.tar.zst "$R/usr/share/veloguard/repo/"
 elif [ "$LENIENT" -eq 0 ]; then
   echo "install-tree.sh: iso/pkgs has no hyprland-multicursor package" >&2; exit 1
 fi
-cp "$SRC/iso/pkgs/"albert-[0-9]*.pkg.tar.zst "$R/usr/share/veloguard/repo/" 2>/dev/null || true
+! desktop || cp "$SRC/iso/pkgs/"albert-[0-9]*.pkg.tar.zst "$R/usr/share/veloguard/repo/" 2>/dev/null || true
 
 # 4. the guard
 mkdir -p "$R/opt"
 cp -r "$SRC/veloguard"      "$R/opt/veloguard"
-if src "$SRC/Bulgarian_Mode"; then cp -r "$SRC/Bulgarian_Mode" "$R/opt/Bulgarian_Mode"; fi
+if desktop && src "$SRC/Bulgarian_Mode"; then cp -r "$SRC/Bulgarian_Mode" "$R/opt/Bulgarian_Mode"; fi
 # a checkout's business, not a system's: the tests, the tour, the kernel's builder
 rm -rf "$R/opt/veloguard/tests" "$R/opt/veloguard/demo.sh" "$R/opt/veloguard/bin/veloguard-kernel-sync"
 mkdir -p "$R/opt/veloguard/bin"
 find "$R/opt/veloguard" -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
 
 # 5. the static overlay, then the flavour's on top (it may replace files)
-[ -d "$SRC/iso/airootfs" ] && cp -r "$SRC/iso/airootfs/." "$R/"
+# (without a desktop, from a copy of it less the desktop's files: DIR may hold
+# the packages' own already, which stay)
+OVERLAY="$SRC/iso/airootfs"
+if ! desktop; then
+  OVERLAY="$(mktemp -d)"
+  cp -r "$SRC/iso/airootfs/." "$OVERLAY/"
+  (cd "$OVERLAY" && rm -rf etc/sddm.conf.d etc/xdg usr/share/applications usr/share/backgrounds \
+    etc/systemd/user/blueman-applet.service etc/systemd/user/swaync.service.d \
+    etc/systemd/system/cups.service.d etc/systemd/system/proton.VPN.service.d \
+    etc/pacman.d/hooks/90-veloguard-hyprland-lua.hook etc/pacman.d/hooks/zz-veloguard-fc-cache.hook)
+  find "$OVERLAY" -mindepth 1 -type d -empty -delete
+fi
+[ -d "$OVERLAY" ] && cp -r "$OVERLAY/." "$R/"
+desktop || rm -rf "$OVERLAY"
 if [ -n "$FDIR" ] && [ -d "$FDIR/airootfs" ]; then cp -r "$FDIR/airootfs/." "$R/"; fi
 if [ "$MODE" = installed ]; then
   rm -rf "$R/etc/calamares"
@@ -92,11 +109,13 @@ fi
 # 5a. the desktop layer (see desktop/README.md):
 #     shipped defaults -> /usr/share/veloguard/desktop, themes, hardware, agents;
 #     per-user skel -> /etc/skel (seeds NEW accounts only); helpers -> /usr/local/bin
-mkdir -p "$R/usr/share/veloguard" "$R/etc/skel/.config" "$R/usr/local/bin"
-cp -r "$SRC/desktop/defaults" "$R/usr/share/veloguard/desktop"
-cp -r "$SRC/desktop/themes"   "$R/usr/share/veloguard/themes"
+mkdir -p "$R/usr/share/veloguard" "$R/usr/local/bin"
 if src "$SRC/desktop/hardware"; then cp -r "$SRC/desktop/hardware" "$R/usr/share/veloguard/hardware"; fi
 if src "$SRC/desktop/agents";   then cp -r "$SRC/desktop/agents"   "$R/usr/share/veloguard/agents"; fi
+if desktop; then
+mkdir -p "$R/etc/skel/.config"
+cp -r "$SRC/desktop/defaults" "$R/usr/share/veloguard/desktop"
+cp -r "$SRC/desktop/themes"   "$R/usr/share/veloguard/themes"
 # VeloGuard's GNOME Shell extension (inert until a GNOME install enables it)
 if src "$SRC/desktop/defaults/gnome/veloguard@veloguardos"; then
   install -d "$R/usr/share/gnome-shell/extensions"
@@ -119,7 +138,11 @@ fi
 # a new release's to tell which packages it newly adds
 install -Dm644 "$SRC/desktop/packages.desktop" "$R/usr/share/veloguard/packages.desktop"
 if src "$SRC/desktop/packages.gnome"; then install -Dm644 "$SRC/desktop/packages.gnome" "$R/usr/share/veloguard/packages.gnome"; fi
-if src "$SRC/iso/packages.extra"; then
+fi
+# a flavour with a whole list of its own (the server) has just that one
+if [ -n "$FDIR" ] && [ -f "$FDIR/packages.list" ]; then
+  install -Dm644 "$FDIR/packages.list" "$R/usr/share/veloguard/packages.extra"
+elif src "$SRC/iso/packages.extra"; then
   {
     if [ -n "$FDIR" ] && [ -f "$FDIR/packages.drop" ]; then
       grep -vxF -f <(grep -vE '^[[:space:]]*(#|$)' "$FDIR/packages.drop") "$SRC/iso/packages.extra" || true
@@ -142,6 +165,7 @@ if [ "$DESKTOP" = gnome ] && src "$SRC/desktop/defaults/gnome/dconf/00-veloguard
     install -Dm644 "$SRC/desktop/defaults/gnome/99_veloguard.gschema.override" "$R/usr/share/glib-2.0/schemas/99_veloguard.gschema.override"
   fi
 fi
+if desktop; then
 # the logo (GNOME's login screen and About page)
 for f in "$SRC/desktop/art/"*.svg; do
   [ -f "$f" ] || continue
@@ -155,10 +179,17 @@ cp -r "$SRC/desktop/skel/.config/." "$R/etc/skel/.config/"
 if src "$SRC/desktop/sessions"; then
   install -d "$R/usr/share/wayland-sessions"
   install -Dm644 "$SRC/desktop/sessions/veloguard-gaming.desktop" "$R/usr/share/wayland-sessions/veloguard-gaming.desktop"
-  install -Dm644 "$SRC/desktop/sessions/veloguard-return-to-gaming.desktop" "$R/usr/share/applications/veloguard-return-to-gaming.desktop"
   install -Dm644 "$SRC/desktop/sessions/veloguard-tv.desktop" "$R/usr/share/wayland-sessions/veloguard-tv.desktop"
-  install -Dm644 "$SRC/desktop/sessions/veloguard-return-to-tv.desktop" "$R/usr/share/applications/veloguard-return-to-tv.desktop"
+  # (the way back from the desktop, only where one started from there: Albert
+  # shows an entry whatever its TryExec says)
+  case "$(fconf SESSION hyprland)" in
+    veloguard-gaming) back=veloguard-return-to-gaming ;;
+    veloguard-tv) back=veloguard-return-to-tv ;;
+    *) back= ;;
+  esac
+  [ -z "$back" ] || install -Dm644 "$SRC/desktop/sessions/$back.desktop" "$R/usr/share/applications/$back.desktop"
   install -Dm644 "$SRC/desktop/sessions/49-veloguard-session-switch.rules" "$R/etc/polkit-1/rules.d/49-veloguard-session-switch.rules"
+fi
 fi
 # the owner's own additions (owner/README.md): scripts, launcher entries,
 # Hyprland snippets, user services — laid out by every build and every update
@@ -166,20 +197,24 @@ if src "$SRC/owner"; then
   for f in "$SRC/owner/bin/"*; do
     [ -f "$f" ] && install -Dm755 "$f" "$R/usr/local/bin/$(basename "$f")"
   done
-  for f in "$SRC/owner/applications/"*.desktop; do
-    [ -f "$f" ] && install -Dm644 "$f" "$R/usr/share/applications/$(basename "$f")"
-  done
-  install -d "$R/usr/share/veloguard/owner/hypr"
-  for f in "$SRC/owner/hypr/"*.lua; do
-    [ -f "$f" ] && install -Dm644 "$f" "$R/usr/share/veloguard/owner/hypr/$(basename "$f")"
-  done
+  if desktop; then
+    for f in "$SRC/owner/applications/"*.desktop; do
+      [ -f "$f" ] && install -Dm644 "$f" "$R/usr/share/applications/$(basename "$f")"
+    done
+    install -d "$R/usr/share/veloguard/owner/hypr"
+    for f in "$SRC/owner/hypr/"*.lua; do
+      [ -f "$f" ] && install -Dm644 "$f" "$R/usr/share/veloguard/owner/hypr/$(basename "$f")"
+    done
+  fi
   for f in "$SRC/owner/systemd-user/"*.service "$SRC/owner/systemd-user/"*.timer; do
     [ -f "$f" ] && install -Dm644 "$f" "$R/etc/systemd/user/$(basename "$f")"
   done
 fi
 # the active theme on the very first login (useradd copies /etc/skel, links too)
-mkdir -p "$R/etc/skel/.config/veloguard"
-ln -sfn /usr/share/veloguard/themes/aurora "$R/etc/skel/.config/veloguard/current"
+if desktop; then
+  mkdir -p "$R/etc/skel/.config/veloguard"
+  ln -sfn /usr/share/veloguard/themes/aurora "$R/etc/skel/.config/veloguard/current"
+fi
 
 # 6. the guard's scripts on PATH (the guard itself: 6a; here only for an older
 #    release's tree, where it was a shell launcher)
@@ -192,7 +227,7 @@ done
 #     (rust/build-static.sh). The small tools are one program under many
 #     names. (The approval dialog and the installer's window link GTK: the
 #     disc's build makes those, iso/build.sh.)
-PROGRAMS="$SRC/rust/prebuilt/$(uname -m).tar.zst"
+PROGRAMS="$SRC/rust/prebuilt/${VELOGUARD_ARCH:-$(uname -m)}.tar.zst"
 if [ -f "$PROGRAMS" ]; then
   tar --zstd --no-same-owner --exclude=SOURCE --exclude=LINKS -xf "$PROGRAMS" -C "$R/opt/veloguard/bin"
   { tar --zstd -xOf "$PROGRAMS" ./LINKS 2>/dev/null \
@@ -212,7 +247,7 @@ install -Dm644 "$SRC/veloguard/provision/veloguard-speedtest-fetch.service" \
 mkdir -p "$R/etc/systemd/system/multi-user.target.wants"
 ln -sf /etc/systemd/system/veloguard-speedtest-fetch.service \
   "$R/etc/systemd/system/multi-user.target.wants/veloguard-speedtest-fetch.service"
-install -Dm644 "$SRC/veloguard/ui/bulgarian-mode.desktop" \
+! desktop || install -Dm644 "$SRC/veloguard/ui/bulgarian-mode.desktop" \
   "$R/usr/share/applications/bulgarian-mode.desktop"
 
 # 6b. the offline kernel updater (apply-on-reboot; the restart prompt opts in)

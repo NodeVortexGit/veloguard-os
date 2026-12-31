@@ -1,0 +1,23 @@
+[Unit]
+Description=VeloGuardOS server: the first start, from veloguard.txt on the card
+ConditionPathExists=!/var/lib/veloguard/server-ready
+After=NetworkManager.service systemd-resolved.service local-fs.target systemd-user-sessions.service
+# the screen is this one's until it's done (it may have to ask)
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/veloguard-server-setup
+Environment=VELOGUARD_STATE=/var/lib/veloguard
+# what it says goes to the screen; to the journal through standard error
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+# a person may take their time, and a slow card does
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target
