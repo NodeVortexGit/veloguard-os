@@ -127,6 +127,9 @@ pub fn main(args: &[String]) -> i32 {
             format!("exited with {rc} during startup")
         };
         let _ = writeln!(log(name, &journal), "<4>{} {why} (attempt {attempt}/{ATTEMPTS}) — starting it again", name.to_string_lossy());
+        // a message sent before swaync was up made D-Bus start mako, installed as the
+        // fallback: it holds the name swaync needs (one the person started isn't this unit)
+        if name == "swaync" { super::hush(&["systemctl", "--user", "stop", "mako.service"]); }
         cmd::sleep(3.0);
     }
     1

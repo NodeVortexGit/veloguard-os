@@ -31,5 +31,5 @@ hl.bind("SUPER + CTRL + V",  hl.dsp.exec_cmd("veloguard-session clipboard"),
 hl.bind("PRINT",         hl.dsp.exec_cmd('grim -g "$(slurp)" - | wl-copy && notify-send -u low "Screenshot copied"'))
 hl.bind("SHIFT + PRINT", hl.dsp.exec_cmd('grim - | wl-copy && notify-send -u low "Screenshot copied"'))
 hl.bind("SUPER + PRINT", hl.dsp.exec_cmd("pkill hyprpicker || hyprpicker -a"), { description = "Colour picker" })
-hl.bind("SUPER + SHIFT + BACKSPACE", hl.dsp.exec_cmd("makoctl dismiss --all"))
-hl.bind("SUPER + CTRL + BACKSPACE",  hl.dsp.exec_cmd("makoctl mode -t do-not-disturb"))
+hl.bind("SUPER + SHIFT + BACKSPACE", hl.dsp.exec_cmd("veloguard-session notifications clear"), { description = "Clear notifications" })
+hl.bind("SUPER + CTRL + BACKSPACE",  hl.dsp.exec_cmd("veloguard-session dnd toggle"),          { description = "Do not disturb" })

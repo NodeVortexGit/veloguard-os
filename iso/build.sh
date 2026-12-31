@@ -119,8 +119,13 @@ sed -i '/^TEXT HELP/,/^ENDTEXT/{/^TEXT HELP/b;/^ENDTEXT/b;s/^/       /}' "$C" "$
 [ "$(cat "$L"/*.conf "$C" | grep -c 'veloguard\.install$')" = 2 ] || { echo "ERROR: archiso's boot entries look different now: no Install entry" >&2; exit 1; }
 # What the live session writes is kept in RAM, as it's written: up to half of
 # it, not archiso's 256 MB — Steam's client alone is over 1 GB the first time.
+# And the image is complete: pacman's hooks made its library cache, users and
+# journal catalog during this build. Without the word, systemd makes them all
+# again at every start of the disc, reading each library from the stick, and
+# everything else waits for it (an installed system keeps doing so after updates).
 # (mkarchiso takes one variable per architecture; ARM's has options of its own.)
-echo "kernel_params_$ARCH+=' cow_spacesize=50%'" >> "$PROFILE/profiledef.sh"
+LIVE_PARAMS="cow_spacesize=50% systemd.condition_needs_update=no"
+echo "kernel_params_$ARCH+=' $LIVE_PARAMS'" >> "$PROFILE/profiledef.sh"
 
 # 2.5 AUR: git + base-devel ship in the image (packages.extra), so the user has
 #     full MANUAL AUR out of the box: git clone <aur-url> && (cd pkg && makepkg -si)
@@ -483,7 +488,7 @@ ISO=$(ls -t "$OUT"/"$(fconf ISO_NAME veloguardos)"-*.iso | head -1)
 # what the boot menu really hands the kernel (a parameter that isn't there fails nothing)
 for e in 01-archiso-linux 01-veloguard-install; do
   O=$(bsdtar -xOf "$ISO" "loader/entries/$e.conf" | grep '^options') || true
-  case " $O " in *" cow_spacesize=50% "*) ;; *) echo "ERROR: $e.conf on the disc lacks our kernel parameters: ${O:-no such entry}" >&2; exit 1 ;; esac
+  case " $O " in *" $LIVE_PARAMS "*) ;; *) echo "ERROR: $e.conf on the disc lacks our kernel parameters: ${O:-no such entry}" >&2; exit 1 ;; esac
 done
 echo "✅ $FLAVOUR ISO written to: $OUT"
 ls -lh "$ISO"

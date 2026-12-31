@@ -258,8 +258,8 @@ class SessionStartOfABarNobodySees(unittest.TestCase):
 
     LOST = "(waybar:7): Gtk-WARNING **: 08:09:32.901: Timed out waiting for initial .configure"
 
-    def start(self, d: Path, script: str) -> tuple[subprocess.CompletedProcess, bytes]:
-        bar = d / "waybar"
+    def start(self, d: Path, script: str, name: str = "waybar") -> tuple[subprocess.CompletedProcess, bytes]:
+        bar = d / name
         bar.write_text(f"#!/bin/sh\necho start >> {d}/starts\n{script}\n")
         bar.chmod(0o755)
         heard: list[bytes] = []
@@ -274,7 +274,8 @@ class SessionStartOfABarNobodySees(unittest.TestCase):
         with Journal(str(d / "journal"), Stream) as journal:  # (leaving it waits for the open streams)
             threading.Thread(target=journal.serve_forever, daemon=True).start()
             r = subprocess.run([program("veloguard-session-start"), str(bar), "an argument"], capture_output=True, text=True,
-                               env={**os.environ, "VELOGUARD_JOURNAL_SOCKET": str(d / "journal")}, timeout=40, check=False)
+                               env={**os.environ, "VELOGUARD_JOURNAL_SOCKET": str(d / "journal"), "PATH": f"{d}:{os.environ['PATH']}"},
+                               timeout=40, check=False)
             journal.shutdown()
         return r, b"".join(heard)
 
@@ -301,6 +302,18 @@ echo '[info] Bar configured (width: 1280, height: 34) for output: Virtual-1'
 echo '{self.LOST}' >&2
 sleep 1""")
             self.assertEqual((r.returncode, (d / "starts").read_text()), (0, "start\n"), r.stderr)
+
+    def test_a_mako_that_dbus_started_makes_way(self):
+        # a message sent before swaync is up: D-Bus starts mako, the fallback,
+        # which kept the name, and the session had no notification centre
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "mako").touch()
+            systemctl = d / "systemctl"
+            systemctl.write_text(f"#!/bin/sh\n[ \"$*\" = '--user stop mako.service' ] && rm -f {d}/mako\n")
+            systemctl.chmod(0o755)
+            r, _ = self.start(d, f"[ ! -e {d}/mako ]", "swaync")
+            self.assertEqual((r.returncode, (d / "starts").read_text()), (0, "start\nstart\n"), r.stderr)
 
     def test_a_script_it_leaves_behind_holds_nothing_up(self):
         with tempfile.TemporaryDirectory() as d:
