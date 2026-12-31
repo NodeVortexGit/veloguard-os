@@ -131,6 +131,20 @@ Rectangle {
         }
     }
 
+    // --- the keyboard ------------------------------------------------------------
+    // X without a window manager gives it to the window made last: with several
+    // monitors, one that has no password field. Ask for it back.
+    property int asked: 0
+    Window.onActiveChanged: asked = 0
+    Timer {
+        interval: 200; repeat: true
+        running: root.primary && !root.Window.active && root.asked < 25
+        onTriggered: {
+            root.asked++
+            root.Window.window.requestActivate()
+        }
+    }
+
     // --- movement --------------------------------------------------------------
     ParallelAnimation {
         running: true
