@@ -61,9 +61,9 @@ made before keeps its old init until `sudo
   `sudo iso/pkgs-src/rebuild.sh calamares` on Arch and a commit of `iso/pkgs`.
   Until then the launcher says so and points to the fast installer. No aarch64
   build either.
-- **The login screen**: tried with one monitor and one keyboard layout. A GNOME
-  chosen in the installer of a non-GNOME disc gets the extension with an update,
-  but keeps its own schema override.
+- **The login screen of GNOME**: tried with one monitor and one keyboard layout
+  (SDDM's with two of each). A GNOME chosen in the installer of a non-GNOME disc
+  gets the extension with an update, but keeps its own schema override.
 - **The micro-VM sandbox needs KVM.** Its init (`vg-init`) has run in an emulated
   boot of Firecracker's own guest kernel and image, never in Firecracker itself.
   Whether that runs on a Raspberry Pi 5 has to be tried on one. `system_state`
@@ -80,9 +80,10 @@ No container here has the hardware, so these have run only in emulation or not
 at all. The first real run is the check.
 
 - **The card image on a real Raspberry Pi 5** (or 4): its first start, second
-  start, SSH and firewall ran in QEMU's generic ARM machine, and it starts on
-  QEMU's Raspberry Pi 3. Not the Pi 5's own Ethernet, USB, NVMe and Wi-Fi, and
-  no fleet, agent, Home Assistant or voice on it yet.
+  start, SSH, firewall and joining the main computer's fleet ran in QEMU's
+  generic ARM machine, and it starts on QEMU's Raspberry Pi 3. Not the Pi 5's
+  own Ethernet, USB, NVMe and Wi-Fi. No agent, sandbox or voice has been
+  downloaded on it, and Home Assistant's service ran with a stand-in image.
 - A microphone: the wake phrase was measured on synthetic speech and
   recordings; questions and answers ran from recordings.
 - The Brother DCP-T530DW itself: the driver's filter ran on test pages, the

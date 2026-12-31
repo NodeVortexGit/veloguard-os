@@ -107,12 +107,6 @@ fn country(zone: &str, zone_tab: &str) -> String {
     found.and_then(|l| l.split_whitespace().next()).unwrap_or("").into()
 }
 
-/// F-keys as F-keys on Apple-like keyboards (Lofree Flow…).
-pub fn fkeys(_: &[String]) -> i32 {
-    let conf = "/etc/modprobe.d/hid_apple.conf";
-    if Path::new(conf).is_file() { 0 } else { write(conf, "options hid_apple fnmode=2\n") }
-}
-
 /// Synaptics InterTouch (RMI4 over SMBus): only for touchpads the kernel itself
 /// says could use it, and in modprobe.d so that it applies from the next boot.
 pub fn synaptic(_: &[String]) -> i32 {

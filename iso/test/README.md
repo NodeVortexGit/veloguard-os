@@ -106,7 +106,8 @@ only the serial console; `raspi3b` is QEMU's Raspberry Pi 3 with the image as
 its SD card, its screen read with the monitor's `screendump`: it shows the Pi
 kind of boot, but prints nothing on serial. Neither is a Pi 5: the Pi 5's own
 hardware (RP1: its USB, Ethernet and GPIO; NVMe; Wi-Fi) is only tried on a real
-one. Emulated, a first start takes many minutes.
+one. Emulated, a first start is "Ready" after about three minutes; the hardware
+step then keeps the machine busy for several more.
 
 ## Building the ISO without Arch (a container)
 

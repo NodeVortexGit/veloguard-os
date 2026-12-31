@@ -29,9 +29,9 @@ mod steps;
 type Step = (&'static str, fn(&[String]) -> i32);
 
 /// In this order (network first), after `drivers`.
-const STEPS: [Step; 11] = [
+const STEPS: [Step; 10] = [
     ("network", steps::network), ("input-group", steps::input_group), ("set-wireless-regdom", steps::regdom),
-    ("fix-fkeys", steps::fkeys), ("fix-synaptic-touchpad", steps::synaptic), ("bluetooth", steps::bluetooth),
+    ("fix-synaptic-touchpad", steps::synaptic), ("bluetooth", steps::bluetooth),
     ("nvidia", steps::nvidia), ("vulkan", steps::vulkan), ("video-accel", steps::video_accel),
     ("fix-bcm43xx", steps::bcm43xx), ("laptop", steps::laptop),
 ];
@@ -189,8 +189,8 @@ fn upgrade(log: &Log, offline: bool) -> bool {
     true
 }
 
-/// The settings an initramfs is made from: NVIDIA's early KMS, an Apple keyboard's
-/// options… Packages bring pacman's hook, which makes one itself.
+/// The settings an initramfs is made from (NVIDIA's early KMS…). Packages bring
+/// pacman's hook, which makes one itself.
 fn initramfs_settings(etc: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut paths = vec![etc.join("mkinitcpio.conf")];
     for folder in ["mkinitcpio.conf.d", "modprobe.d"] {
@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn probe_values_come_back_unquoted() {
         assert_eq!(["''", "none", "8086:2723\\ 14e4:43a0", "a\\\\b"].map(unquote), ["", "none", "8086:2723 14e4:43a0", "a\\b"]);
-        assert_eq!(STEPS.len(), 11);
+        assert_eq!(STEPS.len(), 10);
     }
 
     #[test]
