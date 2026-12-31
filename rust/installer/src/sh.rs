@@ -47,8 +47,10 @@ impl Runner {
         }
         self.log(&v.to_string());
         if self.events {
-            println!("{v}");
-            let _ = std::io::stdout().flush();
+            // whoever was reading may be gone (a window closed, a session ended):
+            // an installation under way finishes all the same
+            let mut out = std::io::stdout();
+            let _ = writeln!(out, "{v}").and_then(|()| out.flush());
         } else {
             match kind {
                 "step" => {

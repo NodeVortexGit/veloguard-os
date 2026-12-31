@@ -390,8 +390,8 @@ fn the_watch_never_runs_as_root() {
 #[test]
 fn a_reader_that_goes_away_ends_it_quietly() {
     let m = Machine::new();
-    let mut c = m.command(&["help"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    drop(c.stdout.take()); // `| head`, done reading
-    let o = c.wait_with_output().unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader); // `| head`, done reading before the first word comes
+    let o = m.command(&["help"]).stdout(writer).stderr(Stdio::piped()).spawn().unwrap().wait_with_output().unwrap();
     assert!(o.status.code() == Some(141) && o.stderr.is_empty(), "{:?} {}", o.status, String::from_utf8_lossy(&o.stderr));
 }

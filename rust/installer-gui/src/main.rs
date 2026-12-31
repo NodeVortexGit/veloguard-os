@@ -12,7 +12,7 @@
 use gtk4 as gtk;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
@@ -226,13 +226,7 @@ fn main() {
     }
     let main_loop = glib::MainLoop::new(None, false);
     let win = gtk::Window::builder().title("Install VeloGuardOS").default_width(980).default_height(640).build();
-    {
-        let ml = main_loop.clone();
-        win.connect_close_request(move |_| {
-            ml.quit();
-            glib::Propagation::Proceed
-        });
-    }
+    let installing = Rc::new(Cell::new(false));
     let choice = Rc::new(RefCell::new(Choice { filesystem: "ext4".into(), ..Default::default() }));
 
     // the sidebar: where you are
@@ -535,9 +529,23 @@ fn main() {
         }
     };
 
+    // Half an installation is no system: the window stays until it's over
+    // (Super+Q, a title bar's X, the Home button of a TV's remote).
+    {
+        let (ml, installing, err) = (main_loop.clone(), installing.clone(), err.clone());
+        win.connect_close_request(move |_| {
+            if installing.get() {
+                err.set_text("Still installing: this window can be closed when it's done.");
+                return glib::Propagation::Stop;
+            }
+            ml.quit();
+            glib::Propagation::Proceed
+        });
+    }
+
     let start_install = {
-        let (choice, clock, now, bar, steps_box, restart, err) =
-            (choice.clone(), clock.clone(), now.clone(), bar.clone(), steps_box.clone(), restart.clone(), err.clone());
+        let (choice, clock, now, bar, steps_box, restart, err, installing) =
+            (choice.clone(), clock.clone(), now.clone(), bar.clone(), steps_box.clone(), restart.clone(), err.clone(), installing.clone());
         move || {
             let json = config_json(&choice.borrow());
             // root through sudo (the live disc's account has it) or pkexec
@@ -580,10 +588,11 @@ fn main() {
             });
             let t0 = Instant::now();
             let rows: Rc<RefCell<Vec<(String, gtk::Label)>>> = Rc::new(RefCell::new(vec![]));
-            let finished = Rc::new(RefCell::new(false));
-            let (clock, now, bar, steps_box, restart) = (clock.clone(), now.clone(), bar.clone(), steps_box.clone(), restart.clone());
+            installing.set(true);
+            let (clock, now, bar, steps_box, restart, err, installing) =
+                (clock.clone(), now.clone(), bar.clone(), steps_box.clone(), restart.clone(), err.clone(), installing.clone());
             glib::timeout_add_local(Duration::from_millis(50), move || {
-                if !*finished.borrow() {
+                if installing.get() {
                     clock.set_text(&format!("{:.1} s", t0.elapsed().as_secs_f64()));
                 }
                 while let Ok(line) = rx.try_recv() {
@@ -626,18 +635,28 @@ fn main() {
                             steps_box.append(&l);
                         }
                         "done" => {
-                            *finished.borrow_mut() = true;
+                            installing.set(false);
+                            err.set_text("");
                             clock.set_text(&format!("{:.1} s", v["secs"].as_f64().unwrap_or(0.0)));
                             now.set_text("VeloGuardOS is installed. Remove the disc and restart. Your AI agents and the default apps arrive in the background after the first start with a network.");
                             bar.set_fraction(1.0);
                             restart.set_visible(true);
                         }
                         "failed" => {
-                            *finished.borrow_mut() = true;
+                            installing.set(false);
+                            err.set_text("");
                             now.set_text(&format!("The installation stopped: {}\nNothing was left mounted. The log: /var/log/veloguard-installer.log", v["error"].as_str().unwrap_or("")));
                             now.add_css_class("danger");
                         }
-                        "exit" => return glib::ControlFlow::Break,
+                        "exit" => {
+                            // it ended without a word: refused as root, killed, crashed
+                            if installing.replace(false) {
+                                err.set_text("");
+                                now.set_text(&format!("The installation stopped unexpectedly (exit {}). The disk may be half written: start again. The log: /var/log/veloguard-installer.log", v["code"]));
+                                now.add_css_class("danger");
+                            }
+                            return glib::ControlFlow::Break;
+                        }
                         _ => {}
                     }
                 }
@@ -694,9 +713,9 @@ mod tests {
 
     #[test]
     fn names_from_a_full_name() {
-        assert_eq!(username_from("Ivelin Bonev"), "ivelin");
-        assert_eq!(username_from("Ívelin"), "velin");
-        assert_eq!(hostname_from("Ivelin Bonev"), "ivelinbonev-veloguard");
+        assert_eq!(username_from("Ada Lovelace"), "ada");
+        assert_eq!(username_from("Ádam"), "dam");
+        assert_eq!(hostname_from("Ada Lovelace"), "adalovelace-veloguard");
         assert_eq!(hostname_from(""), "my-veloguard");
     }
 
