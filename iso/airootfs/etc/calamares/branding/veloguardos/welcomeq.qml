@@ -12,7 +12,7 @@
  * locale page used to keep English text but take numbers, dates and units from
  * the timezone (Bulgarian formats under English). Global Storage:
  *   veloguard_language   en_US.UTF-8 | bg_BG.UTF-8 | ja_JP.UTF-8
- *                        → shellprocess@veloguardlanguage (calamares-language.sh)
+ *                        → shellprocess@veloguardlanguage (veloguard-target language)
  * Colours: theme.js.
  */
 import io.calamares.core 1.0

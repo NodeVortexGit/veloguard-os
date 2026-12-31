@@ -19,6 +19,8 @@ use crate::sh::{Res, Runner, at, write};
 
 pub const TARGET: &str = "/mnt/veloguard-install";
 const PROVISION: &str = "/opt/veloguard/provision";
+/// The steps both installers share (rust/tools: veloguard-target STEP).
+const STEPS: &str = "/opt/veloguard/bin/veloguard-target";
 const DEPOT: &str = "/opt/veloguard/drivers";
 
 /// What the live system is: where its squashfs is, the kernel it runs, UEFI or BIOS.
@@ -86,7 +88,7 @@ pub fn removal_set(r: &Runner) -> Res<(Vec<String>, Vec<String>)> {
         }
         Err(e) => notes.push(format!("no hardware plan ({e}) — every driver is kept")),
     }
-    // the live-only list (shared with calamares-target-cleanup.sh)
+    // the live-only list (shared with veloguard-target cleanup)
     if let Ok(t) = std::fs::read_to_string(format!("{PROVISION}/live-only.packages")) {
         want.extend(t.lines().map(|l| l.split('#').next().unwrap_or("").trim().to_string()).filter(|l| !l.is_empty()));
     }
@@ -270,7 +272,7 @@ fn run_all(cfg: &Config, r: &Runner, live: &Live, target: &Path, s: &mut Steps) 
     s.run("initramfs", "Building the initramfs", || initramfs(cfg, r, target, live, &layout))?;
     s.run("bootloader", "Installing the boot loader", || bootloader(cfg, r, target, live, &layout))?;
     s.run("finish", "Finishing", || {
-        let _ = r.run("bash", &[&format!("{PROVISION}/calamares-target-finish.sh"), &t]);
+        let _ = r.run(STEPS, &["finish", &t]);
         // the installed system keeps how it was installed (no secrets are logged)
         if let Some(log) = r.log_path() {
             let _ = std::fs::copy(log, at(target, "/var/log/veloguard-installer.log"));
@@ -315,9 +317,9 @@ pub fn teardown(r: &Runner, target: &Path, luks: bool) {
 
 fn system(cfg: &Config, r: &Runner, target: &Path, l: &disk::Layout, _live: &Live) -> Res<()> {
     // the live session's keyring (made fresh at this boot by pacman-init) —
-    // saves re-making it (~10 s); the cleanup script keeps it
+    // saves re-making it (~10 s); the cleanup step keeps it
     r.run("cp", &["-a", "/etc/pacman.d/gnupg", &at(target, "/etc/pacman.d/").to_string_lossy()])?;
-    r.chroot(target, "bash", &[&format!("{PROVISION}/calamares-target-cleanup.sh")], &[("VELOGUARD_KEEP_KEYRING", "1")])?;
+    r.chroot(target, STEPS, &["cleanup"], &[("VELOGUARD_KEEP_KEYRING", "1")])?;
 
     // fstab: by UUID
     let root_uuid = disk::uuid(r, &l.root_dev)?;
@@ -340,7 +342,7 @@ fn system(cfg: &Config, r: &Runner, target: &Path, l: &disk::Layout, _live: &Liv
     // name, language, keyboard, time
     write(&at(target, "/etc/hostname"), &format!("{}\n", cfg.hostname))?;
     write(&at(target, "/etc/hosts"), &format!("127.0.0.1\tlocalhost\n::1\t\tlocalhost\n127.0.1.1\t{h}.localdomain\t{h}\n", h = cfg.hostname))?;
-    r.chroot(target, "bash", &[&format!("{PROVISION}/calamares-language.sh"), &cfg.locale], &[])?;
+    r.chroot(target, STEPS, &["language", &cfg.locale], &[])?;
     write(&at(target, "/etc/vconsole.conf"), &format!("KEYMAP={}\n", cfg.keymap))?;
     let variant = if cfg.xkb_variant.is_empty() { String::new() } else { format!("        Option \"XkbVariant\" \"{}\"\n", cfg.xkb_variant) };
     write(
@@ -394,7 +396,7 @@ fn hardware(cfg: &Config, r: &Runner, target: &Path) -> Res<()> {
         std::fs::create_dir_all(&depot).map_err(|e| format!("{}: {e}", depot.display()))?;
         r.run("mount", &["--bind", "-o", "ro", DEPOT, &depot.to_string_lossy()])?;
     }
-    let out = r.chroot(target, "bash", &[&format!("{PROVISION}/calamares-hardware.sh"), &cfg.user.name], &[]);
+    let out = r.chroot(target, STEPS, &["hardware", &cfg.user.name], &[]);
     if have_depot {
         let _ = r.run("umount", &[&depot.to_string_lossy()]);
         let _ = std::fs::remove_dir(&depot);
@@ -409,12 +411,12 @@ fn desktop(cfg: &Config, r: &Runner, target: &Path) -> Res<()> {
     let flavour = std::fs::read_to_string("/usr/share/veloguard/flavour.conf").unwrap_or_default();
     let disc = flavour.lines().find_map(|l| l.strip_prefix("DESKTOP=")).unwrap_or("hyprland").trim_matches('"').to_string();
     let de = cfg.desktop.clone().unwrap_or(disc);
-    let out = r.chroot(target, "bash", &[&format!("{PROVISION}/calamares-desktop.sh"), &de, &cfg.user.name], &[("VELOGUARD_INSTALL_OFFLINE", "1")])?;
+    let out = r.chroot(target, STEPS, &["desktop", &de, &cfg.user.name], &[("VELOGUARD_INSTALL_OFFLINE", "1")])?;
     if let Some(l) = out.lines().rev().find(|l| l.starts_with("desktop step done") || l.contains("first online boot")) {
         r.note(l.trim());
     }
     // a disc that starts in a session of its own (gaming: Steam) logs straight into it
-    if let Ok(o) = r.chroot(target, "bash", &[&format!("{PROVISION}/flavour-session.sh"), &cfg.user.name], &[])
+    if let Ok(o) = r.chroot(target, STEPS, &["session", &cfg.user.name], &[])
         && let Some(l) = o.lines().find(|l| l.starts_with("automatic login"))
     {
         r.note(l.trim());

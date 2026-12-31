@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::{Tool, cmd, util};
+use crate::{Tool, cmd, files, util};
 
 mod agents;
 mod ai_stack;
@@ -92,12 +92,8 @@ fn pipe(from: &[&str], to: &[&str]) -> (i32, i32) {
     (first, second)
 }
 
-/// The account of the first person (uid 1000 up), "" when there is none.
-fn first_person() -> String {
-    let all = cmd::out(&["getent", "passwd"]);
-    let person = |l: &&str| l.split(':').nth(2).and_then(|u| u.parse::<u32>().ok()).is_some_and(|u| (1000..60000).contains(&u));
-    all.lines().find(person).and_then(|l| l.split(':').next()).unwrap_or("").to_string()
-}
+/// The account of the first person, "" when there is none.
+fn first_person() -> String { files::first_person().unwrap_or_default() }
 
 fn exists_user(name: &str) -> bool { cmd::ok(&["getent", "passwd", name]) }
 

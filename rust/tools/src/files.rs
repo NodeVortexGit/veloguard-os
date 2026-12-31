@@ -85,9 +85,26 @@ pub fn account(name_or_uid: &str) -> Option<Account> {
     Some(Account { name: f.first()?.to_string(), uid: f.get(2)?.parse().ok()?, gid: f.get(3)?.parse().ok()?, home: f.get(5)?.to_string(), shell: f.get(6)?.to_string() })
 }
 
+/// The first account a person has (uid 1000 to 59999).
+pub fn first_person() -> Option<String> { first_of(&cmd::out(&["getent", "passwd"])) }
+
+fn first_of(passwd: &str) -> Option<String> {
+    passwd.lines().find_map(|l| {
+        let mut f = l.split(':');
+        let (name, uid) = (f.next()?, f.nth(1)?.parse::<u32>().ok()?);
+        ((1000..60000).contains(&uid) && !name.is_empty()).then(|| name.to_string())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn people_are_from_1000() {
+        assert_eq!(first_of("root:x:0:0::/root:/bin/bash\nnobody:x:65534:65534::/:/x\nann:x:1000:1000::/home/ann:/bin/bash\n"), Some("ann".into()));
+        assert_eq!(first_of(""), None);
+    }
 
     #[test]
     fn settings_are_read_not_run() {

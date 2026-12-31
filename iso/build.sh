@@ -335,7 +335,7 @@ if [ "$DM" = gdm ]; then
   mkdir -p "$PROFILE/airootfs/etc/gdm"
   printf '[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=veloguard\n' > "$PROFILE/airootfs/etc/gdm/custom.conf"
   # The live session only: no lock, no blanking, the installer first in the
-  # dash (calamares-target-cleanup.sh removes this file from installs).
+  # dash (veloguard-target cleanup removes this file from installs).
   mkdir -p "$PROFILE/airootfs/etc/dconf/db/local.d"
   cat > "$PROFILE/airootfs/etc/dconf/db/local.d/90-veloguard-live" <<'DCONF'
 # the live session only — removed from installed systems
@@ -388,7 +388,7 @@ WALLH="$("$IM" "$WALLSRC" -format %h info: 2>/dev/null || echo 941)"
 # only as DKMS, so dkms and the kernel headers come along), and on discs
 # that carry it NVIDIA's driver (flavour.conf DRIVERS). The packages and
 # whatever they need that the disc doesn't carry, with Arch's signatures, as
-# a pacman repo (desktop/hardware/drivers.sh installs from it).
+# a pacman repo (veloguard-hardware drivers installs from it).
 DEPOT="$PROFILE/airootfs/opt/veloguard/drivers"
 mkdir -p "$DEPOT"
 read -r -a DRIVERS <<< "$(fconf DRIVERS "$([ "$HARDWARE" = yes ] && echo broadcom-wl-dkms)")"

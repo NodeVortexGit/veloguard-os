@@ -18,7 +18,7 @@ Derived from Omarchy (MIT, © David Heinemeier Hansson / 37signals). See
 | `skel/.config/` | `/etc/skel/.config/` → every user's `~/.config` | Per-user configs: Hyprland entry + overrides, Waybar, mako, wofi, alacritty, hyprlock, hypridle. |
 | `themes/<name>/` | `/usr/share/veloguard/themes/<name>/` | Themes (colors for Hyprland/Waybar/mako/alacritty/hyprlock). Default: `veloguard`. |
 | `art/` | `/usr/share/pixmaps/veloguard*.svg` | The logo as vectors (GNOME's login screen and About page), and the scripts that draw it and Aurora's wallpaper. |
-| `hardware/` | `/usr/share/veloguard/hardware/` | Omarchy-derived driver/hardware setup, run once at first boot (see below). |
+| `hardware/` | `/usr/share/veloguard/hardware/` | The driver plan and firmware index; the setup itself is `veloguard-hardware`, run at first boot (see below). |
 | `agents/` | `/usr/share/veloguard/agents/` | Agent plugin: MCP config + skill for driving the guard (see below). |
 | `bin/` | `/usr/local/bin/` | Guard↔desktop helpers (see below). |
 | `packages.desktop` | — | The desktop package set (official repos only). |
@@ -85,21 +85,21 @@ driver. **The installed system keeps only what its own devices need.**
 (`--json`, `--drop`, `--add`). On a typical Intel laptop it drops ~150 MiB of
 firmware, and ~400 MiB in a VM.
 
-The installer (`calamares-hardware.sh`) removes what the plan drops, installs
+The installer (`veloguard-target hardware`) removes what the plan drops, installs
 what it adds from the disc's **driver depot** (`/opt/veloguard/drivers`: a
 local pacman repo with Arch's signatures — `broadcom-wl-dkms` on every hardware
 disc, NVIDIA's driver where the flavour's `DRIVERS` carries it), and applies
 the hardware layer's settings — all offline. The first boot with a network
-(`veloguard-hardware.service`, `hardware/all.sh`) upgrades the system and
-fetches what the depot didn't have (NVIDIA's driver on discs without it); it
-runs `hardware/drivers.sh` too, which also installs firmware for hardware
+(`veloguard-hardware.service`, `veloguard-hardware`) upgrades the system and
+fetches what the depot didn't have (NVIDIA's driver on discs without it); its
+`drivers` step also installs firmware for hardware
 plugged in since the install, using the firmware index
 (`hardware/firmware-index.tsv`: which package holds each firmware file,
 rewritten by every ISO build). Re-run any time with `sudo veloguard-hardware`.
 
-The per-device scripts in `hardware/` are derived from Omarchy's
-`install/hardware/` (MIT), with its `omarchy-*` helpers reimplemented
-self-contained (`hardware/lib.sh`).
+The per-device steps (`rust/tools/src/system/hardware/`) are derived from
+Omarchy's `install/hardware/` (MIT), with its `omarchy-*` helpers reimplemented
+self-contained (`pkg.rs`).
 
 ## Printing
 
@@ -173,7 +173,7 @@ What makes that possible:
 | `veloguard-desktop-setup` | Puts a desktop's VeloGuard configs into an account (the installer runs it; files already there are kept). |
 | `veloguard-polybar` | polybar on i3, with this machine's battery / Wi-Fi filled in. |
 
-Changing your mind later: `sudo calamares-desktop.sh <desktop> <you>` installs
+Changing your mind later: `sudo /opt/veloguard/bin/veloguard-target desktop <desktop> <you>` installs
 another desktop with its VeloGuard rice; pick it at the login screen.
 
 Known gap: **night light on COSMIC**. The button is there, but COSMIC 1.11's

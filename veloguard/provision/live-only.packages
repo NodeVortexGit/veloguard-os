@@ -1,6 +1,6 @@
 # Packages the live disc carries for rescue work that an installed VeloGuardOS
 # doesn't need. The installer leaves them off the new system (the fast
-# installer doesn't even copy their files; calamares-target-cleanup.sh removes
+# installer doesn't even copy their files; veloguard-target cleanup removes
 # them). One per line; '#' comments.
 calamares
 ckbcomp

@@ -1,7 +1,7 @@
 # Desktop previews (installer → "Choose your desktop")
 
 Real screenshots of each choice as a **fresh VeloGuardOS account sees it at
-first login**: the packages `calamares-desktop.sh` installs for that choice,
+first login**: the packages `veloguard-target desktop` installs for that choice,
 the VeloGuard `/etc/skel` (Waybar, Alacritty and wofi configs, the Frost theme
 link) and that desktop's VeloGuard rice (`veloguard-desktop-setup`: the same
 buttons as VeloGuard Hyprland, see `desktop/README.md`). 1280×800 (16:10, the
@@ -15,7 +15,7 @@ screenshot of the real rice belongs here).
 
 | file | how it was captured |
 |------|---------------------|
-| `hyprland.jpg` | installed VeloGuardOS VM (QEMU, KMS), Hyprland 0.57.2: a headless install with VeloGuard Hyprland added later (`calamares-desktop.sh hyprland`), SDDM login, two terminals |
+| `hyprland.jpg` | installed VeloGuardOS VM (QEMU, KMS), Hyprland 0.57.2: a headless install with VeloGuard Hyprland added later (`veloguard-target desktop hyprland`), SDDM login, two terminals |
 | `i3.jpg` | installed VeloGuardOS VM (QEMU, real Xorg, software OpenGL — so picom's xrender backend, no blur), i3 with its VeloGuard rice (`veloguard-desktop-setup i3`), SDDM login, two terminals; account `tester`, host `veloguard` |
 | `gnome.jpg` | Arch build chroot, GNOME Shell 51 `--headless` (software rendering) with the VeloGuard Shell extension and dconf defaults, first-login overview |
 | `xfce.jpg` | Arch build chroot, Xvfb + `startxfce4` with the VeloGuard panel, a Thunar window opened |
@@ -40,4 +40,4 @@ Wallpaper visible: the VeloGuardOS default wallpaper — this repository
 (`iso/airootfs/usr/share/backgrounds/veloguard/default.png`).
 
 Retake a screenshot when that desktop's look changes (new upstream release,
-a change to what `calamares-desktop.sh` installs, or to its VeloGuard rice).
+a change to what `veloguard-target desktop` installs, or to its VeloGuard rice).

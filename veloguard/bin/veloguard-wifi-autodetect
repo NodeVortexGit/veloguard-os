@@ -74,11 +74,11 @@ while IFS= read -r entry; do
     if [ "$bus" = pci ] && [ "${ids%%:*}" = "0x14e4" ] && [ ! -e "/sys/bus/pci/devices/$addr/driver" ]; then
         # Arch ships wl as broadcom-wl-dkms only (built for the running kernel
         # from the depot's dkms + linux-headers); the hardware plan adds it and
-        # drivers.sh installs it from the depot, offline
+        # veloguard-hardware's drivers step installs it from the depot, offline
         pkg="$(ls /opt/veloguard/drivers/broadcom-wl-dkms-*.pkg.tar.zst 2>/dev/null | head -1)"
         if [ -n "$pkg" ] && ! pacman -Qq broadcom-wl-dkms >/dev/null 2>&1; then
             log "Broadcom $ids needs the proprietary 'wl' — installing offline from the driver depot"
-            bash /usr/share/veloguard/hardware/drivers.sh --offline >/dev/null 2>&1 && modprobe wl 2>/dev/null || \
+            veloguard-hardware drivers --offline >/dev/null 2>&1 && modprobe wl 2>/dev/null || \
                 log "  wl install failed — see /var/log/veloguard-hardware.log"
         elif [ -n "$pkg" ]; then
             modprobe wl 2>/dev/null || true

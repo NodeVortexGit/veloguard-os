@@ -109,6 +109,19 @@ pub fn env(name: &str) -> Option<String> { std::env::var_os(name).map(|v| v.to_s
 
 pub fn env_or(name: &str, otherwise: &str) -> String { env(name).unwrap_or_else(|| otherwise.into()) }
 
+/// `exec > >(tee -a LOG) 2>&1`: what we and our programs print goes to LOG too.
+pub fn log_to(log: &str) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let mut tee = Command::new("tee").args(["-a", log]).stdin(Stdio::piped()).spawn()?;
+    if let Some(pipe) = tee.stdin.take() {
+        for fd in [1, 2] {
+            // SAFETY: both are open descriptors of ours; tee ends when the last one closes
+            if unsafe { libc::dup2(pipe.as_raw_fd(), fd) } < 0 { return Err(std::io::Error::last_os_error()); }
+        }
+    }
+    Ok(())
+}
+
 // SAFETY: geteuid can't fail and touches nothing
 pub fn is_root() -> bool { unsafe { libc::geteuid() == 0 } }
 

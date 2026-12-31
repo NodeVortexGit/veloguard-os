@@ -106,7 +106,7 @@ restarts, no failed user units, **no Quickshell/Qt mismatch warning any
 more**, the Hey Guard card flush under Waybar. The only failed unit is the
 usual live-disc `systemd-loop@…sr0`. One thing seen: archiso's `releng`
 profile enables `systemd-time-wait-sync.service` (not our repo), and installed
-systems inherit it (`calamares-target-cleanup.sh` doesn't drop it) — where NTP
+systems inherit it (`veloguard-target cleanup` doesn't drop it) — where NTP
 is blocked, timers (clamav-freshclam-once, man-db, shadow,
 archlinux-keyring-wkd-sync) wait forever and `systemctl is-system-running`
 stays "starting". Services run; decide whether to keep it.
@@ -206,7 +206,7 @@ in both PKGBUILDs). VM flavour (`iso/flavours/vm/packages.add`):
   splash/configs (BIOS only — drop on ARM), releng base profile.
 - Paths with `x86_64` baked in: `iso/airootfs/etc/calamares/modules/unpackfs.conf`
   (`arch/x86_64/airootfs.sfs`), `rust/tools/src/desktop/install_gui.rs` (same),
-  `veloguard/provision/calamares-stage-kernel.sh` (`arch/boot/x86_64/vmlinuz-linux`;
+  `veloguard-target stage-kernel` (`arch/boot/x86_64/vmlinuz-linux`;
   the ARM kernel is `/boot/Image`).
 - Bootloader: GRUB `arm64-efi` (no BIOS); the Calamares bootloader module.
 - Kernel: `kernel/PKGBUILD` (`arch=(x86_64)`, `make x86_64_defconfig`),
@@ -222,7 +222,7 @@ in both PKGBUILDs). VM flavour (`iso/flavours/vm/packages.add`):
   `veloguard/keys/SIGNING.md`. Still x86-only: the build-from-source path's
   `x86_64_defconfig` (`apply_kernel`).
 - Firmware/microcode: `rust/tools/src/provision/firmware_codecs.rs`
-  (`intel-ucode amd-ucode`), `calamares-target-cleanup.sh` (removes x86 bits —
+  (`intel-ucode amd-ucode`), `veloguard-target cleanup` (removes x86 bits —
   harmless on ARM but check the list).
 - CI: `.github/workflows/build-iso.yml` runs on `ubuntu-latest`; add a job on
   `ubuntu-24.04-arm` in an Arch Linux ARM container (bootstrap from

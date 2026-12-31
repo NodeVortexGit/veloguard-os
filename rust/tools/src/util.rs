@@ -197,12 +197,25 @@ fn local(ts: f64) -> libc::tm {
 }
 
 /// strftime in local time.
-pub fn local_time(ts: f64, format: &str) -> String {
-    let tm = local(ts);
+pub fn local_time(ts: f64, format: &str) -> String { strftime(&local(ts), format) }
+
+/// As `date -u` prints it.
+pub fn utc_date() -> String {
+    // SAFETY: gmtime_r fills the struct we own; zeroed is a valid tm
+    let tm = unsafe {
+        let t = now().floor() as _;
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::gmtime_r(&t, &mut tm);
+        tm
+    };
+    strftime(&tm, "%a %b %e %H:%M:%S UTC %Y")
+}
+
+fn strftime(tm: &libc::tm, format: &str) -> String {
     let Ok(f) = std::ffi::CString::new(format) else { return String::new() };
     let mut buf = [0u8; 128];
     // SAFETY: the buffer's own length is passed; tm and the format outlive the call
-    let n = unsafe { libc::strftime(buf.as_mut_ptr().cast(), buf.len(), f.as_ptr(), &tm) };
+    let n = unsafe { libc::strftime(buf.as_mut_ptr().cast(), buf.len(), f.as_ptr(), tm) };
     String::from_utf8_lossy(&buf[..n]).into_owned()
 }
 

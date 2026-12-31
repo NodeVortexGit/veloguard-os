@@ -9,7 +9,7 @@
 # DIR must not have /opt/veloguard yet (a fresh profile or staging tree).
 #
 # 'installed' leaves out what only the live session has, i.e. what the
-# installer strips from the target (calamares-target-cleanup.sh): the
+# installer strips from the target (veloguard-target cleanup): the
 # installer itself, its launcher and polkit rule, the live hostname, and the
 # hardware probe that feeds the installer's Desktop page. Everything else the
 # live session's own setup creates (the live user, autologin, passwordless
@@ -252,13 +252,12 @@ if [ "$MODE" = live ] && [ -d "$R/etc/calamares" ]; then
   fi
 fi
 # the live session's hardware probe (hw.js for the installer's Desktop page);
-# the tool itself stays on PATH for humans
+# the tool itself (veloguard-hwprobe, one of the compiled ones) stays on PATH for humans
 if [ "$MODE" = live ]; then
   install -Dm644 "$SRC/veloguard/provision/veloguard-hwprobe.service" "$R/etc/systemd/system/veloguard-hwprobe.service"
   ln -sf /etc/systemd/system/veloguard-hwprobe.service \
     "$R/etc/systemd/system/multi-user.target.wants/veloguard-hwprobe.service"
 fi
-ln -sf /opt/veloguard/provision/veloguard-hwprobe "$R/usr/local/bin/veloguard-hwprobe"
 # the headless SSH link (inert without /etc/veloguard/ssh-link.conf)
 for u in veloguard-ssh-link.service veloguard-ssh-link-issue.path veloguard-ssh-link-issue.service; do
   if src "$SRC/veloguard/provision/$u"; then install -Dm644 "$SRC/veloguard/provision/$u" "$R/etc/systemd/system/$u"; fi

@@ -1,6 +1,6 @@
 # VeloGuardOS on GNOME — the GNOME desktop as VeloGuard sets it up. The disc's
 # desktop on the VM ISO (iso/flavours/vm), and what the installer adds when
-# GNOME is picked on the regular one (calamares-desktop.sh). One package per
+# GNOME is picked on the regular one (veloguard-target desktop). One package per
 # line; '#' comments and blank lines are ignored.
 #
 # GNOME and its login screen: GNOME Shell builds its lock screen only when GDM

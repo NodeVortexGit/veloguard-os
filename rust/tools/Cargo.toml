@@ -11,6 +11,7 @@ serde = "1"
 serde_json = "1"
 libc = "0.2"
 sha2 = "0.10"
+veloguard-hw = { path = "../hw" }
 
 [lib]
 name = "veloguard_tools"

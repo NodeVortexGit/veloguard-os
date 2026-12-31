@@ -18,9 +18,8 @@
 //! the island's quick panel. Hyprland 0.57+ reads only hyprland.lua: until the
 //! repo ships one, Clean Config stays pending (exit 1). Idempotent; re-run any
 //! time. Log: /var/log/veloguard-clean-config.log
-use std::os::fd::AsRawFd;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use sha2::{Digest, Sha256, Sha512};
 
@@ -376,30 +375,6 @@ fn deploy(user: &str) -> Step {
     Ok(())
 }
 
-/// `exec > >(tee -a LOG) 2>&1`: all we and our programs say is also kept.
-fn log_to(log: &str) -> Step {
-    let mut tee = file("tee", Command::new("tee").args(["-a", log]).stdin(Stdio::piped()).spawn())?;
-    let pipe = tee.stdin.take().ok_or(1)?;
-    for fd in [1, 2] {
-        // SAFETY: both are open descriptors of ours; tee ends when they close
-        if unsafe { libc::dup2(pipe.as_raw_fd(), fd) } < 0 { return Err(1); }
-    }
-    Ok(())
-}
-
-/// `date -u`
-fn utc_now() -> String {
-    let t = crate::util::now() as libc::time_t;
-    let mut out = [0u8; 64];
-    // SAFETY: a tm we own, filled by gmtime_r; the buffer's own length is passed
-    let n = unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::gmtime_r(&t, &mut tm);
-        libc::strftime(out.as_mut_ptr().cast(), out.len(), c"%a %b %e %H:%M:%S UTC %Y".as_ptr(), &tm)
-    };
-    String::from_utf8_lossy(&out[..n]).into_owned()
-}
-
 pub fn main(args: &[String]) -> Step {
     if !cmd::is_root() { return Err(die("run as root")); }
     let user = match args.first().map_or("", String::as_str) {
@@ -412,8 +387,8 @@ pub fn main(args: &[String]) -> Step {
     for dir in [Path::new(&log).parent().unwrap_or(Path::new(".")), SRC.as_ref(), "/var/lib/veloguard".as_ref()] {
         if !dir.as_os_str().is_empty() { mkdirs(dir)?; }
     }
-    log_to(&log)?;
-    say(&format!("=== {} — target user: {}", utc_now(), user.unwrap_or("<none>")));
+    file(&log, cmd::log_to(&log))?;
+    say(&format!("=== {} — target user: {}", crate::util::utc_date(), user.unwrap_or("<none>")));
     if !Path::new(STAMP).is_file() || cmd::env_or("CLEAN_CONFIG_REBUILD", "0") == "1" { build_system()?; }
     if let Some(u) = user { deploy(u)?; }
     say("done");

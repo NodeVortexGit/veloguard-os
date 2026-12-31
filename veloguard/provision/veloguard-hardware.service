@@ -15,7 +15,7 @@ ConditionKernelCommandLine=!archisobasedir
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/bin/veloguard-hardware
-# Only stamped when the run succeeds; all.sh exits 75 when offline so the
+# Only stamped when the run succeeds; veloguard-hardware exits 75 when offline so the
 # drivers are retried on the next boot instead of being skipped forever.
 ExecStartPost=/usr/bin/bash -c 'mkdir -p /var/lib/veloguard && touch /var/lib/veloguard/.hardware-done'
 # A first-boot full upgrade + DKMS builds — and, after an offline install, the
