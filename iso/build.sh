@@ -351,9 +351,11 @@ else
   # SDDM auto-login that user → straight into the plain Hyprland session.
   # (Plain `hyprland.desktop` from the hyprland package, Exec=Hyprland — NOT the
   # uwsm session, which didn't come up reliably under autologin. Minimal block:
-  # the greeter is skipped for autologin, so no DisplayServer/CompositorCommand.)
+  # the greeter is skipped for autologin, so no DisplayServer/CompositorCommand.
+  # Relogin: logging out, or Steam's "Switch to Desktop", starts a session
+  # again instead of ending at a login screen for an account nobody chose.)
   mkdir -p "$PROFILE/airootfs/etc/sddm.conf.d"
-  printf '[Autologin]\nUser=veloguard\nSession=%s\n' "$SESSION" > "$PROFILE/airootfs/etc/sddm.conf.d/10-veloguard-autologin.conf"
+  printf '[Autologin]\nUser=veloguard\nSession=%s\nRelogin=true\n' "$SESSION" > "$PROFILE/airootfs/etc/sddm.conf.d/10-veloguard-autologin.conf"
 fi
 
 # 7.7 boot + login ART generated from the wallpaper — replaces Arch's logo/splash.

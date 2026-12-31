@@ -1,8 +1,8 @@
 //! veloguard-session-switch SESSION — root's half of switching between the
-//! gaming session and the desktop: the automatic login's session in
-//! /etc/sddm.conf.d/20-veloguard-session.conf, for the user who asked
-//! (pkexec's caller). Only the two known sessions; only an automatic login
-//! that is already set up (the gaming disc's installer sets it up).
+//! gaming (or TV) session and the desktop: the automatic login's session in
+//! /etc/sddm.conf.d, for the user who asked (pkexec's caller). Only the known
+//! sessions; only an automatic login that is already set up (by those discs
+//! for themselves, and by their installer).
 //! A program of its own: 49-veloguard-session-switch.rules lets anyone at the
 //! machine run it as root without a password.
 use std::io::Write;
@@ -11,7 +11,8 @@ use std::path::Path;
 
 use crate::files;
 
-const FILE: &str = "/etc/sddm.conf.d/20-veloguard-session.conf";
+/// The installer's file, and the live disc's own (never on an installed system).
+const FILES: [&str; 2] = ["/etc/sddm.conf.d/20-veloguard-session.conf", "/etc/sddm.conf.d/10-veloguard-autologin.conf"];
 
 /// Every Session= line names `session`; None when the login isn't `user`'s.
 fn rewrite(text: &[u8], user: &str, session: &str) -> Option<Vec<u8>> {
@@ -49,7 +50,7 @@ pub fn main(args: &[String]) -> i32 {
         eprintln!("veloguard-session-switch: no such user: {uid}");
         return 1;
     };
-    let Some(text) = std::fs::read(FILE).ok().filter(|_| Path::new(FILE).is_file()) else {
+    let Some((file, text)) = FILES.iter().filter(|f| Path::new(f).is_file()).find_map(|f| Some((f, std::fs::read(f).ok()?))) else {
         eprintln!("no automatic login on this machine");
         return 1;
     };
@@ -57,9 +58,9 @@ pub fn main(args: &[String]) -> i32 {
         eprintln!("the automatic login is someone else's");
         return 1;
     };
-    match replace(Path::new(FILE), &text) {
+    match replace(Path::new(file), &text) {
         Ok(()) => 0,
-        Err(e) => { eprintln!("veloguard-session-switch: {FILE}: {e}"); 1 }
+        Err(e) => { eprintln!("veloguard-session-switch: {file}: {e}"); 1 }
     }
 }
 
