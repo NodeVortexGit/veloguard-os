@@ -82,13 +82,19 @@ for arch in "${ARCHES[@]}"; do
 done
 for j in "${jobs[@]}"; do wait "$j"; done
 
+LINKS="$W/target/$(uname -m)-unknown-linux-musl/release/veloguard-tools"   # asked for its links, so: this machine's
+if [[ " ${ARCHES[*]} " != *" $(uname -m) "* ]]; then
+  rustup target add --toolchain "$TOOLCHAIN" "$(uname -m)-unknown-linux-musl" >/dev/null 2>&1
+  build "$(uname -m)-unknown-linux-musl" "-C linker=rust-lld -C link-self-contained=yes -C target-feature=+crt-static" -p veloguard-tools
+fi
+
 rc=0
 for arch in "${ARCHES[@]}"; do
   d="$OUT/$arch"; mkdir -p "$d"
   for p in "${PROGRAMS[@]}"; do install -m755 "$W/target/$arch-unknown-linux-musl/release/${p%%:*}" "$d/${p##*:}"; done
   install -m755 "$W/target/$arch-unknown-linux-gnu/release/veloguard-voiced" "$d/veloguard-voiced"
   source_hash > "$d/SOURCE"
-  "$W/target/$(uname -m)-unknown-linux-musl/release/veloguard-tools" --links > "$d/LINKS"
+  "$LINKS" --links > "$d/LINKS"
   if [ "$CHECK" = yes ]; then
     mkdir -p "$OUT/have-$arch"; tar --zstd -xf "$HERE/prebuilt/$arch.tar.zst" -C "$OUT/have-$arch"
     if diff <(cd "$d" && sha256sum *) <(cd "$OUT/have-$arch" && sha256sum *); then

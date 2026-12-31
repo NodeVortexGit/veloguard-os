@@ -283,6 +283,10 @@ container, and root takes other branches than a person does.
   `~/.local/bin/indextts2` that execs another TTS — delete those once it's
   deployed. Configure it with `systemctl --user edit veloguard-voice`
   (`veloguard/README.md`).
+- **Wi-Fi passwords from the menu** (`rust/tools/src/desktop/wifi_menu.rs`,
+  `tv_wifi.rs`): nmcli takes a new network's password only as an argument, so for
+  as long as it connects, other programs of this machine can read it in the
+  process list. NetworkManager's D-Bus interface would avoid that.
 - **Unmerged configs**: `veloguard update status` and the agent's
   `system_state` list `.vgnew` files until merged or deleted
   (`rust/src/updater.rs`).

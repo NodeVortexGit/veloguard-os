@@ -750,12 +750,7 @@ impl Updater {
         out
     }
 
-    /// A run's backup folder (of our own state, nothing else).
-    fn backup_of(&self, run: &Value) -> Option<PathBuf> {
-        let b = run["backup"].as_str()?;
-        b.strip_prefix("backups/").filter(|s| !s.is_empty() && !s.contains('/') && !s.starts_with('.'))?;
-        Some(self.state.join(b)).filter(|b| b.is_dir())
-    }
+    fn backup_of(&self, run: &Value) -> Option<PathBuf> { sysdeploy::backup_of(&self.state, run).filter(|b| b.is_dir()) }
 
     /// A path below the root the way the integrity baseline names it.
     fn key(&self, rel: &str) -> String {
@@ -834,6 +829,10 @@ impl Updater {
         if has("etc/dconf/") && !self.quiet { // GNOME's defaults, compiled
             sys::quiet(&["dconf", "update", &self.root.join("etc/dconf/db").to_string_lossy()]);
         }
+        let schemas = "usr/share/glib-2.0/schemas/";
+        if has(schemas) && !self.quiet { // (GNOME's login screen reads ours from here)
+            sys::quiet(&["glib-compile-schemas", &self.root.join(schemas).to_string_lossy()]);
+        }
         if has("etc/NetworkManager/conf.d/") {
             notes.push("  NetworkManager's settings changed: they apply after systemctl reload NetworkManager".into());
         }
@@ -846,8 +845,8 @@ impl Updater {
 
     /// Put back what the last VeloGuard update changed (files: pacman has no undo).
     pub fn rollback(&self) -> Res<String> {
-        let Some(run) = self.last_run() else {
-            return refused("nothing to roll back — no VeloGuard update on record (or it was rolled back already)");
+        let Some(run) = sysdeploy::undoable(&self.state) else {
+            return refused("nothing to roll back — no VeloGuard update that changed something is on record (or it was rolled back already)");
         };
         let before: BTreeSet<String> = self.release_files().into_keys().collect();
         let restores = self.rollback_restores(&run);
@@ -883,7 +882,7 @@ impl Updater {
                                  if c.is_empty() { String::new() } else { format!(" ({c})") }));
             }
         }
-        if let Some(run) = self.last_run() {
+        if let Some(run) = sysdeploy::undoable(&self.state) {
             let n = |op: &str| run["actions"].as_array().into_iter().flatten().filter(|a| a["op"] == op).count();
             out.push(format!("  last update: {} new, {} replaced, {} kept (.vgnew), {} removed — undo: veloguard-update rollback",
                              n("add"), n("replace"), n("vgnew"), n("remove")));

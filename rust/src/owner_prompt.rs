@@ -91,7 +91,11 @@ pub fn instruction_files(home: &str) -> Vec<(String, String, PathBuf)> {
 /// `old` with our block replaced by `owner` (or removed when it's empty);
 /// everything else in the file stays exactly as it was.
 pub fn merged(old: &str, owner: &str) -> String {
-    let rest = block().replace_all(old, "").trim_end_matches('\n').to_string();
+    // (between two texts of yours, a blank line stays where the block was)
+    let rest = block().replace_all(old, |c: &regex::Captures| {
+        let m = c.get(0).expect("the whole match");
+        if m.start() == 0 || m.end() == old.len() { "" } else { "\n\n" }
+    }).trim_end_matches('\n').to_string();
     match (rest.is_empty(), owner.is_empty()) {
         (true, true) => String::new(),
         (false, true) => format!("{rest}\n"),
@@ -165,7 +169,7 @@ mod tests {
         assert_eq!(merged(&with, ""), mine);
         assert_eq!(merged(&merged("", "x"), ""), "");
         let between = format!("top\n\n{BEGIN}\nold\n{END}\nbottom\n");
-        assert_eq!(merged(&between, ""), "topbottom\n"); // the block goes, with the line breaks around it
+        assert_eq!(merged(&between, ""), "top\n\nbottom\n");
     }
 
     #[test]

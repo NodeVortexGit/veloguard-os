@@ -13,10 +13,10 @@ product.
    ssh scanner"      {ip: …}           / ask user         (in-kernel netfilter)
        │                │                  │                  │
       ai.rs         actions.rs        policy.rs         executor.rs
-   (local brain:    (the only         (the GUARD:        (only code that
-    snn — in-       contract the      consent, rate      touches the
-    process — or    AI can speak)     limit, protect)    kernel; dry-run
-    mock fallback)                                        by default)
+   (the brain       (the only         (the GUARD:        (only code that
+    you choose,     contract the      consent, rate      touches the
+    or the mock     AI can speak)     limit, protect)    kernel; dry-run
+    fallback)                                             by default)
 ```
 
 ## This is the vertical slice
@@ -42,21 +42,26 @@ sudo veloguard --apply --setup
 sudo veloguard --apply --yes "block 203.0.113.10"
 ```
 
-## The AI plane — local-only, by design
+## The AI plane — local unless you choose otherwise
 
-There are no cloud APIs and no API keys. VeloGuardOS's brain is a **local
-spiking neural network** (SNN) running in-process — nothing you say to your
-machine ever leaves it. The model implementation goes in `rust/src/ai.rs`, `Snn`
-(its drop-in contract is documented there; until the model
-code lands, the `snn` plane reports itself as pending).
+Out of the box nothing you say to your machine leaves it: the default is the
+offline keyword mode. You choose the brain, and some of them are cloud services:
+
+| Brain | Where it runs |
+|-------|---------------|
+| `mock` | here: keywords, no model, works offline (the default) |
+| `ollama` | here: a local model through Ollama |
+| `snn` | here: VeloGuardOS's own **spiking neural network**, in-process — *pending*: the plane says so until the model code lands in `rust/src/ai.rs`, `Snn` (its contract is documented there) |
+| `claude` | Anthropic's API: what you ask is sent there; needs an API key |
+| an installed agent (Claude Code, Codex, Hermes, OpenClaw, Kimi) | with that agent's own account: most of them ask a cloud model |
 
 ```bash
-veloguard --adapter snn  "block 203.0.113.10"   # the real brain (pending)
-veloguard --adapter mock "block 203.0.113.10"   # offline keyword fallback
+veloguard --adapter ollama "block 203.0.113.10"   # this once
+veloguard --adapter mock   "block 203.0.113.10"   # the offline fallback
 ```
 
-**Set your default once** in `config.json` (`"adapter": "snn" | "mock"`) and
-drop the `--adapter` flag. The CLI flag always overrides the config.
+**Set your default once** with `veloguard use BRAIN` (or `"adapter"` in
+`config.json`) and drop the `--adapter` flag. The flag always wins.
 
 ## Hot-swapping the core — runtime commands
 
@@ -64,9 +69,10 @@ The active brain is **hot-swappable, but only when you type a command**.
 Nothing switches on its own. A swap takes effect on the *very next* intent.
 
 ```bash
-veloguard use snn                    # the local SNN brain
+veloguard use ollama                 # a local model
 veloguard use mock                   # offline keyword fallback
-veloguard model snn /path/to/weights # point the SNN at its model files
+veloguard model ollama llama3.1      # which model a brain uses
+veloguard key claude                 # its API key (asked for, not shown)
 veloguard status                     # what's active
 ```
 
@@ -75,12 +81,12 @@ Where things live and who wins:
 | Setting | Resolution order (first found wins) |
 |---------|-------------------------------------|
 | active provider | `--adapter` flag → stored (`veloguard use`) → `config.json` → `mock` |
-| model path | `$VELOGUARD_SNN_MODEL` → stored (`veloguard model`) → default |
+| model | `$VELOGUARD_<BRAIN>_MODEL` → stored (`veloguard model`) → default |
+| Claude's key | `$VELOGUARD_CLAUDE_KEY`, `$ANTHROPIC_API_KEY` → stored (`veloguard key claude`) |
 
 Runtime state is written to `~/.config/veloguard/` (override with
-`$VELOGUARD_STATE`): `state.json` holds the selection. There are **no
-credentials anywhere** — the brain is local; a `credentials.json` left over
-from older builds is simply ignored.
+`$VELOGUARD_STATE`): `state.json` holds the selection, `credentials.json`
+(only you can read it) the API key, if you gave one. It is never logged.
 
 ## What the guard guarantees today
 
@@ -89,7 +95,7 @@ from older builds is simply ignored.
   locking you out of your own box.
 - **Shaped targets** — process targets are a PID or an exact process name,
   VPN profiles a WireGuard interface name: no paths, patterns or options ever
-  reach the root-run `pkill`/`rm`/`wg-quick` (tests: `tests/test_guard.py`).
+  reach the root-run `pkill`/`rm`/`wg-quick` (tests: `rust/src/actions.rs`).
 - **Fail closed** — `sandbox_run` refuses to run at all when no isolation
   layer is installed, instead of running the command unsandboxed.
 - **Consent gate** — state-changing actions stop and ask, unless `--yes`.
@@ -176,10 +182,11 @@ veloguard honeypot --ports 2222,8080,2323 --analyze --block
 
 | Tier | When | What you get |
 |------|------|--------------|
-| full | the local SNN brain (once its model code lands in `rust/src/ai.rs`) | technique, severity, IOCs, recommended fix |
+| full | any brain that reasons: a local one (Ollama), an agent, Claude | technique, severity, IOCs, recommended fix |
 | basic | no model (mock) | offline heuristic triage |
 
-Diagnosis happens entirely on your own hardware — nothing leaves the box.
+With a local brain or none, diagnosis happens entirely on your own hardware;
+with a cloud one, the evidence is sent to it.
 (The heuristic tier is verified live: it flagged a sqlmap+dropper attack HIGH.)
 
 ## Always on — `veloguard watch`, the honeypot service, your agent's report

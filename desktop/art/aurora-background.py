@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make-background.py [OUT] [WIDTH HEIGHT] — the Aurora theme's wallpaper.
+"""aurora-background.py [OUT] [WIDTH HEIGHT] — the Aurora theme's wallpaper.
 
 Drawn, not downloaded: VeloGuard's colours as light over a deep navy night —
 two wide ribbons in the shield's electric blue and cyan, one thin ribbon in
@@ -8,7 +8,7 @@ toward the corners, a few stars, and a whisper of grain so 10-bit gradients
 don't band on an 8-bit panel. No text, no logo: a desk, not a poster.
 
 Deterministic (fixed seed): the same file every time.
-  python3 make-background.py background.jpg 3840 2160
+  python3 aurora-background.py background.jpg 3840 2160
 (c) VeloGuardOS — IVELINYTBG1
 """
 import sys

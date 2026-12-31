@@ -373,6 +373,10 @@ impl Deploy {
         if let Some(p) = &prev {
             save(&backup.join("manifest.json"), p)?;
         }
+        // The run before this one: its record goes to its backup (see `undoable`).
+        if let Some(run) = load(&self.state.join("last-run.json")) && let Some(kept) = backup_of(&self.state, &run).filter(|b| b.is_dir()) {
+            save(&kept.join("run.json"), &run)?;
+        }
         // On record before the first change: what a rollback undoes.
         let time = sys::strftime("%Y-%m-%dT%H:%M:%S%z", now);
         let actions: Vec<Value> = plan.acts.iter()
@@ -444,29 +448,47 @@ impl Deploy {
         }
     }
 
-    /// Our own backups: the last few runs (rollback uses the latest).
+    /// Our own backups: the last few runs. One that changed nothing has nothing to keep.
     fn prune(&self, keep: usize) {
-        let mut runs: Vec<PathBuf> = std::fs::read_dir(self.state.join("backups")).into_iter().flatten().flatten()
-            .map(|e| e.path()).filter(|p| p.is_dir()).collect();
-        runs.sort();
-        for old in runs.iter().take(runs.len().saturating_sub(keep)) {
-            let _ = std::fs::remove_dir_all(old);
+        let mut kept = 0;
+        for (i, dir) in backups(&self.state).iter().enumerate() {
+            let idle = i > 0 && load(&dir.join("run.json")).is_some_and(|r| !changed_something(&r));
+            if idle || kept == keep { let _ = std::fs::remove_dir_all(dir); } else { kept += 1; }
         }
     }
+}
+
+/// The runs' backups, the latest first.
+fn backups(state: &Path) -> Vec<PathBuf> {
+    let mut runs: Vec<PathBuf> = std::fs::read_dir(state.join("backups")).into_iter().flatten().flatten()
+        .map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    runs.sort_by(|a, b| b.cmp(a));
+    runs
+}
+
+fn changed_something(run: &Value) -> bool { run["actions"].as_array().is_some_and(|a| !a.is_empty()) }
+
+/// The backup a run's record names: "backups/STAMP" in our own state, nothing else.
+pub fn backup_of(state: &Path, run: &Value) -> Option<PathBuf> {
+    let kept_in = run["backup"].as_str()?;
+    let stamp = kept_in.strip_prefix("backups/")?;
+    (!stamp.is_empty() && !stamp.contains('/') && !stamp.starts_with('.')).then(|| state.join(kept_in))
+}
+
+/// The run a rollback undoes: the last one, or — when that changed nothing — the one
+/// before it that did. (`last-run.json` always tells of the latest run.)
+pub fn undoable(state: &Path) -> Option<Value> {
+    let last = load(&state.join("last-run.json")).filter(Value::is_object)?;
+    if changed_something(&last) { return Some(last); }
+    backups(state).iter().find_map(|b| load(&b.join("run.json")).filter(changed_something))
 }
 
 /// Put the last run back: what it says it did, or why there's nothing to undo.
 pub fn rollback(root: &Path, state: &Path) -> Result<String, String> {
     let io = |e: std::io::Error| e.to_string();
-    let run = load(&state.join("last-run.json")).filter(Value::is_object)
-        .ok_or("nothing to roll back (no upgrade recorded, or it was already rolled back)")?;
-    let text = |k: &str| run[k].as_str().unwrap_or("").to_string();
-    // (a folder of our own state, nothing else: "backups/STAMP")
-    let kept_in = text("backup");
-    if !kept_in.strip_prefix("backups/").is_some_and(|s| !s.is_empty() && !s.contains('/') && !s.starts_with('.')) {
-        return Err(format!("the record of the last upgrade is damaged ({})", state.join("last-run.json").display()));
-    }
-    let backup = state.join(kept_in);
+    let last = state.join("last-run.json");
+    let run = undoable(state).ok_or("nothing to roll back (no upgrade that changed something is on record, or it was already rolled back)")?;
+    let backup = backup_of(state, &run).ok_or_else(|| format!("the record of the last upgrade is damaged ({})", last.display()))?;
     let (mut undone, mut skipped) = (0, Vec::new());
     for a in run["actions"].as_array().into_iter().flatten().rev() {
         let (Some(rel), Some(op)) = (a["path"].as_str(), Op::ALL.iter().find(|(_, n)| a["op"] == *n).map(|(o, _)| *o)) else { continue };
@@ -498,9 +520,11 @@ pub fn rollback(root: &Path, state: &Path) -> Result<String, String> {
         Some(prev) => save(&state.join("manifest.json"), &prev).map_err(io)?,
         None => { let _ = std::fs::remove_file(state.join("manifest.json")); }
     }
-    std::fs::rename(state.join("last-run.json"), state.join(format!("rolled-back-{}.json", sys::strftime("%Y%m%dT%H%M%S", sys::now()))))
-        .map_err(io)?;
-    let mut out = format!("rolled back {undone} change(s) from the upgrade to {}\n", sys::head(&text("commit"), 12));
+    // one step back, not more: no earlier run is left to undo
+    save(&state.join(format!("rolled-back-{}.json", sys::strftime("%Y%m%dT%H%M%S", sys::now()))), &run).map_err(io)?;
+    std::fs::remove_file(last).map_err(io)?;
+    for b in backups(state) { let _ = std::fs::remove_file(b.join("run.json")); }
+    let mut out = format!("rolled back {undone} change(s) from the upgrade to {}\n", sys::head(run["commit"].as_str().unwrap_or(""), 12));
     for s in skipped { out += &format!("  left as it is: {s}\n"); }
     Ok(out)
 }
@@ -785,6 +809,25 @@ mod tests {
     }
 
     #[test]
+    fn a_run_that_changed_nothing_is_not_what_rollback_undoes() {
+        let l = Lab::new();
+        l.deploy(&[(X, "v1")], 'a');
+        assert_eq!(l.rollback().unwrap(), format!("rolled back 1 change(s) from the upgrade to {}\n", "a".repeat(12)));
+        l.deploy(&[(X, "v1")], 'a');
+        l.deploy(&[(X, "v2")], 'b');
+        for c in ['c', 'd', 'e', 'f'] { l.deploy(&[(X, "v2")], c); } // more than the backups kept
+        assert_eq!(undoable(&l.state()).unwrap()["commit"], "b".repeat(40));
+        assert_eq!(l.rollback().unwrap(), format!("rolled back 1 change(s) from the upgrade to {}\n", "b".repeat(12)));
+        assert_eq!(l.read(X), "v1");
+        assert_eq!(load(&l.state().join("manifest.json")).unwrap()["commit"], "a".repeat(40));
+        // one step back, as ever: also when a run without changes comes next
+        assert!(l.rollback().unwrap_err().starts_with("nothing to roll back"));
+        l.deploy(&[(X, "v1")], 'a');
+        assert!(l.rollback().unwrap_err().starts_with("nothing to roll back"));
+        assert_eq!(l.read(X), "v1");
+    }
+
+    #[test]
     fn a_run_that_stopped_half_way_is_undone_too() {
         let l = Lab::new();
         l.deploy(&[("usr/local/bin/a", "v1"), ("usr/local/bin/b", "v1"), ("usr/local/bin/z", "v1")], 'a');
@@ -806,7 +849,7 @@ mod tests {
         l.write(X, "mine since");
         assert!(l.rollback().unwrap().contains("left as it is: usr/local/bin/x (changed since)"));
         assert!(l.read(X) == "mine since" && !l.there("usr/local/bin/new"));
-        std::fs::write(l.state().join("last-run.json"), r#"{"commit": "x", "backup": "../../etc", "actions": []}"#).unwrap();
+        std::fs::write(l.state().join("last-run.json"), r#"{"commit": "x", "backup": "../../etc", "actions": [{"op": "add", "path": "x", "new": null}]}"#).unwrap();
         assert!(l.rollback().unwrap_err().contains("damaged"));
     }
 

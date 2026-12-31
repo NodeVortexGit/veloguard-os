@@ -36,7 +36,7 @@ pub fn euid() -> u32 {
 
 /// strftime on local time.
 pub fn strftime(fmt: &str, epoch: f64) -> String {
-    let t = epoch as libc::time_t;
+    let t = epoch as _;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     unsafe { libc::localtime_r(&t, &mut tm) };
     let cfmt = match CString::new(fmt) {
