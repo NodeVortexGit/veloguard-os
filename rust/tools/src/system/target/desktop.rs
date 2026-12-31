@@ -17,7 +17,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use super::{append, check, dir, install, readlink_f, ssh_link, write};
-use crate::{cmd, files, util};
+use crate::{cmd, files, provision::packaged, util};
 
 const PENDING: &str = "/var/lib/veloguard/desktop-pending";
 const REPO: &str = "/usr/share/veloguard/repo";
@@ -124,7 +124,7 @@ fn listed(file: &str) -> Vec<String> {
 /// after the desktop's own are what its VeloGuard rice uses. None: not a desktop.
 fn packages(de: &str) -> Option<Vec<String>> {
     let names = |list: &str| list.split_whitespace().map(String::from).collect::<Vec<_>>();
-    Some(match de {
+    let mut list = match de {
         "hyprland" | "cleanconfig" => Vec::new(),
         // desktop/packages.gnome: the same list the VM disc is built with
         "gnome" => match fs::read_to_string("/usr/share/veloguard/packages.gnome") {
@@ -149,7 +149,9 @@ fn packages(de: &str) -> Option<Vec<String>> {
             list
         }
         _ => return None,
-    })
+    };
+    list.retain(|p| packaged(p, std::env::consts::ARCH));
+    Some(list)
 }
 
 /// SDDM launches every session — but GNOME Shell only builds its lock screen under

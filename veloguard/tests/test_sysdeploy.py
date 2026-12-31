@@ -86,12 +86,13 @@ class Layout(unittest.TestCase):
                 if to.startswith("/opt/veloguard/"):
                     self.assertTrue(os.access(root / to.lstrip("/"), os.X_OK), f"{mode}: {link.name} → {to}")
 
-    def test_something_answers_to_alberts_name_only_where_there_is_no_albert(self):
-        # our Albert is an x86_64 package: on ARM the launcher's keys did nothing
-        for name, there in (("arm-installed", True), ("installed", False), ("live", False), ("vm-installed", False),
-                            ("server-installed", False)):
-            self.assertEqual((self.tmp / name / "usr/local/bin/albert").is_symlink(), there, name)
-        self.assertEqual(os.readlink(self.tmp / "arm-installed/usr/local/bin/albert"), "/opt/veloguard/bin/veloguard-albert")
+    def test_ours_stand_in_only_where_the_real_one_is_for_x86(self):
+        # our Albert is an x86_64 package, and Arch's Tor launcher fetches the x86_64
+        # browser: on ARM the launcher's keys and the Tor Browser did nothing
+        for name, ours in (("albert", "veloguard-albert"), ("torbrowser-launcher", "veloguard-tor-browser")):
+            for tree in ("installed", "live", "vm-installed", "server-installed"):
+                self.assertFalse((self.tmp / tree / "usr/local/bin" / name).is_symlink(), f"{tree}: {name}")
+            self.assertEqual(os.readlink(self.tmp / "arm-installed/usr/local/bin" / name), f"/opt/veloguard/bin/{ours}")
 
     def test_nothing_it_lays_out_is_on_the_deny_list(self):
         for name in ("installed", "vm-installed", "server-installed"):

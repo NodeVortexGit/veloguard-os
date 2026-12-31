@@ -238,10 +238,14 @@ if [ -f "$PROGRAMS" ]; then
     for l in $links; do mkdir -p "$R${l%/*}"; ln -sf "/opt/veloguard/bin/$name" "$R$l"; done
   done
   for b in veloguard veloguard-mcp veloguard-hwplan veloguard-fleet; do ln -sf "/opt/veloguard/bin/$b" "$R/usr/local/bin/$b"; done
-  # Albert is our own x86_64 package: elsewhere an application menu answers to its
-  # name on the same keys (unless this system has built itself a real one there)
-  if desktop && [ "$ARCH" != x86_64 ] && { [ "$MODE" = live ] || [ -L /usr/local/bin/albert ] || [ ! -e /usr/local/bin/albert ]; }; then
-    ln -s /opt/veloguard/bin/veloguard-albert "$R/usr/local/bin/albert"
+  # Albert is our own x86_64 package, and Arch's Tor launcher only fetches the x86_64
+  # browser: elsewhere ours answer to their names (but for a real one this system
+  # has there itself)
+  if desktop && [ "$ARCH" != x86_64 ]; then
+    for b in albert:veloguard-albert torbrowser-launcher:veloguard-tor-browser; do
+      at="/usr/local/bin/${b%%:*}"
+      if [ "$MODE" = live ] || [ -L "$at" ] || [ ! -e "$at" ]; then ln -s "/opt/veloguard/bin/${b#*:}" "$R$at"; fi
+    done
   fi
 elif [ "$LENIENT" -eq 0 ]; then
   echo "install-tree.sh: no $PROGRAMS — rust/build-static.sh makes it" >&2; exit 1

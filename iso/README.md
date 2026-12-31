@@ -31,6 +31,11 @@ install a VM install.
 
 What a live session writes stays in RAM: up to half of it, taken as it's used.
 
+The ARM discs carry what Arch Linux ARM packages. Where ours are x86_64 builds,
+that's stock Hyprland (without several cursors), wofi's application menu on
+Albert's keys, and no Brother driver. Codex comes from npm there, the Tor
+Browser from the Tor Project itself; Discord and Viber don't exist for ARM.
+
 ## The server image (Raspberry Pi 5)
 
 VeloGuardOS as a server, without a desktop: the guard, an AI agent (Hermes and

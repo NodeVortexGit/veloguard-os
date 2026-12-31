@@ -293,10 +293,10 @@ the everyday basics, mostly Flatpaks for cross-distro consistency:
 | App | Source | Role |
 |-----|--------|------|
 | **Brave** | `com.brave.Browser` | default browser |
-| **Tor Browser** | `torbrowser-launcher` (Arch, on the disc) | private browsing over Tor — replaces Spotify |
-| Discord | `com.discordapp.Discord` | chat |
+| **Tor Browser** | `torbrowser-launcher` (Arch, on the disc); on ARM ours, `veloguard-tor-browser` | private browsing over Tor — replaces Spotify |
+| Discord | `com.discordapp.Discord` (x86_64 only) | chat |
 | **Dolphin** | `org.kde.dolphin` | default file manager |
-| Viber | `com.viber.Viber` | messaging |
+| Viber | `com.viber.Viber` (x86_64 only) | messaging |
 | ZapZap | `com.rtosta.zapzap` | WhatsApp client |
 | LibreOffice | `org.libreoffice.LibreOffice` | office suite |
 | Transmission | `com.transmissionbt.Transmission` | torrents |

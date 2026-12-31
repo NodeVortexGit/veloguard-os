@@ -1,13 +1,14 @@
 //! veloguard-install-default-apps — the default application set: Brave (not
 //! Firefox), Tor Browser, Discord, Dolphin, Viber, ZapZap, LibreOffice,
 //! Transmission, GNOME Software, Waydroid — mostly Flatpaks, so they're the
-//! same on any base distro.
+//! same on any base distro. (Discord and Viber: x86_64 only.)
 //!   sudo install-default-apps.sh [--queue-only] [USER]
 //! The installer passes the new account. (--pending: what the first online boots
 //! run, veloguard-flatpak-pending.service.)
 
 use super::{Step, boot_unit, check, exists_user, file, first_person, hush, mkdirs, must, need_root, pipe, say, strike, warn};
 use crate::{cmd, files};
+use std::env::consts::ARCH;
 
 const FLATPAKS: [&str; 7] = [
     "com.brave.Browser", // the default browser
@@ -18,9 +19,14 @@ const FLATPAKS: [&str; 7] = [
     "org.libreoffice.LibreOffice",
     "com.transmissionbt.Transmission",
 ];
+/// Flathub has these for x86_64 only: elsewhere the list would never be done.
+const X86_ONLY: [&str; 2] = ["com.discordapp.Discord", "com.viber.Viber"];
 const PENDING: &str = "/var/lib/veloguard/flatpak-pending";
 /// There while the defaults still have to be set: their apps aren't installed yet.
 const DEFAULTS: &str = "/var/lib/veloguard/flatpak-defaults";
+
+/// The default apps there are for this processor.
+fn apps(arch: &str) -> Vec<&'static str> { FLATPAKS.into_iter().filter(|a| arch == "x86_64" || !X86_ONLY.contains(a)).collect() }
 
 /// Run a program as the desktop user (defaults are per-user, not root).
 fn as_user(user: &str, argv: &[&str]) -> i32 {
@@ -32,14 +38,14 @@ fn as_user(user: &str, argv: &[&str]) -> i32 {
 /// What isn't installed yet is picked up by veloguard-flatpak-pending.service.
 fn queue() -> Step {
     mkdirs("/var/lib/veloguard")?;
-    file(PENDING, std::fs::write(PENDING, FLATPAKS.map(|a| format!("{a}\n")).concat()))?;
+    file(PENDING, std::fs::write(PENDING, apps(ARCH).join("\n") + "\n"))?;
     boot_unit("veloguard-flatpak-pending.service", include_str!("flatpak_pending.service"))
 }
 
 /// The apps still on the list, then the defaults that had to wait for them.
 fn pending() -> Step {
     let missing = |app: &&str| {
-        !app.is_empty() && !cmd::ok(&["flatpak", "info", "--system", app])
+        !app.is_empty() && (ARCH == "x86_64" || !X86_ONLY.contains(app)) && !cmd::ok(&["flatpak", "info", "--system", app])
             && cmd::run(&["flatpak", "install", "-y", "--noninteractive", "--system", "flathub", app]) != 0
     };
     let left: String = files::read(PENDING).lines().map(str::trim).filter(missing).map(|a| format!("{a}\n")).collect();
@@ -61,11 +67,12 @@ fn pending() -> Step {
 /// Apps with "extra data" (Viber) unpack it in bubblewrap, which can't start in
 /// the installer's chroot: those are left for the first online boot.
 fn flatpaks() -> Step {
-    say("installing Flatpak apps (Brave, Discord, Dolphin, Viber, ZapZap, LibreOffice, Transmission)…");
+    let apps = apps(ARCH);
+    say(&format!("installing Flatpak apps ({})…", apps.join(" ")));
     // queued first, struck off as they land: a step stopped at the installer's time limit loses nothing
     queue()?;
     let mut failed = Vec::new();
-    for app in FLATPAKS {
+    for app in apps {
         if cmd::run(&["flatpak", "install", "-y", "--noninteractive", "--system", "flathub", app]) == 0 {
             strike(PENDING, app);
         } else {
@@ -124,7 +131,7 @@ fn waydroid() -> Step {
     } else if cmd::have("dnf") {
         warn("Waydroid on Fedora: enable COPR  → sudo dnf copr enable aleasto/waydroid && sudo dnf install waydroid");
     } else if cmd::have("pacman") {
-        warn("Waydroid on Arch: install 'waydroid' from the AUR (e.g. yay -S waydroid)");
+        warn("Waydroid isn't there by itself: sudo pacman -S waydroid");
     }
     if cmd::have("waydroid") { say("Waydroid installed — first run: 'waydroid init' (downloads ~1GB Android image)"); }
     Ok(())
@@ -176,7 +183,7 @@ pub fn main(args: &[String]) -> Step {
         // the fast installer: the first online boot installs the apps and sets the defaults
         queue()?;
         file(DEFAULTS, std::fs::write(DEFAULTS, ""))?;
-        say(&format!("default apps queued for the first online boot: {}", FLATPAKS.join(" ")));
+        say(&format!("default apps queued for the first online boot: {}", apps(ARCH).join(" ")));
         return Ok(());
     }
     ensure_flatpak()?;
@@ -189,4 +196,16 @@ pub fn main(args: &[String]) -> Step {
     say("Done. Default apps installed; Brave is the default browser.");
     say("GNOME Nautilus stays available too; Dolphin is the default file manager.");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arm_gets_the_apps_there_are_for_it() {
+        assert_eq!(apps("x86_64"), FLATPAKS);
+        let arm = apps("aarch64");
+        assert!(arm.len() == FLATPAKS.len() - 2 && arm.contains(&"com.brave.Browser") && !arm.contains(&"com.viber.Viber"), "{arm:?}");
+    }
 }

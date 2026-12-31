@@ -58,6 +58,12 @@ fn need_root(message: &str) -> Step {
 }
 
 /// As `set -e` has it: a program that fails ends the tool with its code.
+/// Is it packaged for this processor? Arch Linux ARM has none of these, and one
+/// name pacman doesn't know stops the whole installation.
+pub fn packaged(name: &str, arch: &str) -> bool {
+    arch == "x86_64" || !matches!(name, "albert" | "intel-media-driver" | "intel-ucode" | "libva-intel-driver" | "ollama" | "openai-codex")
+}
+
 fn must(argv: &[&str]) -> Step { check(cmd::run(argv)) }
 
 fn check(code: i32) -> Step { if code == 0 { Ok(()) } else { Err(code) } }

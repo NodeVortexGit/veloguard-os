@@ -17,6 +17,7 @@ mod osd;
 mod polybar;
 mod powermenu;
 mod quickpanel;
+mod tor_browser;
 mod waybar_guard;
 mod wifi_menu;
 mod workspace;
@@ -43,6 +44,7 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "veloguard-quickpanel", links: &["/usr/local/bin/veloguard-quickpanel"], what: "the top bar's quick panel", run: quickpanel::main },
     Tool { name: "veloguard-switch-layout", links: &["/usr/local/bin/veloguard-switch-layout"], what: "the next keyboard layout",
            run: workspace::switch_layout },
+    Tool { name: "veloguard-tor-browser", links: &[], what: "the Tor Project's browser on ARM, where Arch's launcher has none", run: tor_browser::main },
     Tool { name: "veloguard-waybar-guard", links: &["/usr/local/bin/veloguard-waybar-guard"], what: "the guard's state as one line of JSON for the bar",
            run: waybar_guard::main },
     Tool { name: "veloguard-wifi-menu", links: &["/usr/local/bin/veloguard-wifi-menu"], what: "Wi-Fi from the bar: networks, connect, on/off",

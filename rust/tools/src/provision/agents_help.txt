@@ -15,6 +15,7 @@ target chroot) for the new account; also the way to add one later:
 Where each one comes from — the vendor's own channel, nothing repackaged:
   claude-code  Anthropic's native installer    → ~/.local/bin/claude (self-updating)
   codex        Arch [extra] openai-codex       → /usr/bin/codex
+               (ARM: npm @openai/codex         → ~/.local/bin/codex)
   kimi         npm @moonshot-ai/kimi-code      → ~/.local/bin/kimi (Kimi Code; the
                old PyPI kimi-cli is unmaintained, and the vendor's own download
                host isn't reachable from everywhere — npm is their listed fallback)

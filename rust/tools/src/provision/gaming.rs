@@ -12,6 +12,10 @@ const PACKAGES: &str = "steam wine wine-mono wine-gecko winetricks lutris gamemo
 
 pub fn main(_: &[String]) -> Step {
     need_root("run as root (sudo)")?;
+    if std::env::consts::ARCH != "x86_64" {
+        warn("Steam and Wine are for x86_64 only");
+        return Err(1);
+    }
     if cmd::have("pacman") {
         // Steam needs 32-bit libs → [multilib]
         let conf = "/etc/pacman.conf";

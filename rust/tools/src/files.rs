@@ -32,8 +32,10 @@ impl Temp {
         Self::new(near.as_ref(), prefix, |p| OpenOptions::new().write(true).create_new(true).mode(0o600).open(p).map(drop))
     }
 
-    pub fn folder(prefix: &str) -> std::io::Result<Temp> {
-        Self::new(&std::env::temp_dir(), prefix, |p| std::fs::DirBuilder::new().mode(0o700).create(p))
+    pub fn folder(prefix: &str) -> std::io::Result<Temp> { Self::folder_in(std::env::temp_dir(), prefix) }
+
+    pub fn folder_in(near: impl AsRef<Path>, prefix: &str) -> std::io::Result<Temp> {
+        Self::new(near.as_ref(), prefix, |p| std::fs::DirBuilder::new().mode(0o700).create(p))
     }
 
     fn new(near: &Path, prefix: &str, make: impl Fn(&Path) -> std::io::Result<()>) -> std::io::Result<Temp> {

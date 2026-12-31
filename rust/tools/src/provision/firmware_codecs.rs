@@ -4,7 +4,7 @@
 //!   sudo install-firmware-codecs.sh
 //! H.264/H.265/AAC are patent-encumbered: on Fedora they live in RPM Fusion, on
 //! Debian in non-free. This enables them so playback works for everyone.
-use super::{Step, check, hush, must, need_root, say, warn};
+use super::{Step, check, hush, must, need_root, packaged, say, warn};
 use crate::cmd;
 
 // (libva-mesa-driver / mesa-vdpau no longer exist — mesa ships VA-API itself;
@@ -18,7 +18,9 @@ const DEBIAN: &str = "firmware-linux firmware-sof-signed intel-microcode amd64-m
                       vdpau-driver-all intel-media-va-driver-non-free vainfo gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
                       gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav ffmpeg";
 
-fn with<'a>(command: &[&'a str], packages: &'a str) -> Vec<&'a str> { command.iter().copied().chain(packages.split_whitespace()).collect() }
+fn with<'a>(command: &[&'a str], packages: &'a str) -> Vec<&'a str> {
+    command.iter().copied().chain(packages.split_whitespace().filter(|p| packaged(p, std::env::consts::ARCH))).collect()
+}
 
 /// The initramfs again, so the microcode is loaded early.
 fn regenerate(argv: &[&str], tool: &str) {

@@ -351,6 +351,51 @@ class WhereThereIsNoAlbert(unittest.TestCase):
         self.assertEqual(self.ask(there=("wofi",), WAYLAND_DISPLAY="w"), (0, ""))
 
 
+class TheTorBrowserOnArm(unittest.TestCase):
+    """veloguard-tor-browser: the Tor Project's build for this processor, started
+    only if their signature is on it. (curl and gpg are played here.)"""
+
+    SIGNER = "EF6E286DDA85EA2A4BA7DE684E2C6E8793298290"
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp(prefix="vg-tor-"))
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        bin_ = self.home / "bin"
+        inside = self.home / "made/tor-browser/Browser"
+        for d in (bin_, inside):
+            d.mkdir(parents=True)
+        (inside / "start-tor-browser").write_text(f"#!/bin/sh\necho started $* >> {self.home}/log\n")
+        (inside / "start-tor-browser").chmod(0o755)
+        subprocess.run(["tar", "-cJf", self.home / "archive", "-C", self.home / "made", "tor-browser"], check=True)
+        url = "https://dist.torproject.org/torbrowser/16.0.4/tor-browser-linux-aarch64-16.0.4.tar.xz"
+        for name, script in (("curl", f"""for last; do :; done; while [ "$1" != -o ]; do shift; done
+            echo "$last" >> {self.home}/log
+            case $last in *.json) echo '{{"binary": "{url}"}}' > "$2" ;; *.tar.xz) cp {self.home}/archive "$2" ;; *) : > "$2" ;; esac"""),
+                             ("gpg", f"case $* in *--verify*) echo '[GNUPG:] GOODSIG 1 Tor'; echo \"[GNUPG:] VALIDSIG 2 0 $(cat {self.home}/signer)\" ;; esac"),
+                             ("notify-send", f"for last; do :; done; echo \"$last\" >> {self.home}/told")):
+            (bin_ / name).write_text(f"#!/bin/sh\n{script}\n")
+            (bin_ / name).chmod(0o755)
+
+    def start(self, *args: str, signer: str = SIGNER) -> tuple[int, list[str]]:
+        (self.home / "signer").write_text(signer)
+        (self.home / "log").write_text("")
+        r = subprocess.run([program("veloguard-tor-browser"), *args], timeout=60, capture_output=True, check=False,
+                           env={"PATH": f"{self.home}/bin:/usr/bin:/bin", "HOME": str(self.home)})
+        return r.returncode, (self.home / "log").read_text().splitlines()
+
+    def test_fetched_once_then_only_started(self):
+        rc, log = self.start("https://example.org/", "--settings")
+        self.assertEqual((rc, len(log), log[-1]), (0, 5, "started --detach https://example.org/"), log)
+        self.assertEqual(self.start(), (0, ["started --detach"]))
+
+    def test_somebody_elses_signature_starts_nothing(self):
+        rc, log = self.start(signer="0" * 40)
+        self.assertEqual((rc, [l for l in log if "started" in l]), (1, []))
+        self.assertIn("isn't signed by the Tor Project", (self.home / "told").read_text())
+        left = [p.name for p in (self.home / ".local/share/torbrowser/tbb").glob("*/*")]
+        self.assertEqual(left, [".lock"] if left else [])
+
+
 class TheQuickPanelAsksTheMachine(unittest.TestCase):
     """The quick panel's state comes from one shell command. On a computer
     without Bluetooth its tool waits for a service that never comes, and the

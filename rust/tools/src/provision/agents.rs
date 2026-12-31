@@ -7,9 +7,10 @@
 //! Best-effort and resumable: every agent is queued first and struck off once
 //! installed, so one failing never costs the others —
 //! veloguard-agents-pending.service installs the rest on the first online boot.
+use std::env::consts::ARCH;
 use std::os::unix::fs::PermissionsExt;
 
-use super::{Step, boot_unit, exists_user, first_person, need_root, pipe, say, strike, warn};
+use super::{Step, boot_unit, exists_user, first_person, need_root, packaged, pipe, say, strike, warn};
 use crate::{cmd, files};
 
 const ALL: [&str; 5] = ["claude-code", "codex", "kimi", "hermes", "openclaw"];
@@ -121,7 +122,7 @@ impl User {
         };
         match agent {
             "claude-code" => runs(".local/bin/claude"),
-            "codex" => cmd::have("codex"),
+            "codex" => runs(".local/bin/codex") || cmd::have("codex"),
             "kimi" => runs(".local/bin/kimi"),
             "hermes" => runs(".local/bin/hermes") || runs(".hermes/hermes-agent/venv/bin/hermes"),
             _ => runs(".local/bin/openclaw") || cmd::have("openclaw"),
@@ -133,7 +134,8 @@ impl User {
         self.run(&["mkdir", "-p", &format!("{local}/bin")]);
         match agent {
             "claude-code" => self.run_script("https://claude.ai/install.sh", &["bash"]),
-            "codex" => packages(&["openai-codex"]),
+            "codex" if packaged("openai-codex", ARCH) => packages(&["openai-codex"]),
+            "codex" => self.npm("@openai/codex"), // OpenAI's own, with an ARM build
             "kimi" => self.npm("@moonshot-ai/kimi-code"),
             "hermes" => packages(&["git"]) && self.run_script("https://hermes-agent.nousresearch.com/install.sh",
                                                              &["bash", "-s", "--", "--non-interactive", "--skip-browser", "--skip-computer-use"]),

@@ -121,6 +121,8 @@ Under emulation (no KVM), each of these cost time once:
   up on systemd's retry.
 - `systemd-nsresourced` ("Namespace Resource Manager") needs over a minute there
   and holds the early start up with it; on real hardware it's a moment.
+- GNOME's shell gets 90 seconds to start (systemd's default). With other heavy
+  work on the host it needs longer, and the live session ends at the login screen.
 - A live disc stays at `systemctl is-system-running` = `starting` while it has
   no time server (`systemd-time-wait-sync`, above), and `systemd-analyze blame`
   hangs for as long: the journal has every unit's times.
