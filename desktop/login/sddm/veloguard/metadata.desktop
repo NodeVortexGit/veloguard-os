@@ -1,0 +1,11 @@
+[SddmGreeterTheme]
+Name=VeloGuard
+Description=VeloGuardOS's login screen: the gate
+Author=IVELINYTBG1
+Type=sddm-theme
+Version=1
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=veloguard
+Theme-API=2.0
+QtVersion=6

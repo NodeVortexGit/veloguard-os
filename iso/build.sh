@@ -65,6 +65,7 @@ rm -rf "$PROFILE"
 cp -r /usr/share/archiso/configs/releng "$PROFILE"
 PKGS="$PROFILE/packages.$ARCH"          # archiso reads packages.<arch>
 [ -f "$PKGS" ] || { echo "ERROR: archiso's releng has no packages.$ARCH (archiso too old?)" >&2; exit 1; }
+rm -f "$PROFILE/airootfs/etc/motd"      # how to install Arch: GDM would show it at every login, too
 
 # 2. our identity (the flavour's)
 sed -i "s/^iso_name=.*/iso_name=\"$(fconf ISO_NAME veloguardos)\"/"  "$PROFILE/profiledef.sh"

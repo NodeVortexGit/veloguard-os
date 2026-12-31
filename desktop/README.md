@@ -17,6 +17,7 @@ Derived from Omarchy (MIT, © David Heinemeier Hansson / 37signals). See
 | `defaults/hypr/` | `/usr/share/veloguard/desktop/hypr/` | Shipped Hyprland defaults (envs, autostart, look'n'feel, window rules, keybindings). Read-only. |
 | `skel/.config/` | `/etc/skel/.config/` → every user's `~/.config` | Per-user configs: Hyprland entry + overrides, Waybar, mako, wofi, alacritty, hyprlock, hypridle. |
 | `themes/<name>/` | `/usr/share/veloguard/themes/<name>/` | Themes (colors for Hyprland/Waybar/mako/alacritty/hyprlock). Default: `veloguard`. |
+| `login/` | `/usr/share/sddm/themes/veloguard/`, `/usr/share/gnome-shell/extensions/veloguard-login@veloguardos/` | VeloGuardOS's own login screen, one design for both login managers (see below). |
 | `art/` | `/usr/share/pixmaps/veloguard*.svg` | The logo as vectors (GNOME's login screen and About page), and the scripts that draw it and Aurora's wallpaper. |
 | `hardware/` | `/usr/share/veloguard/hardware/` | The driver plan and firmware index; the setup itself is `veloguard-hardware`, run at first boot (see below). |
 | `agents/` | `/usr/share/veloguard/agents/` | Agent plugin: MCP config + skill for driving the guard (see below). |
@@ -180,6 +181,21 @@ Known gap: **night light on COSMIC**. The button is there, but COSMIC 1.11's
 compositor doesn't let apps tint the screen (no wlr-gamma-control), so it says
 so instead of turning on. Everywhere else it works: hyprsunset (Hyprland),
 wlsunset (niri), GNOME's own, gammastep (i3, Xfce).
+
+## The login screen
+
+One design on every disc, drawn twice because the login managers differ: `login/sddm/`
+(QML, for Hyprland, niri, i3, Xfce) and `login/gnome/` (an extension of GDM's greeter).
+The shield is the clock's colon. Its network lights up a node for each character of the
+password, its seam flashes ember when the password is wrong, and opens when it's right.
+After a minute without a key or the mouse everything dims.
+
+- **SDDM**: `/etc/sddm.conf.d/05-veloguard-theme.conf` picks the theme; a later file there
+  picks another.
+- **GDM**: `99_veloguard.gschema.override` switches the extension on for the greeter's
+  session only. GDM still does the logging in: the extension places and styles GDM's own
+  pieces, and if one of them is missing (a new GNOME) it takes every change back and the
+  stock greeter stays, so nobody is locked out.
 
 ## Theming
 

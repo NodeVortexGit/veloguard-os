@@ -72,8 +72,12 @@ const RETIRED: &[(&str, &[&str])] = &[
 /// Folders that are only ours: one that a deploy empties goes too.
 const OURS: &[&str] = &["opt/veloguard/", "usr/share/veloguard/"];
 
+/// Under "etc/sddm.conf" (the drop-in folder is the machine's own too), but
+/// ours: without it an update brings the login screen and never switches it on.
+const THEME_DROPIN: &str = "etc/sddm.conf.d/05-veloguard-theme.conf";
+
 fn denied(p: &str) -> bool {
-    DENY.iter().any(|d| p == d.trim_end_matches('/') || p.starts_with(d))
+    p != THEME_DROPIN && DENY.iter().any(|d| p == d.trim_end_matches('/') || p.starts_with(d))
 }
 
 pub fn retired(p: &str) -> bool {
@@ -762,8 +766,9 @@ mod tests {
                     "etc/sddm.conf.d/10-veloguard-autologin.conf", "boot/grub/grub.cfg", "etc/pacman.conf"];
         let mut files: Vec<(&str, &str)> = evil.iter().map(|p| (*p, "x")).collect();
         files.push(("usr/local/bin/ok", "fine"));
+        files.push((THEME_DROPIN, "[Theme]\n"));
         let r = l.deploy(&files, 'a');
-        assert_eq!(r.of("added"), ["usr/local/bin/ok"]);
+        assert_eq!(r.of("added"), [THEME_DROPIN, "usr/local/bin/ok"]);
         assert_eq!(r.of("skipped_denied").len(), evil.len());
         assert_eq!((l.read("home/tester/notes.txt"), l.read("etc/hostname")), ("mine".into(), "my-laptop\n".into()));
         for p in evil { assert!(l.there(p) == ["home/tester/notes.txt", "etc/hostname"].contains(&p), "{p}"); }

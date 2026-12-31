@@ -12,13 +12,14 @@ accent-color='blue'
 clock-show-weekday=true
 monospace-font-name='JetBrainsMono Nerd Font 10'
 
+# the Aurora picture, as on the login screen: the gate opens onto it
 [org/gnome/desktop/background]
-picture-uri='file:///usr/share/backgrounds/veloguard/default.png'
-picture-uri-dark='file:///usr/share/backgrounds/veloguard/default.png'
+picture-uri='file:///usr/share/veloguard/themes/aurora/background.jpg'
+picture-uri-dark='file:///usr/share/veloguard/themes/aurora/background.jpg'
 picture-options='zoom'
 
 [org/gnome/desktop/screensaver]
-picture-uri='file:///usr/share/backgrounds/veloguard/default.png'
+picture-uri='file:///usr/share/veloguard/themes/aurora/background.jpg'
 
 [org/gnome/desktop/wm/preferences]
 button-layout='appmenu:minimize,maximize,close'

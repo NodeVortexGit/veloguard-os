@@ -1,0 +1,9 @@
+{
+  "uuid": "veloguard-login@veloguardos",
+  "name": "VeloGuard login screen",
+  "description": "VeloGuardOS's login screen on GDM: the gate with the shield as its lock, around GDM's own login.",
+  "shell-version": ["47", "48", "49", "50", "51", "52"],
+  "session-modes": ["gdm"],
+  "url": "https://github.com/NodeVortexGit/veloguard-os",
+  "version": 1
+}

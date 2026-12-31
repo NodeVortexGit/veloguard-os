@@ -102,6 +102,17 @@ if src "$SRC/desktop/defaults/gnome/veloguard@veloguardos"; then
   install -d "$R/usr/share/gnome-shell/extensions"
   cp -r "$SRC/desktop/defaults/gnome/veloguard@veloguardos" "$R/usr/share/gnome-shell/extensions/"
 fi
+# VeloGuard's login screen for GDM (switched on by 99_veloguard.gschema.override)
+if src "$SRC/desktop/login/gnome/veloguard-login@veloguardos"; then
+  install -d "$R/usr/share/gnome-shell/extensions"
+  cp -r "$SRC/desktop/login/gnome/veloguard-login@veloguardos" "$R/usr/share/gnome-shell/extensions/"
+fi
+# VeloGuard's login screen for SDDM (switched on by
+# /etc/sddm.conf.d/05-veloguard-theme.conf, part of the overlay)
+if src "$SRC/desktop/login/sddm/veloguard"; then
+  install -d "$R/usr/share/sddm/themes"
+  cp -r "$SRC/desktop/login/sddm/veloguard" "$R/usr/share/sddm/themes/"
+fi
 # the desktop package sets (Hyprland's, GNOME's), so a headless install knows
 # what to remove and the installer what to add; and the rest of the disc's
 # packages as this flavour has them — veloguard-update compares these lists to

@@ -1,0 +1,136 @@
+/* GDM's own pieces in the gate's colours and type; the sizes that depend on
+ * the screen are set by extension.js. */
+.veloguard-login {
+  font-family: "JetBrainsMono Nerd Font", monospace;
+  background-color: transparent;
+  color: #e3e9ff;
+}
+
+/* the name, and no picture beside it */
+.veloguard-login .user-widget.vertical { spacing: 0; }
+.veloguard-login .user-widget.vertical .user-widget-label {
+  color: #e3e9ff;
+  font-weight: 500;
+  font-size: 2em;
+  margin-bottom: 0;
+  text-shadow: 0 1px 6px rgba(7, 10, 22, 0.8);
+}
+
+.veloguard-login .login-dialog-prompt-layout { width: 40em; }
+.veloguard-login .login-dialog-input-well,
+.veloguard-login .login-dialog-prompt-entry-area { margin: 0; }
+
+/* the field: no box, a line */
+.veloguard-login .login-dialog-prompt-entry,
+.veloguard-login .login-dialog-prompt-entry:hover,
+.veloguard-login .login-dialog-prompt-entry:focus,
+.veloguard-login .login-dialog-prompt-entry:insensitive {
+  background-color: transparent;
+  border-radius: 0;
+  border-width: 0;
+  border-bottom-width: 2px;
+  border-color: rgba(227, 233, 255, 0.25);
+  box-shadow: none !important;
+  color: #e3e9ff;
+  caret-color: #3ad7ff;
+  selection-background-color: #4f7cff;
+}
+.veloguard-login .login-dialog-prompt-entry.veloguard-empty { caret-color: transparent; }
+.veloguard-login .login-dialog-prompt-entry StLabel.hint-text {
+  color: rgba(227, 233, 255, 0.65);
+  font-size: 0.67em;
+}
+/* GDM's eye stays; the field's left padding is as wide */
+.veloguard-login .login-dialog-prompt-entry StIcon.peek-password {
+  padding: 0 4px;
+  margin: 0;
+  width: 24px;
+}
+.veloguard-focus-line { height: 2px; }
+.veloguard-focus-left {
+  background-gradient-direction: horizontal;
+  background-gradient-start: #4f7cff;
+  background-gradient-end: #3ad7ff;
+}
+.veloguard-focus-right {
+  background-gradient-direction: horizontal;
+  background-gradient-start: #3ad7ff;
+  background-gradient-end: #ff8a3d;
+}
+
+/* "Log in", Back, session and accessibility: plain, no filled shapes */
+.veloguard-login .login-dialog-button,
+.veloguard-login .login-dialog-not-listed-button,
+.veloguard-login .login-button {
+  background-color: transparent;
+  border-radius: 0;
+  color: rgba(227, 233, 255, 0.7);
+}
+/* Back sits beside the field: the theme's padding leaves its arrow no room in
+ * a line this low */
+.veloguard-login .login-dialog-button.cancel-button { padding: 0 8px; }
+.veloguard-login .login-dialog-button.next-button {
+  padding: 0;
+  font-weight: normal;
+}
+.veloguard-login .login-dialog-button:hover,
+.veloguard-login .login-dialog-not-listed-button:hover { color: #e3e9ff; }
+.veloguard-login .login-dialog-button:focus,
+.veloguard-login .login-dialog-button:active,
+.veloguard-login .login-dialog-not-listed-button:focus,
+.veloguard-login .login-button:focus {
+  color: #e3e9ff;
+  background-color: transparent;
+  border-width: 0;
+  border-bottom-width: 2px;
+  border-color: #3ad7ff;
+  box-shadow: none !important;
+}
+
+.veloguard-login .login-dialog-message {
+  margin-top: 0;
+  color: #e3e9ff;
+}
+.veloguard-login .login-dialog-message-warning { color: #ff8a3d; }
+.veloguard-login .login-dialog-message-hint { color: rgba(227, 233, 255, 0.7); }
+.veloguard-login .caps-lock-warning-label { color: rgba(227, 233, 255, 0.7); }
+
+/* the list of people: names, no cards. (The theme's padding is for a screen
+ * with nothing above the list.) */
+.veloguard-login .login-dialog-user-selection-box { padding: 0; }
+.veloguard-login .login-dialog-user-list-view {
+  width: 30em;
+  -st-vfade-offset: 0px;
+}
+.veloguard-login .login-dialog-user-list-view .login-dialog-user-list { spacing: 2px; }
+.veloguard-login .login-dialog-user-list-view .login-dialog-user-list-item,
+.veloguard-login .login-dialog-user-list-view .login-dialog-user-list-item:hover,
+.veloguard-login .login-dialog-user-list-view .login-dialog-user-list-item:focus,
+.veloguard-login .login-dialog-user-list-view .login-dialog-user-list-item:selected {
+  background-color: transparent;
+  border-radius: 0;
+  border-width: 0;
+  border-bottom-width: 2px;
+  border-color: transparent;
+  box-shadow: none !important;
+  padding: 4px 6px;
+}
+.veloguard-login .login-dialog-user-list-view .login-dialog-user-list-item:focus,
+.veloguard-login .login-dialog-user-list-view .login-dialog-user-list-item:selected {
+  border-color: #3ad7ff;
+}
+.veloguard-login .login-dialog-user-list-item .user-widget .user-widget-label {
+  color: rgba(227, 233, 255, 0.7);
+  font-weight: 500;
+  font-size: 1.5em;
+  text-shadow: 0 1px 6px rgba(7, 10, 22, 0.8);
+}
+.veloguard-login .login-dialog-user-list-item:hover .user-widget .user-widget-label,
+.veloguard-login .login-dialog-user-list-item:focus .user-widget .user-widget-label,
+.veloguard-login .login-dialog-user-list-item:selected .user-widget .user-widget-label {
+  color: #e3e9ff;
+}
+.veloguard-login .login-dialog-not-listed-label {
+  font-weight: normal;
+  font-size: 0.9em;
+}

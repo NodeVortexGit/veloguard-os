@@ -1,3 +1,8 @@
 # GNOME's login screen shows VeloGuardOS's logo
 [org.gnome.login-screen]
 logo='/usr/share/pixmaps/veloguard-text-dark.svg'
+
+# the greeter's session alone (XDG_CURRENT_DESKTOP=GNOME-Greeter:GNOME) has
+# VeloGuard's login screen; the logo above shows when that isn't loaded
+[org.gnome.shell:GNOME-Greeter]
+enabled-extensions=['veloguard-login@veloguardos']
