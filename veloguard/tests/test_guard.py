@@ -50,11 +50,9 @@ def sysbin_without_vpn_apps() -> Path:
 
 
 class VpnHelperApps(unittest.TestCase):
-    """bin/veloguard-vpn's app backends, against stub provider CLIs. The real
+    """veloguard-vpn's app backends, against stub provider CLIs. The real
     apps are hidden (sysbin_without_vpn_apps): on the owner's laptop
     /usr/bin/protonvpn made "no app" tests see one — and run it."""
-
-    HELPER = HERE.parent / "bin" / "veloguard-vpn"
 
     def setUp(self):
         self.d = Path(tempfile.mkdtemp(prefix="vg-vpnapp-"))
@@ -72,12 +70,14 @@ class VpnHelperApps(unittest.TestCase):
         f.write_text(f"#!/bin/bash\necho \"{name} $*\" >> {self.calls}\n{body}\n")
         f.chmod(0o755)
 
-    def run_vpn(self, *args):
+    def run_vpn(self, *args, no_network=False):
         env = {"PATH": f"{self.bin}:{sysbin_without_vpn_apps()}", "PKEXEC_UID": str(os.getuid()),
                "VELOGUARD_VPN_DEFAULT_APP": str(self.default_app), "HOME": str(self.d),
                "VELOGUARD_VPN_AUTO_MARK": str(self.d / "vpn-auto"),
                "VELOGUARD_WG_DIR": str(self.d / "wireguard")}
-        return subprocess.run(["bash", str(self.HELPER), *args], env=env,
+        # a network of its own with nothing in it: the connectivity probe fails
+        alone = ["unshare", "--map-current-user", "--net", "--"] if no_network else []
+        return subprocess.run([*alone, program("veloguard-vpn"), *args], env=env,
                               capture_output=True, text=True, timeout=30)
 
     def test_no_app_and_no_profile_is_code_2(self):
@@ -246,9 +246,8 @@ class VpnHelperApps(unittest.TestCase):
         # Proton (CLI) carries the traffic; a WireGuard connect tears it down,
         # its tunnel turns out dead → Proton must come back, not "no VPN".
         self.wg_setup("homewg")
-        self.stub("timeout", "exit 1")                 # the connectivity probe fails
         self.stub("protonvpn", 'case "$1" in status) echo "Status: Connected";; esac')
-        r = self.run_vpn("connect", "homewg")
+        r = self.run_vpn("connect", "homewg", no_network=True)
         self.assertEqual(r.returncode, 4, r.stderr)
         calls = self.calls.read_text()
         self.assertIn("protonvpn disconnect", calls)
@@ -444,7 +443,7 @@ class WiredZeroTrust(unittest.TestCase):
         stub = home / "bin" / "veloguard-netid"
         stub.write_text("#!/bin/bash\nprintf 'wired\\twired:unknown\\tWired connection 1\\twired\\tenp0s31f6\\n'\n")
         stub.chmod(0o755)
-        r = subprocess.run(["bash", str(HERE.parent / "bin" / "veloguard-wifi-trust"), "trust"],
+        r = subprocess.run([program("veloguard-wifi-trust"), "trust"],
                            capture_output=True, text=True, timeout=20,
                            env={"PATH": "/usr/bin:/bin", "VELOGUARD_HOME": str(home)})
         self.assertEqual(r.stdout.strip(), "no-id")
@@ -463,7 +462,6 @@ class WatchScope(unittest.TestCase):
 class LocalPkgCheck(unittest.TestCase):
     """The pacman hook: no sync databases (the live ISO, the installer before it
     has mirrors) means every package looks foreign — it must not scan them all."""
-    SCRIPT = HERE.parent / "provision" / "veloguard-localpkg-check"
 
     def run_hook(self, with_sync_db: bool) -> str:
         d = Path(tempfile.mkdtemp(prefix="vg-localpkg-"))
@@ -476,7 +474,7 @@ class LocalPkgCheck(unittest.TestCase):
         (d / "bin" / "pacman").write_text(f'#!/bin/sh\necho "$*" >> {log}\n')
         for f in ("pacman-conf", "pacman"):
             (d / "bin" / f).chmod(0o755)
-        r = subprocess.run(["bash", str(self.SCRIPT)], capture_output=True, text=True, timeout=30,
+        r = subprocess.run([program("veloguard-localpkg-check")], capture_output=True, text=True, timeout=30,
                            env={"PATH": f"{d}/bin:/usr/bin:/bin"})
         self.assertEqual(r.returncode, 0, r.stderr)
         return log.read_text() if log.exists() else ""
@@ -511,7 +509,7 @@ class LocalPkgCheck(unittest.TestCase):
             (d / "bin" / name).write_text(body)
             (d / "bin" / name).chmod(0o755)
         state = d / "broken"
-        r = subprocess.run(["bash", str(self.SCRIPT)], capture_output=True, text=True, timeout=30,
+        r = subprocess.run([program("veloguard-localpkg-check")], capture_output=True, text=True, timeout=30,
                            env={"PATH": f"{d}/bin:/usr/bin:/bin", "VELOGUARD_LOCALPKG_STATE": str(state)})
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stderr, state

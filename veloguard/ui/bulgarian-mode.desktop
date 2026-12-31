@@ -9,5 +9,5 @@ Categories=Utility;GTK;
 Keywords=bulgaria;easteregg;wallpaper;music;
 # Install so it shows as a button in the app grid / control panel:
 #   install -m644 bulgarian-mode.desktop /usr/share/applications/
-#   install -m755 ../bin/veloguard-bulgarian-mode /usr/local/bin/
+# (the program, /usr/local/bin/veloguard-bulgarian-mode, comes with VeloGuard)
 #   install -d /usr/share/veloguard && cp -r <repo>/Bulgarian_Mode /usr/share/veloguard/

@@ -179,10 +179,7 @@ ln -sfn /usr/share/veloguard/themes/aurora "$R/etc/skel/.config/veloguard/curren
 
 # 6. the guard's scripts on PATH (the guard itself: 6a; here only for an older
 #    release's tree, where it was a shell launcher)
-for b in veloguard veloguard-install veloguard-install-gui veloguard-vpn veloguard-vpn-ui \
-         veloguard-wifi-doctor veloguard-wifi-autodetect veloguard-wifi-trust \
-         veloguard-update veloguard-netwatch \
-         veloguard-bulgarian-mode veloguard-mcp; do
+for b in veloguard veloguard-install veloguard-install-gui veloguard-mcp; do
   [ -e "$SRC/veloguard/bin/$b" ] || continue
   ln -sf "/opt/veloguard/bin/$b" "$R/usr/local/bin/$b"
 done
@@ -204,9 +201,8 @@ if [ -f "$PROGRAMS" ]; then
 elif [ "$LENIENT" -eq 0 ]; then
   echo "install-tree.sh: no $PROGRAMS — rust/build-static.sh makes it" >&2; exit 1
 fi
-# Ookla's Speedtest CLI as `speedtest`: the launcher fetches Ookla's own build
-# (pinned) on the first online boot or the first run — never on the disc
-ln -sf /opt/veloguard/bin/veloguard-speedtest "$R/usr/local/bin/speedtest"
+# Ookla's Speedtest CLI as `speedtest`: veloguard-speedtest fetches Ookla's own
+# build (pinned) on the first online boot or the first run — never on the disc
 install -Dm644 "$SRC/veloguard/provision/veloguard-speedtest-fetch.service" \
   "$R/etc/systemd/system/veloguard-speedtest-fetch.service"
 mkdir -p "$R/etc/systemd/system/multi-user.target.wants"
@@ -216,9 +212,6 @@ install -Dm644 "$SRC/veloguard/ui/bulgarian-mode.desktop" \
   "$R/usr/share/applications/bulgarian-mode.desktop"
 
 # 6b. the offline kernel updater (apply-on-reboot; the restart prompt opts in)
-ln -sf /opt/veloguard/provision/veloguard-apply-staged-kernel "$R/usr/local/bin/veloguard-apply-staged-kernel"
-ln -sf /opt/veloguard/provision/veloguard-restart-check       "$R/usr/local/bin/veloguard-restart-check"
-ln -sf /opt/veloguard/provision/veloguard-arm-offline-update  "$R/usr/local/bin/veloguard-arm-offline-update"
 install -Dm644 "$SRC/veloguard/provision/veloguard-offline-update.service" \
   "$R/etc/systemd/system/veloguard-offline-update.service"
 mkdir -p "$R/etc/systemd/system/system-update.target.wants"
@@ -228,14 +221,12 @@ ln -sf /etc/systemd/system/veloguard-offline-update.service \
 # 7. the guard's units (which of the SYSTEM's services are on — NetworkManager,
 #    the display manager, the masks — is build.sh's, not this layout's)
 mkdir -p "$R/etc/systemd/system/multi-user.target.wants" "$R/etc/systemd/system/timers.target.wants"
-# Wi-Fi auto-protect: NM runs the dispatcher hook on every Wi-Fi "up" (root-owned, 0755)
-install -Dm755 "$SRC/veloguard/provision/veloguard-nm-dispatcher" \
-  "$R/etc/NetworkManager/dispatcher.d/90-veloguard"
+# Wi-Fi auto-protect: NM runs the dispatcher hook on every Wi-Fi "up" (a link to
+# the tool, laid out with the programs in 6)
 install -Dm644 "$SRC/veloguard/provision/veloguard-update.service" "$R/etc/systemd/system/veloguard-update.service"
 install -Dm644 "$SRC/veloguard/provision/veloguard-update.timer"   "$R/etc/systemd/system/veloguard-update.timer"
 ln -sf /etc/systemd/system/veloguard-update.timer "$R/etc/systemd/system/timers.target.wants/veloguard-update.timer"
 # privacy: the data-broker opt-out timer (no-ops until the user sets an identity)
-chmod +x "$R/opt/veloguard/provision/veloguard-privacy-optout.sh" 2>/dev/null || true
 if src "$SRC/veloguard/provision/veloguard-privacy.service"; then
   install -Dm644 "$SRC/veloguard/provision/veloguard-privacy.service" "$R/etc/systemd/system/veloguard-privacy.service"
   install -Dm644 "$SRC/veloguard/provision/veloguard-privacy.timer"   "$R/etc/systemd/system/veloguard-privacy.timer"
@@ -262,7 +253,6 @@ fi
 for u in veloguard-ssh-link.service veloguard-ssh-link-issue.path veloguard-ssh-link-issue.service; do
   if src "$SRC/veloguard/provision/$u"; then install -Dm644 "$SRC/veloguard/provision/$u" "$R/etc/systemd/system/$u"; fi
 done
-ln -sf /opt/veloguard/provision/veloguard-ssh-link "$R/usr/local/bin/veloguard-ssh-link"
 # what a fast (offline) install leaves for the first online boot: the sandbox
 # tiers + ClamAV's database (the installer arms it with a marker + wants link)
 install -Dm644 "$SRC/veloguard/provision/veloguard-sandbox-pending.service" \

@@ -15,6 +15,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.programs import program
+
 REPO = Path(__file__).resolve().parents[2]
 SKIP_DIRS = {".git", "target", "node_modules", "work", "__pycache__", "out"}
 
@@ -62,7 +64,7 @@ def exec_targets(src: str) -> list[tuple[int, str]]:
 class ShellScripts(unittest.TestCase):
     def test_found_the_scripts(self):
         names = {p.name for p in shell_scripts()}
-        for must in ("veloguard-agent", "veloguard-update", "install-tree.sh", "build.sh"):
+        for must in ("veloguard-agent", "install-tree.sh", "build.sh"):
             self.assertIn(must, names)
 
     def test_they_parse(self):
@@ -117,14 +119,11 @@ class VeloguardAgent(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "veloguard agents test hermes"), r.stderr)
 
 
-@unittest.skipIf(shutil.which("bash") is None or shutil.which("sha256sum") is None, "needs bash + coreutils")
 class SpeedtestLauncher(unittest.TestCase):
-    """`speedtest` (veloguard/bin/veloguard-speedtest) runs only Ookla's pinned
+    """`speedtest` (veloguard-speedtest) runs only Ookla's pinned
     build: a planted or swapped binary is refused, a download that doesn't
     match the pin is never installed. (The network is a stub: curl writes
-    junk, or fails.)"""
-
-    SCRIPT = REPO / "veloguard/bin/veloguard-speedtest"
+    junk, or fails.) Its pins are checked in the tool's own tests."""
 
     def setUp(self):
         self.d = Path(tempfile.mkdtemp(prefix="vg-speedtest-"))
@@ -147,7 +146,7 @@ class SpeedtestLauncher(unittest.TestCase):
     def run_it(self, *args: str) -> subprocess.CompletedProcess:
         env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.d), "XDG_DATA_HOME": str(self.data),
                "VELOGUARD_SPEEDTEST_SYS_DIR": str(self.sys)}
-        return subprocess.run(["bash", str(self.SCRIPT), *args], capture_output=True, text=True,
+        return subprocess.run([program("veloguard-speedtest"), *args], capture_output=True, text=True,
                               env=env, timeout=60, check=False)
 
     def test_a_planted_binary_is_never_run(self):
@@ -166,14 +165,6 @@ class SpeedtestLauncher(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("doesn't match the pinned checksum", r.stderr)
         self.assertFalse((self.data / "veloguard/speedtest/speedtest").exists())
-
-    def test_the_pins_are_whole(self):
-        src = self.SCRIPT.read_text()
-        pins = re.findall(r"^\s*(TGZ_SHA|BIN_SHA)=(\S*)", src, re.MULTILINE)
-        self.assertEqual(len(pins), 4)                          # tarball + binary, x86_64 + aarch64
-        for name, value in pins:
-            self.assertRegex(value, r"^[0-9a-f]{64}$", name)
-        self.assertNotIn("--accept-license", src)               # Ookla's licence is the user's to accept
 
 
 @unittest.skipIf(shutil.which("bash") is None, "needs bash")

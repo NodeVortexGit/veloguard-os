@@ -217,7 +217,7 @@ fi
 # 4b/5b. KEEP SCRIPTS EXECUTABLE: mkarchiso copies airootfs with
 # --no-preserve=mode and restores ONLY the paths listed in profiledef.sh's
 # file_permissions — anything else lands 0644. Without these entries every
-# /opt/veloguard script (the veloguard CLI, veloguard-vpn, the netwatch
+# /opt/veloguard program and script (veloguard-tools, veloguard-vpn, the netwatch
 # dispatcher hook…) ships non-executable and silently no-ops on the live ISO.
 {
   printf 'file_permissions+=(\n'
@@ -269,13 +269,12 @@ ln -sf /usr/lib/systemd/system/NetworkManager-wait-online.service \
   "$PROFILE/airootfs/etc/systemd/system/network-online.target.wants/NetworkManager-wait-online.service"
 # Wi-Fi auto-protect: the NM dispatcher hook runs veloguard-netwatch on every
 # Wi-Fi "up" (open/untrusted → VPN). It was never installed, so the feature
-# never ran. NM only runs root-owned, non-world-writable hooks (mode set in
-# file_permissions below), and its dispatcher is D-Bus-activated through the
-# dbus-org alias that exists only once the unit is enabled.
+# never ran. NM only runs root-owned, non-world-writable hooks (the hook is a
+# link to veloguard-tools, whose mode file_permissions above restores), and its
+# dispatcher is D-Bus-activated through the dbus-org alias that exists only once
+# the unit is enabled.
 ln -sf /usr/lib/systemd/system/NetworkManager-dispatcher.service \
   "$PROFILE/airootfs/etc/systemd/system/dbus-org.freedesktop.nm-dispatcher.service"
-printf 'file_permissions+=(["/etc/NetworkManager/dispatcher.d/90-veloguard"]="0:0:755")\n' \
-  >> "$PROFILE/profiledef.sh"
 # Bluetooth: enable the service (and dbus-activated for GNOME's BT panel).
 # (A VM has no Bluetooth adapter; that disc doesn't carry bluez.)
 if [ "$HARDWARE" = yes ]; then

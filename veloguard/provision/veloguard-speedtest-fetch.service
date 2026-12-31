@@ -1,6 +1,6 @@
 [Unit]
 Description=VeloGuardOS: fetch Ookla's Speedtest CLI (checked against its pin) for `speedtest`
-Documentation=file:///opt/veloguard/bin/veloguard-speedtest
+Documentation=https://www.speedtest.net/apps/cli
 Wants=network-online.target
 After=network-online.target
 

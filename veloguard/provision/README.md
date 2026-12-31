@@ -37,11 +37,11 @@ Run it again any time to reconfigure: `veloguard setup`.
 
 ### Running it on first boot (the actual "setup screen")
 
-`veloguard-firstboot` + `veloguard-firstboot.service` drive the wizard on the
+`veloguard-firstboot` (at `/opt/veloguard/provision/veloguard-firstboot`) + `veloguard-firstboot.service` drive the wizard on the
 console (tty1) the first time the machine boots, then bow out via a marker file:
 
 ```bash
-install -m755 veloguard-firstboot         /usr/local/bin/veloguard-firstboot
+ln -sf /opt/veloguard/provision/veloguard-firstboot /usr/local/bin/veloguard-firstboot
 install -m644 veloguard-firstboot.service /etc/systemd/system/
 systemctl enable veloguard-firstboot.service
 # delete /var/lib/veloguard/.setup-done to make it run again

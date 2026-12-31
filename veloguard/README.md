@@ -151,12 +151,12 @@ veloguard net --ssid HomeNet --bssid de:ad:.. --security wpa2   # → ask, then 
 ```
 
 `rust/src/netclass.rs` classifies (memory first, then heuristics: open = untrusted),
-and on a real box `bin/veloguard-netwatch` runs it automatically on every Wi-Fi
-connect (NetworkManager dispatcher `provision/veloguard-nm-dispatcher`).
+and on a real box `veloguard-netwatch` runs it automatically on every Wi-Fi
+connect (NetworkManager dispatcher `veloguard-nm-dispatcher`).
 
 **The VPN exit is a real endpoint, not peer-relay.** Routing users through each
 other (the Hola model) makes every user liable for strangers' traffic — we don't
-do that. Set a backend with `bin/veloguard-vpn` (Proton VPN — its app or its
+do that. Set a backend with `veloguard-vpn` (Proton VPN — its app or its
 WireGuard configs — or your own WireGuard server), with **Tor** as the fallback.
 
 **AI memory** (`rust/src/memory.rs`) — the guard remembers in SQLite (one
@@ -365,8 +365,9 @@ Without a terminal (an agent, a script) `apply` only previews until it gets
   a kernel tree — is still here if a kernel channel ever returns.
 - **A system installed before this updater** (its `veloguard-update` can't fetch
   from git yet) takes it once from a checkout: `git clone
-  https://github.com/NodeVortexGit/veloguard-os && sudo
-  veloguard-os/veloguard/bin/veloguard-update apply --source veloguard-os`.
+  https://github.com/NodeVortexGit/veloguard-os && mkdir vg && tar --zstd -xf
+  veloguard-os/rust/prebuilt/$(uname -m).tar.zst -C vg && sudo
+  vg/veloguard update apply --source veloguard-os`.
 
 `check` emits JSON so the "keep VeloGuardOS updated" agent can poll, decide, and
 call `apply` (which re-verifies + audits). A systemd timer
@@ -379,7 +380,7 @@ older commit are all refused.
 
 `speedtest` in any terminal is Ookla's official CLI (`speedtest -L`, `-s ID`,
 `-f json`, …). Ookla's licence is for personal use and does not allow
-VeloGuard to ship the binary, so `bin/veloguard-speedtest` fetches Ookla's own
+VeloGuard to ship the binary, so `veloguard-speedtest` fetches Ookla's own
 release from install.speedtest.net and keeps it only if it matches the sha256
 pinned in the launcher (tarball and binary, x86_64 and aarch64). Every run
 checks the kept binary again, and refuses a changed one. The first online boot
