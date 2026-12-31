@@ -4,7 +4,8 @@
 // changes the session of an automatic login that is theirs already.
 polkit.addRule(function(action, subject) {
     if (action.id == "org.freedesktop.policykit.exec" &&
-        action.lookup("program") == "/usr/local/bin/veloguard-session-switch" &&
+        (action.lookup("program") == "/opt/veloguard/bin/veloguard-session-switch" ||
+         action.lookup("program") == "/usr/local/bin/veloguard-session-switch") &&
         subject.local && subject.active) {
         return polkit.Result.YES;
     }

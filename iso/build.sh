@@ -217,15 +217,13 @@ fi
 # 4b/5b. KEEP SCRIPTS EXECUTABLE: mkarchiso copies airootfs with
 # --no-preserve=mode and restores ONLY the paths listed in profiledef.sh's
 # file_permissions — anything else lands 0644. Without these entries every
-# /opt/veloguard program and script (veloguard-tools, veloguard-vpn, the netwatch
-# dispatcher hook…) ships non-executable and silently no-ops on the live ISO.
+# /opt/veloguard program and the owner's scripts in /usr/local/bin (owner/bin)
+# ship non-executable and silently no-op on the live ISO.
 {
   printf 'file_permissions+=(\n'
   for p in "$PROFILE/airootfs/opt/veloguard/bin/"* \
            "$PROFILE/airootfs/opt/veloguard/provision/"* \
-           "$PROFILE/airootfs/opt/veloguard/"*.sh \
-           "$PROFILE/airootfs/usr/share/veloguard/agents/bin/"* \
-           "$PROFILE/airootfs/usr/local/bin/"veloguard-*; do
+           "$PROFILE/airootfs/usr/local/bin/"*; do
     [ -f "$p" ] && [ ! -L "$p" ] || continue
     case "$p" in *.service|*.timer|*.md) continue ;; esac
     printf '  ["%s"]="0:0:755"\n' "${p#"$PROFILE/airootfs"}"

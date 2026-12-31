@@ -73,7 +73,9 @@ cp "$SRC/iso/pkgs/"albert-[0-9]*.pkg.tar.zst "$R/usr/share/veloguard/repo/" 2>/d
 mkdir -p "$R/opt"
 cp -r "$SRC/veloguard"      "$R/opt/veloguard"
 if src "$SRC/Bulgarian_Mode"; then cp -r "$SRC/Bulgarian_Mode" "$R/opt/Bulgarian_Mode"; fi
-rm -rf "$R/opt/veloguard/tests"               # a checkout's business, not a system's
+# a checkout's business, not a system's: the tests, the tour, the kernel's builder
+rm -rf "$R/opt/veloguard/tests" "$R/opt/veloguard/demo.sh" "$R/opt/veloguard/bin/veloguard-kernel-sync"
+mkdir -p "$R/opt/veloguard/bin"
 find "$R/opt/veloguard" -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
 
 # 5. the static overlay, then the flavour's on top (it may replace files)
@@ -136,10 +138,6 @@ for f in "$SRC/desktop/art/"*.svg; do
 done
 cp -r "$SRC/desktop/skel/.config/." "$R/etc/skel/.config/"
 [ -d "$SRC/desktop/skel/.local" ] && cp -a "$SRC/desktop/skel/.local" "$R/etc/skel/"
-for b in "$SRC/desktop/bin/"*; do
-  [ -f "$b" ] || continue                          # (a stray __pycache__ is no helper)
-  install -Dm755 "$b" "$R/usr/local/bin/$(basename "$b")"
-done
 # the sessions some discs start in (gaming: Steam under gamescope; theater:
 # VeloGuard TV, the remote-friendly launcher), the
 # desktop switch Steam's "Switch to Desktop" uses, and its polkit rule
@@ -149,11 +147,6 @@ if src "$SRC/desktop/sessions"; then
   install -Dm644 "$SRC/desktop/sessions/veloguard-return-to-gaming.desktop" "$R/usr/share/applications/veloguard-return-to-gaming.desktop"
   install -Dm644 "$SRC/desktop/sessions/veloguard-tv.desktop" "$R/usr/share/wayland-sessions/veloguard-tv.desktop"
   install -Dm644 "$SRC/desktop/sessions/veloguard-return-to-tv.desktop" "$R/usr/share/applications/veloguard-return-to-tv.desktop"
-  for b in veloguard-gaming-session steamos-session-select veloguard-session-switch \
-           veloguard-tv-session veloguard-tv-home veloguard-cec-keys veloguard-tv-web veloguard-tv-desktop \
-           veloguard-tv-wifi veloguard-tv-volume; do
-    install -Dm755 "$SRC/desktop/sessions/$b" "$R/usr/local/bin/$b"
-  done
   install -Dm644 "$SRC/desktop/sessions/49-veloguard-session-switch.rules" "$R/etc/polkit-1/rules.d/49-veloguard-session-switch.rules"
 fi
 # the owner's own additions (owner/README.md): scripts, launcher entries,

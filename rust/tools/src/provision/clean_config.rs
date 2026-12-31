@@ -247,9 +247,27 @@ fn buttons() {
     cmd::run(&[tool.as_os_str(), SHELL.as_ref()]);
 }
 
-/// Real Albert on PATH — the shim doesn't count, so a re-run retries the build.
+const ALBERT: &str = "/usr/local/bin/albert";
+
+/// Real Albert on PATH — our stand-in doesn't count, so a re-run retries the build.
 fn albert_real() -> bool {
-    crate::util::which("albert").is_some_and(|a| !files::read(a).contains("veloguard-albert-shim"))
+    crate::util::which("albert").is_some_and(|a| {
+        let ours = std::fs::canonicalize(&a).is_ok_and(|p| p.ends_with("veloguard-tools"));
+        !ours && !files::read(a).contains("veloguard-albert-shim") // (older releases wrote a script)
+    })
+}
+
+/// `albert` while it can't be built, so the Clean Config keybinds stay exactly
+/// as written: `albert toggle` opens fuzzel (a second press closes it); a bare
+/// `albert` — the config's exec-once daemon start — does nothing.
+pub fn stand_in(args: &[String]) -> i32 {
+    let close = || hush(&["pkill", "-x", "fuzzel"]) == 0;
+    match args.first().map(String::as_str) {
+        Some("toggle" | "show") if !close() => return cmd::exec(&["fuzzel"]),
+        Some("hide") => { close(); }
+        _ => {}
+    }
+    0
 }
 
 fn albert_built(work: &str, jobs: &str) -> bool {
@@ -261,10 +279,12 @@ fn albert_built(work: &str, jobs: &str) -> bool {
                       "-DCMAKE_INSTALL_PREFIX=/usr/local", "-DCMAKE_INSTALL_LIBDIR=lib", "-DCMAKE_FIND_PACKAGE_RESOLVE_SYMLINKS=ON",
                       "-DQHOTKEY_INSTALL=OFF", "-DBUILD_PLUGIN_DEBUG=OFF"]) == 0
         && cmd::run(&["cmake", "--build", &into, "-j", jobs]) == 0
+        // cmake writes through a link: the stand-in goes first
+        && (!Path::new(ALBERT).is_symlink() || std::fs::remove_file(ALBERT).is_ok())
         && cmd::run(&["cmake", "--install", &into]) == 0
 }
 
-/// Optional: the config's launcher. Failing is not fatal: a shim takes its
+/// Optional: the config's launcher. Failing is not fatal: our stand-in takes its
 /// name, so `albert toggle` and `exec-once = albert` work without edits.
 fn albert(work: &str, jobs: &str) -> Step {
     if albert_real() { return Ok(()); }
@@ -273,9 +293,7 @@ fn albert(work: &str, jobs: &str) -> Step {
         must(&["ldconfig"])?;
         say("albert installed");
     } else {
-        let shim = "/usr/local/bin/albert";
-        file(shim, std::fs::write(shim, include_str!("albert_shim.sh")))?;
-        file(shim, std::fs::set_permissions(shim, std::os::unix::fs::PermissionsExt::from_mode(0o755)))?;
+        link(&veloguard().join("bin/veloguard-albert").to_string_lossy(), ALBERT)?;
         say("albert did not build — 'albert toggle' opens fuzzel until it does (re-run to retry)");
     }
     Ok(())

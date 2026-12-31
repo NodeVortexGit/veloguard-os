@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -51,7 +52,6 @@ class ActionNotificationsExpire(unittest.TestCase):
 
 
 REPO = HERE.parents[1]
-CONNECT = REPO / "desktop/bin/veloguard-agent-connect"
 FAKE_HERMES = """#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
 case "$1 $2" in
@@ -90,6 +90,8 @@ class AgentPluginsFollowUpdates(unittest.TestCase):
             (self.bin / name).chmod(0o755)
         self.log = d / "calls.log"
         self.log.touch()
+        # its own copy: the tests' shared folder is closed to the user it runs as
+        self.program = shutil.copy(program("veloguard-agent-connect"), d / "veloguard-agent-connect")
         if os.geteuid() == 0:                             # the script won't run as root
             for p in [d, *d.rglob("*")]:
                 os.chown(p, 65534, 65534)
@@ -98,7 +100,7 @@ class AgentPluginsFollowUpdates(unittest.TestCase):
         env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "FAKE_LOG": str(self.log),
                "VELOGUARD_AGENTS_SHARE": str(self.share), "LC_ALL": "C", **extra}
         pre = ["setpriv", "--reuid=65534", "--regid=65534", "--clear-groups", "--"] if os.geteuid() == 0 else []
-        r = subprocess.run([*pre, "bash", str(CONNECT), *args], env=env, capture_output=True, text=True,
+        r = subprocess.run([*pre, str(self.program), *args], env=env, capture_output=True, text=True,
                            timeout=60, check=False)
         if ok:
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -167,7 +169,7 @@ class AgentPluginsFollowUpdates(unittest.TestCase):
         env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "FAKE_LOG": str(self.log),
                "VELOGUARD_AGENTS_SHARE": str(self.share)}
         pre = ["setpriv", "--reuid=65534", "--regid=65534", "--clear-groups", "--"] if os.geteuid() == 0 else []
-        subprocess.run([*pre, "bash", str(CONNECT), "--refresh"], env=env, capture_output=True, timeout=60,
+        subprocess.run([*pre, str(self.program), "--refresh"], env=env, capture_output=True, timeout=60,
                        check=False)
         self.assertEqual(self.connected(), {"hermes": "-"})                 # still owed
         (self.bin / "hermes").write_text(FAKE_HERMES)                        # fixed
@@ -238,7 +240,7 @@ class SessionStartWithoutJournal(unittest.TestCase):
             fake.chmod(0o755)
             env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}",
                    "VELOGUARD_JOURNAL_SOCKET": str(d / "no-journal")}
-            r = subprocess.run([str(REPO / "desktop/bin/veloguard-session-start"), "sh", "-c",
+            r = subprocess.run([program("veloguard-session-start"), "sh", "-c",
                                 f"echo ran > {d / 'ran'}"], env=env, capture_output=True, text=True,
                                timeout=30, check=False)
             self.assertEqual(r.returncode, 0, r.stderr)

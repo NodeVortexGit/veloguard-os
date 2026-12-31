@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-# veloguard-tv-home — the remote's Home key: close the app on screen, never the
-# launcher underneath (Quickshell's window), so the launcher shows again.
-# (c) VeloGuardOS — IVELINYTBG1
-cls="$(hyprctl activewindow -j 2>/dev/null | sed -n 's/.*"class": *"\([^"]*\)".*/\1/p' | head -1)"
-case "$cls" in
-  ""|org.quickshell|quickshell) exit 0 ;;
-esac
-hyprctl dispatch 'hl.dsp.window.close()' >/dev/null 2>&1

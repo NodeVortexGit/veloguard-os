@@ -3,9 +3,10 @@
 //! Transmission, GNOME Software, Waydroid — mostly Flatpaks, so they're the
 //! same on any base distro.
 //!   sudo install-default-apps.sh [--queue-only] [USER]
-//! The installer passes the new account.
+//! The installer passes the new account. (--pending: what the first online boots
+//! run, veloguard-flatpak-pending.service.)
 
-use super::{Step, boot_unit, check, exists_user, file, first_person, hush, install, mkdirs, must, need_root, pipe, say, strike, warn};
+use super::{Step, boot_unit, check, exists_user, file, first_person, hush, mkdirs, must, need_root, pipe, say, strike, warn};
 use crate::{cmd, files};
 
 const FLATPAKS: [&str; 7] = [
@@ -18,6 +19,8 @@ const FLATPAKS: [&str; 7] = [
     "com.transmissionbt.Transmission",
 ];
 const PENDING: &str = "/var/lib/veloguard/flatpak-pending";
+/// There while the defaults still have to be set: their apps aren't installed yet.
+const DEFAULTS: &str = "/var/lib/veloguard/flatpak-defaults";
 
 /// Run a program as the desktop user (defaults are per-user, not root).
 fn as_user(user: &str, argv: &[&str]) -> i32 {
@@ -30,8 +33,28 @@ fn as_user(user: &str, argv: &[&str]) -> i32 {
 fn queue() -> Step {
     mkdirs("/var/lib/veloguard")?;
     file(PENDING, std::fs::write(PENDING, FLATPAKS.map(|a| format!("{a}\n")).concat()))?;
-    install("/usr/local/lib/veloguard/flatpak-pending", include_bytes!("flatpak_pending.sh"), 0o755)?;
     boot_unit("veloguard-flatpak-pending.service", include_str!("flatpak_pending.service"))
+}
+
+/// The apps still on the list, then the defaults that had to wait for them.
+fn pending() -> Step {
+    let missing = |app: &&str| {
+        !app.is_empty() && !cmd::ok(&["flatpak", "info", "--system", app])
+            && cmd::run(&["flatpak", "install", "-y", "--noninteractive", "--system", "flathub", app]) != 0
+    };
+    let left: String = files::read(PENDING).lines().map(str::trim).filter(missing).map(|a| format!("{a}\n")).collect();
+    if !left.is_empty() {
+        file(PENDING, std::fs::write(PENDING, left))?;
+        return Err(1); // the unit tries again
+    }
+    let _ = std::fs::remove_file(PENDING);
+    let user = first_person();
+    if !user.is_empty() && std::path::Path::new(DEFAULTS).is_file() {
+        as_user(&user, &["xdg-mime", "default", "com.brave.Browser.desktop", "x-scheme-handler/https", "x-scheme-handler/http", "text/html"]);
+        as_user(&user, &["xdg-mime", "default", "org.kde.dolphin.desktop", "inode/directory"]);
+        let _ = std::fs::remove_file(DEFAULTS);
+    }
+    Ok(())
 }
 
 /// One app per transaction: a single failure used to take the whole set with it.
@@ -143,13 +166,13 @@ fn who(given: &str) -> Result<String, i32> {
 
 pub fn main(args: &[String]) -> Step {
     need_root("run as root (sudo)")?;
+    if args.first().is_some_and(|a| a == "--pending") { return pending(); }
     let queue_only = args.first().is_some_and(|a| a == "--queue-only");
     let user = who(args.get(usize::from(queue_only)).map_or("", String::as_str))?;
     if queue_only {
         // the fast installer: the first online boot installs the apps and sets the defaults
         queue()?;
-        let marker = "/var/lib/veloguard/flatpak-defaults";
-        file(marker, std::fs::OpenOptions::new().create(true).append(true).open(marker).and_then(|f| f.set_modified(std::time::SystemTime::now())))?;
+        file(DEFAULTS, std::fs::write(DEFAULTS, ""))?;
         say(&format!("default apps queued for the first online boot: {}", FLATPAKS.join(" ")));
         return Ok(());
     }

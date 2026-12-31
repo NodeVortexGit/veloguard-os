@@ -64,7 +64,7 @@ def exec_targets(src: str) -> list[tuple[int, str]]:
 class ShellScripts(unittest.TestCase):
     def test_found_the_scripts(self):
         names = {p.name for p in shell_scripts()}
-        for must in ("veloguard-agent", "install-tree.sh", "build.sh"):
+        for must in ("install-tree.sh", "build.sh"):
             self.assertIn(must, names)
 
     def test_they_parse(self):
@@ -91,7 +91,6 @@ class ShellScripts(unittest.TestCase):
         self.assertEqual(exec_targets(src), [(3, "vg"), (5, "vg"), (7, "veloguard")])
 
 
-@unittest.skipIf(shutil.which("bash") is None or shutil.which("python3") is None, "needs bash")
 class VeloguardAgent(unittest.TestCase):
     """`veloguard-agent setup` and `veloguard-agent test <plugin>` reach the
     guard CLI (they used to `exec vg`, a function, and die with 127)."""
@@ -107,7 +106,7 @@ class VeloguardAgent(unittest.TestCase):
                    "PATH": f"{bindir}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
             env.pop("WAYLAND_DISPLAY", None)
             env.pop("DISPLAY", None)
-            return subprocess.run(["bash", str(REPO / "desktop/bin/veloguard-agent"), *args],
+            return subprocess.run([program("veloguard-agent"), *args],
                                   capture_output=True, text=True, env=env, timeout=60, check=False)
 
     def test_setup(self):
@@ -231,7 +230,6 @@ class BrotherPrinterSetup(unittest.TestCase):
 class TvWifi(unittest.TestCase):
     """The TV launcher's Wi-Fi helper, against a stand-in nmcli."""
 
-    SCRIPT = REPO / "desktop" / "sessions" / "veloguard-tv-wifi"
     NMCLI = r"""#!/bin/bash
 printf '%s\n' "$*" >> "$VG_LOG"
 case "$*" in
@@ -256,7 +254,7 @@ esac
     def go(self, *args, password=None, **env):
         e = {**os.environ, "PATH": f"{self.d}:{os.environ['PATH']}", "VG_LOG": str(self.log),
              "VG_KNOWN": str(self.known), "XDG_RUNTIME_DIR": str(self.d), **env}
-        r = subprocess.run(["bash", str(self.SCRIPT), *args], input=(password + "\n") if password else "",
+        r = subprocess.run([program("veloguard-tv-wifi"), *args], input=(password + "\n") if password else "",
                            capture_output=True, text=True, env=e, timeout=20)
         return r.returncode, r.stdout.strip()
 

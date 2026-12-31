@@ -6,7 +6,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/lib/veloguard/flatpak-pending
+ExecStart=/opt/veloguard/bin/veloguard-install-default-apps --pending
 Restart=on-failure
 RestartSec=2min
 

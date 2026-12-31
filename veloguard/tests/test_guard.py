@@ -296,16 +296,15 @@ def _shipped(rel: str) -> Path:
 
 
 class AgentSudo(unittest.TestCase):
-    """desktop/agents/bin/sudo: what an agent's `sudo …` turns into."""
-
-    SHIM = _shipped("bin/sudo")
+    """/usr/share/veloguard/agents/bin/sudo (rust/tools/src/session/sudo.rs): what
+    an agent's `sudo …` turns into."""
 
     def run_sudo(self, *args, stdin=""):
         d = Path(tempfile.mkdtemp(prefix="vg-sudo-"))
         rec = d / "veloguard-elevate"
         rec.write_text('#!/bin/bash\nprintf "%s\\n" "$@"; echo "STDIN:$(cat)"\n')
         rec.chmod(0o755)
-        return subprocess.run(["bash", str(self.SHIM), *args], input=stdin, text=True,
+        return subprocess.run([program("veloguard-agent-sudo"), *args], input=stdin, text=True,
                               capture_output=True, timeout=10,
                               env={"PATH": f"{d}:/usr/bin:/bin", "VELOGUARD_AGENT": "Codex"})
 
@@ -527,19 +526,22 @@ class LocalPkgCheck(unittest.TestCase):
 
 
 class ElevateWrapper(unittest.TestCase):
-    """desktop/bin/veloguard-elevate passes the new options to the root helper."""
+    """veloguard-elevate (rust/tools/src/session/elevate.rs) passes the new options to the root helper."""
 
     def run_wrapper(self, *args):
         d = Path(tempfile.mkdtemp(prefix="vg-pkexec-"))
         (d / "pkexec").write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
         (d / "pkexec").chmod(0o755)
-        # the wrapper's path for a person; run as root it would just exec the
-        # command ("already root: nothing to ask") — so it is told it isn't
-        (d / "id").write_text('#!/bin/bash\n[ "$1" = -u ] && { echo 1000; exit 0; }\nexec /usr/bin/id "$@"\n')
-        (d / "id").chmod(0o755)
-        wrapper = HERE.parent.parent / "desktop" / "bin" / "veloguard-elevate"
-        return subprocess.run(["bash", str(wrapper), *args], capture_output=True, text=True, timeout=10,
-                              env={"PATH": f"{d}:/usr/bin:/bin", "VELOGUARD_AGENT": "Codex"}).stdout.splitlines()
+        # the wrapper's path for a person: run as root it would just exec the
+        # command ("already root: nothing to ask") — so then it runs as nobody,
+        # from a copy nobody can reach
+        wrapper, who = program("veloguard-elevate"), {}
+        if os.geteuid() == 0:
+            wrapper = shutil.copy(wrapper, d / "veloguard-elevate")
+            d.chmod(0o755)
+            who = {"user": 65534, "group": 65534, "extra_groups": []}
+        return subprocess.run([str(wrapper), *args], capture_output=True, text=True, timeout=10, cwd=d,
+                              env={"PATH": f"{d}:/usr/bin:/bin", "VELOGUARD_AGENT": "Codex"}, **who).stdout.splitlines()
 
     def test_reason_timeout_and_report_reach_the_helper(self):
         out = self.run_wrapper("--reason", "why", "--timeout", "60", "--report", "--", "id")

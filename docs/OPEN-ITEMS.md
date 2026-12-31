@@ -48,7 +48,7 @@ flush under the bar at its left start (i3: window at y=35 against polybar's
 intact (filmed slowed on i3), and leaves nothing on screen when it's in.
 The run found four bugs, fixed in `7bcac5c`:
 
-- `desktop/bin/veloguard-session-start` ran everything through `systemd-cat`;
+- `veloguard-session-start` ran everything through `systemd-cat`;
   without a reachable journal (container, chroot, journald restarting) it
   never started the bar or the shell. Now: the journal only when its socket is
   there.
@@ -159,7 +159,7 @@ are the *server path*, in this order:
 2. the Rust helpers (`rust/`: `veloguard-check`, `-integrity`, `-mcp`, `ask`)
    built for `aarch64-unknown-linux-gnu`;
 3. the integrity baseline (`veloguard integrity update` on first boot);
-4. agent plugin connect (`desktop/bin/veloguard-agent-connect`) and the agent
+4. agent plugin connect (`rust/tools/src/session/connect.rs`) and the agent
    sandbox (bwrap);
 5. the voice daemon (sherpa-onnx ships an aarch64 wheel —
    `rust/tools/src/provision/voice.rs` still to check on the Pi).
@@ -266,7 +266,7 @@ container, and root takes other branches than a person does.
   from it proven through `updater.stage_kernel`). The manifest live before 0.1.1
   still says *latest* — no `v*` tag until 0.1.1 is signed. (Later that day the
   kernel channel was retired altogether — §9.)
-- **Agent plugin refresh** (`desktop/bin/veloguard-agent-connect --refresh`,
+- **Agent plugin refresh** (`veloguard-agent-connect --refresh`,
   `veloguard-agent-refresh.service`): a machine connected before the list
   existed is detected by each agent's plugin footprint; an agent whose CLI
   can't answer within `VELOGUARD_CONNECT_TIMEOUT` (60 s) on that first look is
