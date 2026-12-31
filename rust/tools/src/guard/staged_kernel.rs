@@ -98,7 +98,10 @@ fn grub(image: &str, initramfs: &str) {
     }
     let (menu, new) = ("/boot/grub/grub.cfg", "/boot/grub/grub.cfg.veloguard-new");
     if cmd::run(&["grub-mkconfig", "-o", new]) == 0 {
-        if let Err(e) = std::fs::rename(new, menu) { println!("veloguard-apply-staged-kernel: {menu}: {e}"); }
+        // /boot is FAT on UEFI machines: the kernel and the menu are on the disk
+        // before the old menu goes, and the new one is in its place right after
+        let swapped = files::flush("/boot").and_then(|()| std::fs::rename(new, menu)).and_then(|()| files::flush("/boot"));
+        if let Err(e) = swapped { println!("veloguard-apply-staged-kernel: {menu}: {e}"); }
         println!("GRUB menu regenerated");
     } else {
         let _ = std::fs::remove_file(new);

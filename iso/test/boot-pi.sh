@@ -15,8 +15,9 @@
 #            has no PCI host for it). The serial console is on the socket.
 #   raspi3b  QEMU's Raspberry Pi 3: the image as its SD card, USB network and
 #            keyboard. Its screen: echo "screendump $VM_DIR/screen.ppm" |
-#            socat - "$VM_DIR/mon.sock". Nothing on its serial line, and its
-#            USB network only gets a link-local address: use virt for ssh.
+#            socat - "$VM_DIR/mon.sock". Nothing on its serial line. QEMU's USB
+#            network card has the id of a cable between two computers, which
+#            systemd gives a link-local address and no DHCP: use virt for ssh.
 #
 #   $VM_DIR/serial.sock  the serial console (all of it in serial.log)
 #   $VM_DIR/mon.sock     HMP monitor

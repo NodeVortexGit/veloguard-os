@@ -169,7 +169,7 @@ fn write_fat(path: &Path, text: &str) -> std::io::Result<()> {
     f.write_all(text.as_bytes())?;
     f.sync_all()?;
     std::fs::rename(&new, path)?;
-    std::fs::File::open(path.parent().unwrap_or(Path::new("/")))?.sync_all()
+    files::flush(path.parent().unwrap_or(Path::new("/")))
 }
 
 // --- the steps ------------------------------------------------------------------

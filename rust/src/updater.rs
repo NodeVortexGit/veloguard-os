@@ -33,6 +33,7 @@ use crate::sysdeploy::{self, Entry, Tree};
 use crate::{audit, http};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -1017,6 +1018,13 @@ impl Updater {
             if !new.is_empty() { c.arg("--needed").args(&new); }
             if c.status().is_ok_and(|s| s.success()) { Ok(()) } else { refused(why_pacman_stopped(&self.pacman, conf, rel.is_some())) }
         })?;
+        // /boot is FAT on UEFI machines: what a package hook has just moved into place
+        // is empty on the disk until its entry is flushed (up to half a minute), and a
+        // power cut then would leave no kernel or initramfs to start
+        if let Ok(boot) = std::fs::File::open(self.root.join("boot")) {
+            // SAFETY: a descriptor we own
+            unsafe { libc::syncfs(boot.as_raw_fd()) };
+        }
         let added = if new.is_empty() { String::new() } else { format!(", added {}", new.join(" ")) };
         let mut out = vec![format!("system: up to date (pacman -Syu){added}")];
         let pacnew = pacnew_since(&self.root.join("etc"), started);

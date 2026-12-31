@@ -61,6 +61,15 @@ impl Drop for Temp {
     }
 }
 
+/// What was written so far to the file system `at` is on is on the disk afterwards.
+/// FAT needs it after a rename: there the moved file is empty on the disk until its
+/// own entry is written too, up to half a minute later.
+pub fn flush(at: impl AsRef<Path>) -> std::io::Result<()> {
+    let f = File::open(at)?;
+    // SAFETY: a descriptor we own
+    if unsafe { libc::syncfs(f.as_raw_fd()) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+}
+
 /// flock: held as long as the result lives. None when another process has it (or, with `wait`, on an error).
 pub fn lock(path: impl AsRef<Path>, wait: bool) -> Option<File> {
     let f = OpenOptions::new().create(true).append(true).mode(0o644).open(path).ok()?;

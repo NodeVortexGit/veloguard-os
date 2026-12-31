@@ -16,7 +16,7 @@
 //! omarchy-hw-nvidia-* helpers (MIT); see desktop/omarchy/PROVENANCE.md.
 use std::io::Write;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::{dir, quiet_err};
@@ -136,6 +136,7 @@ fn all() -> i32 {
     if probed {
         for line in cmd::feed(&[&probe, "--human"], b"").1.lines() { log.say(&format!("   {}", line.trim())) }
     }
+    let before = initramfs_settings(Path::new("/etc"));
     let offline = pkg::offline();
     if !upgrade(&log, offline) {
         return 75;
@@ -156,7 +157,8 @@ fn all() -> i32 {
             _ => log.say(&format!("   WARN: {step} exited non-zero (continuing)")),
         }
     }
-    initramfs(&log);
+    if initramfs_settings(Path::new("/etc")) != before { initramfs(&log) }
+    let _ = files::flush("/boot"); // what the upgrade's own hooks wrote, too
     pending_desktop(&log);
     log.say(&format!("VeloGuardOS hardware setup complete → {}", log.0));
     0
@@ -187,8 +189,19 @@ fn upgrade(log: &Log, offline: bool) -> bool {
     true
 }
 
-/// A step may have changed modules (NVIDIA's early KMS). The installer skips this:
-/// its own initramfs step comes right after.
+/// The settings an initramfs is made from: NVIDIA's early KMS, an Apple keyboard's
+/// options… Packages bring pacman's hook, which makes one itself.
+fn initramfs_settings(etc: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut paths = vec![etc.join("mkinitcpio.conf")];
+    for folder in ["mkinitcpio.conf.d", "modprobe.d"] {
+        paths.extend(std::fs::read_dir(etc.join(folder)).into_iter().flatten().flatten().map(|e| e.path()));
+    }
+    paths.sort();
+    paths.into_iter().map(|p| { let text = std::fs::read(&p).unwrap_or_default(); (p, text) }).collect()
+}
+
+/// A step changed one of them. The installer skips this: its own initramfs step
+/// comes right after.
 fn initramfs(log: &Log) {
     if cmd::env("VELOGUARD_HW_SKIP_INITRAMFS").as_deref() != Some("1") && cmd::have("mkinitcpio") {
         log.say("── regenerating initramfs (mkinitcpio -P)");
@@ -223,5 +236,23 @@ mod tests {
     fn probe_values_come_back_unquoted() {
         assert_eq!(["''", "none", "8086:2723\\ 14e4:43a0", "a\\\\b"].map(unquote), ["", "none", "8086:2723 14e4:43a0", "a\\b"]);
         assert_eq!(STEPS.len(), 11);
+    }
+
+    #[test]
+    fn a_new_initramfs_only_for_new_settings() {
+        let etc = files::Temp::folder("veloguard-etc-").unwrap();
+        let of = |name: &str| etc.path().join(name);
+        std::fs::create_dir_all(of("modprobe.d")).unwrap();
+        std::fs::write(of("mkinitcpio.conf"), "HOOKS=(base)\n").unwrap();
+        let before = initramfs_settings(etc.path());
+        std::fs::write(of("mkinitcpio.conf"), "HOOKS=(base)\n").unwrap(); // the same again
+        assert!(initramfs_settings(etc.path()) == before);
+        std::fs::write(of("modprobe.d/nvidia.conf"), "options nvidia_drm modeset=1\n").unwrap();
+        assert!(initramfs_settings(etc.path()) != before);
+    }
+
+    #[test]
+    fn no_video_packages_without_a_gpu_for_them() {
+        assert_eq!(steps::video_accel(&[]), 0); // it would have asked pacman
     }
 }

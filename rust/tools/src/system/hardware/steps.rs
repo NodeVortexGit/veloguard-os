@@ -202,6 +202,8 @@ pub fn vulkan(_: &[String]) -> i32 {
 
 /// VA-API video decode/encode. AMD's comes with mesa, NVIDIA's with its driver.
 pub fn video_accel(_: &[String]) -> i32 {
+    // a Raspberry Pi, a server, most virtual machines: nothing there for it
+    if !["gpu_intel", "gpu_amd", "gpu_nvidia"].into_iter().any(yes) { return 0; }
     let mut packages = vec!["libva-utils"]; // vainfo, to check it works
     // iHD covers Broadwell and newer, i965 the older Intel iGPUs
     if yes("gpu_intel") { packages.extend(["intel-media-driver", "libva-intel-driver"]) }
