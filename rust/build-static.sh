@@ -67,10 +67,12 @@ if [ ! -x "$ZIG" ]; then
   mv "$W/zig.new" "$W/zig-$ZIG_SUM"; rm "$W/zig.whl"
 fi
 
-# build TARGET RUSTFLAGS PACKAGE…
+# build TARGET RUSTFLAGS PACKAGE… (each target in a folder of its own: in a shared
+# one they'd wait for each other's lock)
+built() { echo "$W/target/$1/$1/release"; }
 build() {
   (cd "$W/rust" && RUSTFLAGS="$2 -C strip=symbols --remap-path-prefix=$W/cargo/registry/src=/cargo --remap-path-prefix=$W/rust=/veloguard/rust" \
-    cargo "+$TOOLCHAIN" build --release --locked --target "$1" --target-dir "$W/target" "${@:3}")
+    cargo "+$TOOLCHAIN" build --release --locked --target "$1" --target-dir "$W/target/$1" "${@:3}")
 }
 targets=(); for arch in "${ARCHES[@]}"; do targets+=("$arch-unknown-linux-musl" "$arch-unknown-linux-gnu"); done
 rustup target add --toolchain "$TOOLCHAIN" "${targets[@]}" >/dev/null 2>&1
@@ -82,7 +84,7 @@ for arch in "${ARCHES[@]}"; do
 done
 for j in "${jobs[@]}"; do wait "$j"; done
 
-LINKS="$W/target/$(uname -m)-unknown-linux-musl/release/veloguard-tools"   # asked for its links, so: this machine's
+LINKS="$(built "$(uname -m)-unknown-linux-musl")/veloguard-tools"   # asked for its links, so: this machine's
 if [[ " ${ARCHES[*]} " != *" $(uname -m) "* ]]; then
   rustup target add --toolchain "$TOOLCHAIN" "$(uname -m)-unknown-linux-musl" >/dev/null 2>&1
   build "$(uname -m)-unknown-linux-musl" "-C linker=rust-lld -C link-self-contained=yes -C target-feature=+crt-static" -p veloguard-tools
@@ -91,8 +93,8 @@ fi
 rc=0
 for arch in "${ARCHES[@]}"; do
   d="$OUT/$arch"; mkdir -p "$d"
-  for p in "${PROGRAMS[@]}"; do install -m755 "$W/target/$arch-unknown-linux-musl/release/${p%%:*}" "$d/${p##*:}"; done
-  install -m755 "$W/target/$arch-unknown-linux-gnu/release/veloguard-voiced" "$d/veloguard-voiced"
+  for p in "${PROGRAMS[@]}"; do install -m755 "$(built "$arch-unknown-linux-musl")/${p%%:*}" "$d/${p##*:}"; done
+  install -m755 "$(built "$arch-unknown-linux-gnu")/veloguard-voiced" "$d/veloguard-voiced"
   source_hash > "$d/SOURCE"
   "$LINKS" --links > "$d/LINKS"
   if [ "$CHECK" = yes ]; then

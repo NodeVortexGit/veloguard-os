@@ -52,12 +52,23 @@ const CONFIG_FILES: &[&str] = &["opt/veloguard/config.json", "opt/veloguard/poli
 const MANAGED_ETC: &[&str] = &[
     "etc/xdg/quickshell/", "etc/xdg/autostart/veloguard-", "etc/systemd/system/", "etc/systemd/user/",
     "etc/pacman.d/hooks/", "etc/NetworkManager/dispatcher.d/", "etc/skel/",
+    "etc/polkit-1/rules.d/49-veloguard-", // which programs need no password: they go with the programs
 ];
 /// What releases once put here and none does any more. It goes even when the
 /// release this system had isn't known (a disc that didn't record its commit),
 /// edited or not: nothing runs it. A copy is in the backup, as always.
-const RETIRED: &[&str] = &["opt/veloguard/guardd/", "opt/veloguard/tests/", "opt/veloguard/bin/veloguard-mcp-rs",
-                           "opt/veloguard/provision/install-ai-memory.sh"];
+const RETIRED: &[(&str, &[&str])] = &[
+    ("opt/veloguard/", &["guardd/", "tests/", "demo.sh", "examples/claude-code.mcp.json",
+                         "bin/veloguard-mcp-rs", "bin/veloguard-upgrade", "bin/veloguard-kernel-sync"]),
+    ("opt/veloguard/provision/", &["calamares-desktop.sh", "calamares-hardware.sh", "calamares-language.sh",
+                                   "calamares-stage-kernel.sh", "calamares-target-cleanup.sh", "calamares-target-finish.sh",
+                                   "calamares-target-net.sh", "flavour-session.sh", "install-ai-memory.sh",
+                                   "install-desktop.sh", "veloguard-clean-config-buttons"]),
+    ("usr/share/veloguard/hardware/", &["bluetooth.sh", "drivers.sh", "fix-bcm43xx.sh", "fix-fkeys.sh",
+                                        "fix-synaptic-touchpad.sh", "input-group.sh", "laptop.sh", "lib.sh", "network.sh",
+                                        "nvidia.sh", "set-wireless-regdom.sh", "video-accel.sh", "vulkan.sh"]),
+    ("usr/share/veloguard/themes/", &["aurora/make-background.py", "frost/background.png"]),
+];
 /// Folders that are only ours: one that a deploy empties goes too.
 const OURS: &[&str] = &["opt/veloguard/", "usr/share/veloguard/"];
 
@@ -66,7 +77,8 @@ fn denied(p: &str) -> bool {
 }
 
 pub fn retired(p: &str) -> bool {
-    RETIRED.iter().any(|r| p == *r || (r.ends_with('/') && p.starts_with(r)))
+    RETIRED.iter().any(|(dir, names)| p.strip_prefix(dir).is_some_and(|p|
+        names.iter().any(|r| p == *r || (r.ends_with('/') && p.starts_with(r)))))
 }
 
 fn is_config(p: &str) -> bool {
@@ -347,7 +359,7 @@ impl Deploy {
                 Some(_) => report.add("kept_removed", rel),
             }
         }
-        for r in RETIRED {
+        for r in RETIRED.iter().flat_map(|(dir, names)| names.iter().map(move |n| format!("{dir}{n}"))) {
             let at = self.root.join(r.trim_end_matches('/'));
             let found: Vec<String> = match describe(&at)? {
                 Some(Entry::Dir) => walk(&at)?.into_keys().map(|f| format!("{r}{f}")).collect(),
@@ -655,6 +667,19 @@ mod tests {
         assert_eq!((l.read(X), l.read(PORTS)), ("v2".into(), "22\n443\n".into()));
     }
 
+    /// A rule names a program: an old rule kept beside the new program would
+    /// ask for a password again (or let the wrong one through).
+    #[test]
+    fn a_password_rule_goes_with_the_program_it_names() {
+        let l = Lab::new();
+        let rule = "etc/polkit-1/rules.d/49-veloguard-session-switch.rules";
+        l.write(rule, "names the old program");
+        l.write("etc/polkit-1/rules.d/10-mine.rules", "mine");
+        let r = l.deploy(&[(rule, "names the new program")], 'a'); // (no base: the first update of an old disc)
+        assert_eq!((r.of("updated"), r.of("kept").len()), (&[rule.to_string()][..], 0));
+        assert_eq!((l.read(rule), l.read("etc/polkit-1/rules.d/10-mine.rules")), ("names the new program".into(), "mine".into()));
+    }
+
     #[test]
     fn your_config_edits_are_kept_with_ours_beside_them() {
         let (l, policy) = (Lab::new(), "opt/veloguard/policy.json");
@@ -710,13 +735,15 @@ mod tests {
 
     /// The first update of a system whose disc didn't say which release it was.
     #[test]
-    fn the_python_guard_goes_whatever_is_known() {
+    fn the_python_guard_and_the_old_scripts_go_whatever_is_known() {
         let l = Lab::new();
         for (p, t) in [("opt/veloguard/guardd/a.py", "1"), ("opt/veloguard/guardd/sub/b.py", "mine"), ("opt/veloguard/guardd/__pycache__/a.cpython-314.pyc", "c"),
-                       ("opt/veloguard/bin/veloguard-mcp-rs", "elf"), ("opt/veloguard/bin/mine", "x")] { l.write(p, t); }
+                       ("opt/veloguard/bin/veloguard-mcp-rs", "elf"), ("opt/veloguard/bin/mine", "x"),
+                       ("usr/share/veloguard/hardware/lib.sh", "sh"), ("usr/share/veloguard/hardware/mine.sh", "x")] { l.write(p, t); }
         let r = l.deploy(&[("opt/veloguard/bin/veloguard", "new")], 'a');
-        assert_eq!(r.of("removed"), ["opt/veloguard/guardd/a.py", "opt/veloguard/guardd/sub/b.py", "opt/veloguard/bin/veloguard-mcp-rs"]);
-        assert!(!l.there("opt/veloguard/guardd") && l.there("opt/veloguard/bin/mine"));
+        assert_eq!(r.of("removed"), ["opt/veloguard/guardd/a.py", "opt/veloguard/guardd/sub/b.py", "opt/veloguard/bin/veloguard-mcp-rs",
+                                     "usr/share/veloguard/hardware/lib.sh"]);
+        assert!(!l.there("opt/veloguard/guardd") && l.there("opt/veloguard/bin/mine") && l.there("usr/share/veloguard/hardware/mine.sh"));
         assert!(l.deploy(&[("opt/veloguard/bin/veloguard", "newer")], 'b').of("removed").is_empty());
         let l = Lab::new();
         l.write("opt/veloguard/guardd/a.py", "1");
