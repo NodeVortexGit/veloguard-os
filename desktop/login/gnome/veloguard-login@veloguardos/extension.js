@@ -237,7 +237,10 @@ export default class VeloGuardLogin extends Extension {
                     this._connect(hint, 'notify::allocation', centre);
                 }
                 const [ink] = hint.clutter_text.get_layout().get_pixel_extents();
-                const at = Math.round((entry.width - ink.width) / 2 - hint.get_allocation_box().x1);
+                // the box it has: until the next layout, .width is only the
+                // width it would like (GDM sets the same hint after a failure)
+                const {x1, x2} = entry.get_allocation_box();
+                const at = Math.round((x2 - x1 - ink.width) / 2 - hint.get_allocation_box().x1);
                 if (hint.translation_x !== at)
                     hint.translation_x = at;
             };
