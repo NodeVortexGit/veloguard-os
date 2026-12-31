@@ -166,13 +166,11 @@ class SpeedtestLauncher(unittest.TestCase):
         self.assertFalse((self.data / "veloguard/speedtest/speedtest").exists())
 
 
-@unittest.skipIf(shutil.which("bash") is None, "needs bash")
+@unittest.skipUnless(os.geteuid() == 0, "needs root")
 class BrotherPrinterSetup(unittest.TestCase):
     """brother-dcpt530dw-setup (the DCP-T530DW's plug-and-print): a queue with
     Brother's PPD for a DCP-T530DW CUPS sees on USB, once, and nothing for any
     other printer. CUPS's tools are stubs that log what they were asked."""
-
-    SCRIPT = REPO / "iso/pkgs-src/brother-dcpt530dw/brother-dcpt530dw-setup"
 
     def setUp(self):
         self.d = Path(tempfile.mkdtemp(prefix="vg-brother-"))
@@ -188,17 +186,15 @@ class BrotherPrinterSetup(unittest.TestCase):
         f.write_text(f'#!/bin/bash\necho "{name} $*" >> {self.log}\n{body}\n')
         f.chmod(0o755)
 
-    def run_setup(self, usb: str, queues: str = "", default: str = "") -> list[str]:
-        self.stub("id", 'echo 0')
+    def run_setup(self, usb: str, queues: str = "", default: str = "", taken: str = "") -> list[str]:
         self.stub("systemctl")
         self.stub("logger")
-        self.stub("timeout", 'shift; exec "$@"')
-        self.stub("lpinfo", f"printf '%s\\n' {usb!r}")
-        self.stub("lpstat", f'case "$1" in -r) exit 0;; -v) printf "%s" {queues!r};; '
-                            f'-d) echo {default!r};; -p) exit 1;; esac')
+        self.stub("lpinfo", f"printf '%b\\n' {usb!r}")
+        self.stub("lpstat", f'case "$1" in -r) exit 0;; -v) printf "%b" {queues!r};; '
+                            f'-d) echo {default!r};; -p) [ "$2" = {taken!r} ];; esac')
         self.stub("lpadmin")
         env = {"PATH": f"{self.bin}:/usr/bin:/bin", "BROTHER_DCPT530DW_PPD": str(self.ppd)}
-        r = subprocess.run(["bash", str(self.SCRIPT)], capture_output=True, text=True, env=env,
+        r = subprocess.run([program("brother-dcpt530dw-setup")], capture_output=True, text=True, env=env,
                            timeout=60, check=False)
         self.assertEqual(r.returncode, 0, r.stderr)
         return [ln for ln in self.log.read_text().splitlines() if ln.startswith("lpadmin")]
@@ -219,6 +215,15 @@ class BrotherPrinterSetup(unittest.TestCase):
         calls = self.run_setup(f"direct {uri}", queues=f"device for Brother_DCP-T530DW: {uri}\n",
                                default="system default destination: Brother_DCP-T530DW")
         self.assertEqual(calls, [])
+
+    def test_a_second_one_gets_its_own_queue(self):
+        # the first one's URI begins with the second's
+        first = "usb://Brother/DCP-T530DW?serial=E800000012"
+        second = "usb://Brother/DCP-T530DW?serial=E80000001"
+        calls = self.run_setup(f"direct {first}\ndirect {second}", queues=f"device for Brother_DCP-T530DW: {first}\n",
+                               default="system default destination: Brother_DCP-T530DW", taken="Brother_DCP-T530DW")
+        self.assertEqual(len(calls), 1, calls)
+        self.assertIn(f"-p Brother_DCP-T530DW_2 -E -v {second} ", calls[0])
 
     def test_other_printers_are_not_its_business(self):
         calls = self.run_setup("direct usb://Brother/HL-L2350DW%20series?serial=X1",

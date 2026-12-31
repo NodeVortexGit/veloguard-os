@@ -7,6 +7,7 @@ use crate::Tool;
 
 mod hardware;
 mod hwprobe;
+mod printer;
 mod target;
 
 pub const TOOLS: &[Tool] = &[
@@ -15,6 +16,8 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "veloguard-hardware", links: &["/usr/local/bin/veloguard-hardware", "/usr/share/veloguard/hardware/all.sh"],
            what: "drivers and settings for this machine's hardware (root)", run: hardware::main },
     Tool { name: "veloguard-target", links: &[], what: "the installer's steps in and around the new system (root)", run: target::main },
+    Tool { name: "brother-dcpt530dw-setup", links: &["/usr/local/bin/brother-dcpt530dw-setup"],
+           what: "a queue for a Brother DCP-T530DW plugged in over USB (root)", run: printer::main },
 ];
 
 /// `argv… 2>/dev/null`: its exit code; it may not even be there.

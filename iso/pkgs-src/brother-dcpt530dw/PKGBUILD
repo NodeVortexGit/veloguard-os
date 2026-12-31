@@ -4,7 +4,8 @@
 # its LPR filter + CUPS wrapper, dcpt530dwpdrv 3.6.1 — packaged for
 # VeloGuardOS, plus the plug-and-print VeloGuard adds: plug the printer in
 # over USB and a CUPS queue with this driver appears (udev → a oneshot that
-# runs brother-dcpt530dw-setup). `brother-dcpt530dw-setup` by hand does the same.
+# runs VeloGuard's own tool, /opt/veloguard/bin/brother-dcpt530dw-setup).
+# `sudo brother-dcpt530dw-setup` by hand does the same.
 #
 # Brother's .deb leaves part of the job to its postinst: the lpd/ links the
 # filter calls by a fixed path (without them every job fails), the PPD where
@@ -17,18 +18,18 @@
 # (c) VeloGuardOS — IVELINYTBG1
 pkgname=brother-dcpt530dw
 pkgver=3.6.1
-pkgrel=1
+pkgrel=2
+_debrel=1   # Brother's own build number of the .deb
 pkgdesc="Brother DCP-T530DW printer driver (Brother's LPR filter + CUPS wrapper), plug-and-print over USB"
 arch=(x86_64)
 url="https://support.brother.com/g/b/producttop.aspx?prod=dcpt530dw_us_eu_as"
 license=(LicenseRef-Brother GPL-2.0-only)
 depends=(cups ghostscript perl bash)
-source=("https://download.brother.com/welcome/dlf106519/dcpt530dwpdrv-${pkgver}-${pkgrel}.amd64.deb"
-        brother-dcpt530dw-setup
+source=("https://download.brother.com/welcome/dlf106519/dcpt530dwpdrv-${pkgver}-${_debrel}.amd64.deb"
         brother-dcpt530dw-setup.service
         60-brother-dcpt530dw.rules)
 sha256sums=('5dcd7064194015b3aa7be114bf1c79e84350d4370b75ec93cfd83b4a615597d8'
-            SKIP SKIP SKIP)
+            SKIP SKIP)
 
 prepare() {
   bsdtar -xf data.tar.gz
@@ -46,7 +47,6 @@ package() {
   ln -s "/$b/cupswrapper/brother_dcpt530dw_printer_en.ppd" "$pkgdir/usr/share/cups/model/Brother/brother_dcpt530dw_printer_en.ppd"
   ln -s "/$b/lpd/brprintconf_dcpt530dw" "$pkgdir/usr/bin/brprintconf_dcpt530dw"
   # plug-and-print over USB
-  install -Dm755 brother-dcpt530dw-setup "$pkgdir/usr/bin/brother-dcpt530dw-setup"
   install -Dm644 brother-dcpt530dw-setup.service "$pkgdir/usr/lib/systemd/system/brother-dcpt530dw-setup.service"
   install -Dm644 60-brother-dcpt530dw.rules "$pkgdir/usr/lib/udev/rules.d/60-brother-dcpt530dw.rules"
   install -Dm644 "$b/LICENSE_ENG.txt" "$pkgdir/usr/share/licenses/$pkgname/LICENSE_ENG.txt"

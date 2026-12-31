@@ -221,7 +221,7 @@ fn firecracker() -> Step {
         warn("firecracker isn't installed — the vm tier stays off");
         return Ok(());
     }
-    let init = veloguard().join("provision/microvm-init");
+    let init = veloguard().join("bin/veloguard-tools"); // as /vg-init it is the guest's init
     let (kernel, rootfs) = images(&cmd::out(&["uname", "-m"]));
     let (Some(kernel), Some(rootfs), Ok(_)) = (kernel, rootfs, std::fs::File::open(&init)) else {
         warn("couldn't find Firecracker's guest images — the vm tier stays off");
