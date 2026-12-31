@@ -4,7 +4,7 @@
 //! Launched from the Hyprland autostart. (--in-window: what runs in that terminal.)
 //! On the live disc it offers the installer instead, or opens it when the boot
 //! menu's "Install VeloGuardOS" was chosen.
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -26,25 +26,33 @@ fn live() -> i32 {
 }
 
 /// The card with the installer's button, there until it's answered or closed; was it
-/// pressed? A desktop still busy starting can take longer for its first card than the
-/// 25 s notify-send gives it. The card comes all the same, but notify-send, which never
-/// learned its number (it says 0), waits for good for an answer it won't recognise: the
-/// same card again then, in the place of that one (they count from 1).
+/// pressed? A desktop still busy starting can take longer than the 25 s notify-send gives
+/// each of its calls. If that's the question what it can show, the card has no button. If
+/// it's the card, that comes all the same, but notify-send, which never learned its number
+/// (it says 0), waits for good for an answer it won't recognise. Either way: the same card
+/// again, in the place of that one (they count from 1).
 fn offer(program: &str, pause: f64) -> bool {
-    for place in ["0", "1", "1"] {
-        let card = Command::new(program)
-            .args(["-p", "-r", place, "-a", "VeloGuardOS", "-u", "critical", "-A", "install=Install VeloGuardOS", "This is the live system",
+    let mut place = 0;
+    for _ in 0..3 {
+        let card = Command::new(program).env("LC_ALL", "C.UTF-8")
+            .args(["-p", "-r", &place.to_string(), "-a", "VeloGuardOS", "-u", "critical", "-A", "install=Install VeloGuardOS",
+                   "This is the live system",
                    "Try it out: nothing on this machine changes. Installing takes about a minute and needs no internet."])
-            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
         let Ok(mut card) = card else { return false };
         let mut said = card.stdout.take().into_iter().flat_map(|out| BufReader::new(out).lines()).map_while(Result::ok);
-        if said.next().is_some_and(|number| number.trim().parse::<u32>().is_ok_and(|n| n > 0)) {
+        place = said.next().and_then(|number| number.trim().parse::<u32>().ok()).unwrap_or(0);
+        if place > 0 {
             let pressed = said.next().is_some_and(|button| button.trim() == "install");
+            let mut complaint = String::new();
+            let _ = card.stderr.take().map(|mut e| e.read_to_string(&mut complaint));
             let _ = card.wait();
-            return pressed;
+            if !complaint.contains("non-interactively") { return pressed; }
+        } else {
+            let _ = card.kill();
+            let _ = card.wait();
+            place = 1;
         }
-        let _ = card.kill();
-        let _ = card.wait();
         cmd::sleep(pause);
     }
     false
@@ -103,6 +111,10 @@ mod tests {
         // the desktop was too slow for the first: number 0, and it would wait for good
         let late = "[ $n -gt 1 ] || { echo 0; exec sleep 60; }\necho 1; echo install";
         assert_eq!(offered("late", late), (true, "-p -r 0\n-p -r 1\n".into()));
+        // it was too slow to say that it shows buttons: a card without one
+        let bare = "[ $n -gt 1 ] && { echo 5; echo install; exit; }\necho 5\n\
+                    echo 'Actions are not supported by this notifications server. Displaying non-interactively.' >&2";
+        assert_eq!(offered("bare", bare), (true, "-p -r 0\n-p -r 5\n".into()));
         assert!(!offered("never", "exit 1").0);
         assert!(!super::offer("/nonexistent/notify-send", 0.0));
     }

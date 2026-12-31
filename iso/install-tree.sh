@@ -227,7 +227,8 @@ done
 #     (rust/build-static.sh). The small tools are one program under many
 #     names. (The approval dialog and the installer's window link GTK: the
 #     disc's build makes those, iso/build.sh.)
-PROGRAMS="$SRC/rust/prebuilt/${VELOGUARD_ARCH:-$(uname -m)}.tar.zst"
+ARCH="${VELOGUARD_ARCH:-$(uname -m)}"
+PROGRAMS="$SRC/rust/prebuilt/$ARCH.tar.zst"
 if [ -f "$PROGRAMS" ]; then
   tar --zstd --no-same-owner --exclude=SOURCE --exclude=LINKS -xf "$PROGRAMS" -C "$R/opt/veloguard/bin"
   { tar --zstd -xOf "$PROGRAMS" ./LINKS 2>/dev/null \
@@ -237,6 +238,11 @@ if [ -f "$PROGRAMS" ]; then
     for l in $links; do mkdir -p "$R${l%/*}"; ln -sf "/opt/veloguard/bin/$name" "$R$l"; done
   done
   for b in veloguard veloguard-mcp veloguard-hwplan veloguard-fleet; do ln -sf "/opt/veloguard/bin/$b" "$R/usr/local/bin/$b"; done
+  # Albert is our own x86_64 package: elsewhere an application menu answers to its
+  # name on the same keys (unless this system has built itself a real one there)
+  if desktop && [ "$ARCH" != x86_64 ] && { [ "$MODE" = live ] || [ -L /usr/local/bin/albert ] || [ ! -e /usr/local/bin/albert ]; }; then
+    ln -s /opt/veloguard/bin/veloguard-albert "$R/usr/local/bin/albert"
+  fi
 elif [ "$LENIENT" -eq 0 ]; then
   echo "install-tree.sh: no $PROGRAMS — rust/build-static.sh makes it" >&2; exit 1
 fi

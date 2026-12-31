@@ -325,6 +325,32 @@ sleep 1""")
             self.assertEqual((Path(d) / "starts").read_text(), "start\n")
 
 
+class WhereThereIsNoAlbert(unittest.TestCase):
+    """On ARM (and while Clean Config can't build it) veloguard-albert answers
+    to `albert`: the keys open what our own menus open on that desktop."""
+
+    def ask(self, *args: str, there: tuple[str, ...], open_already: bool = False, **env: str) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            for name, script in [("pkill", "[ $2 = wofi ]" if open_already else "exit 1"), *((n, f"echo {n} $* > {d}/opened") for n in there)]:
+                (d / name).write_text(f"#!/bin/sh\n{script}\n")
+                (d / name).chmod(0o755)
+            r = subprocess.run([program("veloguard-albert"), *args], timeout=30, check=False, env={"PATH": f"{d}:/usr/bin:/bin", "HOME": str(d), **env})
+            return r.returncode, (d / "opened").read_text().strip() if (d / "opened").exists() else ""
+
+    def test_the_menu_that_fits_the_desktop(self):
+        both = ("wofi", "rofi")
+        self.assertEqual(self.ask("toggle", there=both, WAYLAND_DISPLAY="w", DISPLAY=":0"), (0, "wofi --show drun"))
+        self.assertEqual(self.ask("toggle", there=both, DISPLAY=":0"), (0, "rofi -show drun"))
+        self.assertEqual(self.ask("show", there=(*both, "fuzzel"), WAYLAND_DISPLAY="w"), (0, "fuzzel"))
+        self.assertEqual(self.ask("toggle", there=(*both, "zenity"), WAYLAND_DISPLAY="w", XDG_CURRENT_DESKTOP="GNOME"), (1, ""))
+
+    def test_a_second_press_closes_it_and_the_daemon_is_nothing(self):
+        self.assertEqual(self.ask("toggle", there=("wofi",), open_already=True, WAYLAND_DISPLAY="w"), (0, ""))
+        self.assertEqual(self.ask("hide", there=("wofi",), WAYLAND_DISPLAY="w"), (0, ""))
+        self.assertEqual(self.ask(there=("wofi",), WAYLAND_DISPLAY="w"), (0, ""))
+
+
 class TheQuickPanelAsksTheMachine(unittest.TestCase):
     """The quick panel's state comes from one shell command. On a computer
     without Bluetooth its tool waits for a service that never comes, and the

@@ -138,10 +138,12 @@ echo "kernel_params_$ARCH+=' $LIVE_PARAMS'" >> "$PROFILE/profiledef.sh"
 #    Hyprland stack — or desktop/packages.gnome), then the flavour's own
 #    packages.add; what its packages.drop names comes out of the whole list.
 #    Calamares is the ONE installer: releng's archinstall goes (the "advanced,
-#    terminal" launcher that ran it is gone too). Comments and blank lines are
-#    stripped so only package names land in the archiso list.
+#    terminal" launcher that ran it is gone too), and so does cloud-init, which
+#    sets up servers in a cloud. Comments and blank lines are stripped so only
+#    package names land in the archiso list.
+rm -rf "$PROFILE/airootfs/etc/systemd/system/cloud-init.target.wants"
 {
-  grep -vxF archinstall "$PKGS" || true
+  grep -vxF -e archinstall -e cloud-init "$PKGS" || true
   cat "$REPO/iso/packages.extra"
   if [ "$HARDWARE" = yes ]; then cat "$REPO/iso/packages.hardware"; fi
   cat "$REPO/desktop/$DESKTOP_LIST"
@@ -282,6 +284,11 @@ ln -sf /usr/lib/systemd/system/NetworkManager.service \
 KEYRING="$PROFILE/airootfs/etc/systemd/system/pacman-init.service"
 sed -i -e 's/^\(After=.*\) time-sync\.target$/\1/' -e 's/^\[Service\]$/&\nNice=15/' "$KEYRING"
 ! grep -q time-sync "$KEYRING" && grep -q '^Nice=15$' "$KEYRING" || { echo "ERROR: archiso's pacman-init.service changed" >&2; exit 1; }
+# No SSH server on a live disc: archiso starts one, and lets root in with a
+# password. (By hand: a password for the live user, `systemctl start sshd`, and
+# port 22 in /etc/veloguard/open-ports.)
+rm "$PROFILE/airootfs/etc/systemd/system/multi-user.target.wants/sshd.service" \
+   "$PROFILE/airootfs/etc/ssh/sshd_config.d/10-archiso.conf"
 # Printing: CUPS starts when something prints or asks for printers (its
 # socket); a printer plugged in also starts it (udev's printer.target).
 mkdir -p "$PROFILE/airootfs/etc/systemd/system/sockets.target.wants"

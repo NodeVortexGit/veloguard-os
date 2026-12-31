@@ -11,6 +11,7 @@ mod guard_menu;
 mod hypr;
 mod install;
 mod install_gui;
+mod launcher;
 mod notify;
 mod osd;
 mod polybar;
@@ -21,6 +22,7 @@ mod wifi_menu;
 mod workspace;
 
 pub const TOOLS: &[Tool] = &[
+    Tool { name: "veloguard-albert", links: &[], what: "an application menu in Albert's place, where there is none", run: launcher::main },
     Tool { name: "veloguard-bt-menu", links: &["/usr/local/bin/veloguard-bt-menu"], what: "Bluetooth from the bar: on/off, your devices", run: bt_menu::main },
     Tool { name: "veloguard-close-workspace", links: &["/usr/local/bin/veloguard-close-workspace"], what: "close every window on this workspace",
            run: workspace::close },

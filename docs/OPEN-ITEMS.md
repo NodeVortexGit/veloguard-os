@@ -119,6 +119,11 @@ Under emulation (no KVM), each of these cost time once:
   appeared" did, late.
 - `Proton VPN Daemon` and `xdg-desktop-portal` time out once at start and come
   up on systemd's retry.
+- `systemd-nsresourced` ("Namespace Resource Manager") needs over a minute there
+  and holds the early start up with it; on real hardware it's a moment.
+- A live disc stays at `systemctl is-system-running` = `starting` while it has
+  no time server (`systemd-time-wait-sync`, above), and `systemd-analyze blame`
+  hangs for as long: the journal has every unit's times.
 - The one failed unit of a healthy live disc is `systemd-loop@…sr0`; without
   the internet `veloguard-speedtest-fetch` too, until it can fetch.
 - An orange shield means a network nobody has called trusted, without the VPN.

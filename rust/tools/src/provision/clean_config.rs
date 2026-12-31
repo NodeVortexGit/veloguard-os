@@ -12,8 +12,8 @@
 //!
 //! The desktop only switches to Clean Config once every required piece has
 //! built; until then the user keeps the stock VeloGuard Hyprland desktop.
-//! Albert is optional: if it can't be built, a tiny `albert` shim opens fuzzel
-//! instead, so the config's keybinds still work unchanged. The repo's Hyprland
+//! Albert is optional: if it can't be built, veloguard-albert takes its name and
+//! opens fuzzel, so the config's keybinds still work unchanged. The repo's Hyprland
 //! config is deployed as-is; VeloGuard's only addition is its own buttons in
 //! the island's quick panel. Hyprland 0.57+ reads only hyprland.lua: until the
 //! repo ships one, Clean Config stays pending (exit 1). Idempotent; re-run any
@@ -255,19 +255,6 @@ fn albert_real() -> bool {
         let ours = std::fs::canonicalize(&a).is_ok_and(|p| p.ends_with("veloguard-tools"));
         !ours && !files::read(a).contains("veloguard-albert-shim") // (older releases wrote a script)
     })
-}
-
-/// `albert` while it can't be built, so the Clean Config keybinds stay exactly
-/// as written: `albert toggle` opens fuzzel (a second press closes it); a bare
-/// `albert` — the config's exec-once daemon start — does nothing.
-pub fn stand_in(args: &[String]) -> i32 {
-    let close = || hush(&["pkill", "-x", "fuzzel"]) == 0;
-    match args.first().map(String::as_str) {
-        Some("toggle" | "show") if !close() => return cmd::exec(&["fuzzel"]),
-        Some("hide") => { close(); }
-        _ => {}
-    }
-    0
 }
 
 fn albert_built(work: &str, jobs: &str) -> bool {

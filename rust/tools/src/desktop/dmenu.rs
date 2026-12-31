@@ -40,7 +40,8 @@ fn options(args: &[String]) -> Result<Menu, &str> {
     Ok(m)
 }
 
-fn backend() -> Option<String> {
+/// The menu program for this desktop, if it has one.
+pub fn backend() -> Option<String> {
     let wayland = cmd::env("WAYLAND_DISPLAY").is_some();
     let x11 = cmd::env("DISPLAY").is_some();
     let want = cmd::env("VELOGUARD_DMENU").unwrap_or_else(|| {

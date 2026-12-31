@@ -63,12 +63,15 @@ fn on_disc(cmdline: &str) -> bool { cmdline.split_ascii_whitespace().any(|w| w.s
 
 fn wants_install(cmdline: &str) -> bool { on_disc(cmdline) && cmdline.split_ascii_whitespace().any(|w| w == "veloguard.install") }
 
-/// What's sent before the desktop shows notifications is lost, and from a slow stick that takes its time.
+/// What's sent before the desktop shows notifications is lost, and from a slow stick that
+/// takes its time: until it answers, that is (it has the name long before; asked with
+/// auto-start, D-Bus would bring up the fallback, mako).
 fn await_notifications() {
+    let name = "org.freedesktop.Notifications";
     for _ in 0..90 {
         cmd::sleep(2.0);
-        if cmd::out(&["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
-                      "NameHasOwner", "s", "org.freedesktop.Notifications"]) == "b true" { break; }
+        if cmd::ok(&["busctl", "--user", "--auto-start=no", "--timeout=10", "call", name, "/org/freedesktop/Notifications", name,
+                     "GetCapabilities"]) { break; }
     }
     cmd::sleep(4.0);
 }

@@ -41,10 +41,12 @@ class Layout(unittest.TestCase):
         cls.repo = repo
         for name, mode, flavour in (("installed", "installed", "regular"), ("live", "live", "regular"),
                                     ("vm-installed", "installed", "vm"), ("vm-live", "live", "vm"),
-                                    ("gaming-installed", "installed", "gaming"), ("theater-installed", "installed", "theater")):
+                                    ("gaming-installed", "installed", "gaming"), ("theater-installed", "installed", "theater"),
+                                    ("arm-installed", "installed", "regular")):
             r = subprocess.run(["bash", str(repo / "iso" / "install-tree.sh"), "--src", str(repo),
                                 "--root", str(cls.tmp / name), "--mode", mode, "--flavour", flavour],
-                               capture_output=True, text=True)
+                               capture_output=True, text=True,
+                               env={**os.environ, "VELOGUARD_ARCH": "aarch64" if name.startswith("arm-") else "x86_64"})
             assert r.returncode == 0, r.stderr
         # the server (a Pi's card image): laid into a root that has the packages'
         # own files already, as iso/build-pi.sh does it
@@ -67,7 +69,7 @@ class Layout(unittest.TestCase):
             self.assertTrue((self.tmp / "live" / rel).exists() or (self.tmp / "live" / rel).is_symlink(), rel)
 
     def test_both_carry_the_guard_its_tools_and_the_updater(self):
-        for mode in ("installed", "live"):
+        for mode in ("installed", "live", "arm-installed"):
             root = self.tmp / mode
             for rel in ("opt/veloguard/provision/sysdeploy.py", "opt/veloguard/bin/veloguard-update",
                         "etc/xdg/quickshell/veloguard/VoicePopup.qml", "usr/local/bin/veloguard-voice",
@@ -83,6 +85,13 @@ class Layout(unittest.TestCase):
                 to = os.readlink(link)
                 if to.startswith("/opt/veloguard/"):
                     self.assertTrue(os.access(root / to.lstrip("/"), os.X_OK), f"{mode}: {link.name} → {to}")
+
+    def test_something_answers_to_alberts_name_only_where_there_is_no_albert(self):
+        # our Albert is an x86_64 package: on ARM the launcher's keys did nothing
+        for name, there in (("arm-installed", True), ("installed", False), ("live", False), ("vm-installed", False),
+                            ("server-installed", False)):
+            self.assertEqual((self.tmp / name / "usr/local/bin/albert").is_symlink(), there, name)
+        self.assertEqual(os.readlink(self.tmp / "arm-installed/usr/local/bin/albert"), "/opt/veloguard/bin/veloguard-albert")
 
     def test_nothing_it_lays_out_is_on_the_deny_list(self):
         for name in ("installed", "vm-installed", "server-installed"):
