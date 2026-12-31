@@ -6,7 +6,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use crate::{Alone, Tool};
+use crate::{Alone, Tool, cmd, files};
 
 mod actions;
 mod agent;
@@ -51,6 +51,26 @@ pub const TOOLS: &[Tool] = &[
 ];
 
 pub const ALONE: &[Alone] = &[Alone { name: "veloguard-session-switch", links: &["/usr/local/bin/veloguard-session-switch"] }];
+
+/// Running from the disc, not from an installed system.
+fn live() -> bool { on_disc(&files::read("/proc/cmdline")) }
+
+/// Its boot menu's "Install VeloGuardOS" (iso/build.sh): the desktop with the installer open, nothing else first.
+fn install_asked() -> bool { wants_install(&files::read("/proc/cmdline")) }
+
+fn on_disc(cmdline: &str) -> bool { cmdline.split_ascii_whitespace().any(|w| w.starts_with("archisobasedir=")) }
+
+fn wants_install(cmdline: &str) -> bool { on_disc(cmdline) && cmdline.split_ascii_whitespace().any(|w| w == "veloguard.install") }
+
+/// What's sent before the desktop shows notifications is lost, and from a slow stick that takes its time.
+fn await_notifications() {
+    for _ in 0..90 {
+        cmd::sleep(2.0);
+        if cmd::out(&["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                      "NameHasOwner", "s", "org.freedesktop.Notifications"]) == "b true" { break; }
+    }
+    cmd::sleep(4.0);
+}
 
 /// Our arguments as they really are: `args` went through `to_string_lossy`, and a
 /// command line that is passed on must keep its odd bytes.
@@ -141,4 +161,19 @@ fn pipe_in(c: &mut Command, input: &[u8]) -> i32 {
     // SAFETY: as above
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     code(child.wait())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{on_disc, wants_install};
+
+    #[test]
+    fn the_live_disc_and_its_install_entry_are_told_by_the_command_line() {
+        let disc = "BOOT_IMAGE=x archisobasedir=arch quiet";
+        assert!(on_disc(disc) && !wants_install(disc));
+        assert!(wants_install(&format!("{disc} veloguard.install\n")));
+        assert!(!wants_install(&format!("{disc} veloguard.installer")));
+        let installed = "BOOT_IMAGE=/vmlinuz root=/dev/sda1 veloguard.install";
+        assert!(!on_disc(installed) && !wants_install(installed));
+    }
 }

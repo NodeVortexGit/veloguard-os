@@ -56,13 +56,7 @@ fn notify_later(why: &str) {
         // SAFETY: descriptors we own: nothing of the session stays open here
         for fd in 0..3 { unsafe { libc::dup2(null.as_raw_fd(), fd) }; }
     }
-    // what's sent before the desktop shows notifications is lost, and from a slow stick that takes its time
-    for _ in 0..90 {
-        cmd::sleep(2.0);
-        if cmd::out(&["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
-                      "NameHasOwner", "s", "org.freedesktop.Notifications"]) == "b true" { break; }
-    }
-    cmd::sleep(4.0);
+    super::await_notifications();
     cmd::ok(&["notify-send", "-u", "critical", "-a", "VeloGuard Gaming", "Gaming mode isn't ready", why]);
     // SAFETY: leaving at once, as a subshell does
     unsafe { libc::_exit(0) }
@@ -70,9 +64,13 @@ fn notify_later(why: &str) {
 
 /// The desktop, for this login only, when gaming mode can't start yet — the
 /// default session stays Gaming, so the next login tries again.
-fn desktop(log: &str, why: &str) -> i32 {
+fn instead(log: &str, why: &str) -> i32 {
     note(log, &format!("{} gaming mode not started: {why}", util::local_time(util::now(), "%F %T")));
     notify_later(why);
+    desktop(log)
+}
+
+fn desktop(log: &str) -> i32 {
     // SAFETY: one thread
     unsafe { std::env::set_var("XDG_CURRENT_DESKTOP", "Hyprland") };
     let mut code = 127;
@@ -101,6 +99,7 @@ pub fn main(_: &[String]) -> i32 {
         std::env::set_var("MANGOHUD_CONFIGFILE", mangohud);
     }
     let log = format!("{}/veloguard-gaming.log", cmd::env_or("XDG_RUNTIME_DIR", "/tmp"));
+    if super::install_asked() { return desktop(&log); }
     let mut args: Vec<String> = ["-e", "--xwayland-count", "2", "--adaptive-sync"].map(String::from).to_vec();
     // a refresh rate / resolution the person pinned
     let config = cmd::env("XDG_CONFIG_HOME").map_or_else(|| util::home().join(".config"), Into::into);
@@ -115,7 +114,7 @@ pub fn main(_: &[String]) -> i32 {
             cmd::sleep(1.0);
         }
         if !online() {
-            return desktop(&log, "Steam downloads itself the first time it starts, so it needs the internet once: \
+            return instead(&log, "Steam downloads itself the first time it starts, so it needs the internet once: \
                                   connect (Wi-Fi is in the bar), then choose Return to Gaming Mode in the menu.");
         }
     }
@@ -131,7 +130,7 @@ pub fn main(_: &[String]) -> i32 {
     if status.is_err() { note(&log, "gamescope: command not found"); }
     let rc = super::code(status);
     if rc != 0 && util::now() as i64 - start < 20 {
-        return desktop(&log, &format!("gamescope couldn't start on this graphics card (exit {rc}; the log: {log}). If its driver was just installed, \
+        return instead(&log, &format!("gamescope couldn't start on this graphics card (exit {rc}; the log: {log}). If its driver was just installed, \
                                        restart; otherwise this machine plays games from the desktop's Steam."));
     }
     rc

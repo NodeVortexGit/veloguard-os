@@ -4,7 +4,8 @@
 //! veloguard-tv-session: Hyprland with VeloGuard TV's own config
 //! (desktop/defaults/tv/hyprland.lua): the launcher full screen, apps full screen
 //! over it, a remote's keys (HDMI-CEC through veloguard-cec-keys; IR and
-//! Bluetooth remotes are keyboards already).
+//! Bluetooth remotes are keyboards already). The desktop instead when the disc's
+//! boot menu was asked to install.
 //!
 //! veloguard-tv-home: close the app on screen, never the launcher underneath
 //! (Quickshell's window), so the launcher shows again.
@@ -14,7 +15,13 @@
 //! brings the TV back).
 use crate::cmd;
 
-pub fn session(_: &[String]) -> i32 { cmd::exec(&["Hyprland", "--config", "/usr/share/veloguard/desktop/tv/hyprland.lua"]) }
+pub fn session(_: &[String]) -> i32 {
+    if super::install_asked() {
+        cmd::exec(&["start-hyprland"]);
+        return cmd::exec(&["Hyprland"]);
+    }
+    cmd::exec(&["Hyprland", "--config", "/usr/share/veloguard/desktop/tv/hyprland.lua"])
+}
 
 fn close_window() -> i32 { super::silent(&["hyprctl", "dispatch", "hl.dsp.window.close()"]) }
 

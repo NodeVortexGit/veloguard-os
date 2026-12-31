@@ -87,6 +87,32 @@ sed -i "s/^airootfs_image_tool_options=.*/airootfs_image_tool_options=($SQUASH)/
 TITLE="$(fconf BOOT_TITLE VeloGuardOS)"
 sed -i "s/Arch Linux/$TITLE/g" "$PROFILE"/syslinux/*.cfg 2>/dev/null || true
 sed -i "s/Arch Linux/$TITLE/g" "$PROFILE"/efiboot/loader/entries/*.conf 2>/dev/null || true
+# A second entry, "Install …": the desktop with the installer open and nothing
+# before it — the gaming disc starts Steam otherwise, the theater disc the TV
+# (the sessions read veloguard.install: rust/tools/src/session). Both made from
+# archiso's first entry, which stays the default.
+L="$PROFILE/efiboot/loader/entries"
+sed -e "s/^title .*/title    Install $TITLE/" -e 's/^sort-key .*/sort-key 01-install/' \
+    -e '/^options /s/$/ veloguard.install/' "$L/01-archiso-linux.conf" > "$L/01-veloguard-install.conf"
+sed -i "s/^title .*/title    Start $TITLE/" "$L/01-archiso-linux.conf"
+C="$PROFILE/syslinux/archiso_sys-linux.cfg"
+sed -i "s/$TITLE install medium (.*) with/Start $TITLE with/" "$L"/*.conf "$C"
+FIRST="$(sed '/^$/q' "$C")"             # the first entry: up to the first empty line
+{ sed "s/^MENU LABEL .*/MENU LABEL Start $TITLE/" <<< "$FIRST"
+  echo
+  sed -e 's/^LABEL .*/LABEL veloguardinstall/' -e "s/^MENU LABEL .*/MENU LABEL ^Install $TITLE/" \
+      -e "s/^Boot the .*/Start $TITLE with its installer open./" \
+      -e 's/^It allows you to .*/Nothing on this machine changes before you press Install there./' \
+      -e '/^APPEND /s/$/ veloguard.install/' <<< "$FIRST"
+  echo
+  sed '1,/^$/d' "$C"
+} > "$C.new"
+mv "$C.new" "$C"
+sed -i 's/^MENU ROWS .*/MENU ROWS 8/' "$PROFILE/syslinux/archiso_head.cfg"
+[ "$(cat "$L"/*.conf "$C" | grep -c 'veloguard\.install$')" = 2 ] || { echo "ERROR: archiso's boot entries look different now: no Install entry" >&2; exit 1; }
+# What the live session writes is kept in RAM, as it's written: up to half of
+# it, not archiso's 256 MB — Steam's client alone is over 1 GB the first time.
+echo 'kernel_params="cow_spacesize=50%"' >> "$PROFILE/profiledef.sh"
 
 # 2.5 AUR: git + base-devel ship in the image (packages.extra), so the user has
 #     full MANUAL AUR out of the box: git clone <aur-url> && (cd pkg && makepkg -si)

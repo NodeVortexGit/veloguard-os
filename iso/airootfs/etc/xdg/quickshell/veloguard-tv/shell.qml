@@ -56,10 +56,10 @@ ShellRoot {
     Timer { interval: 5000; running: true; repeat: true; onTriggered: root.now = new Date() }
 
     // --- what's on the home screen ------------------------------------------
-    property var have: ({})              // programs this machine has
+    property var have: ({})              // programs this machine has ("install": it runs from the disc)
     Process {
         running: true
-        command: ["sh", "-c", "for p in kodi steam chromium brave google-chrome-stable; do command -v $p >/dev/null 2>&1 && echo $p; done; true"]
+        command: ["sh", "-c", "for p in kodi steam chromium brave google-chrome-stable; do command -v $p >/dev/null 2>&1 && echo $p; done; grep -q archisobasedir= /proc/cmdline && echo install; true"]
         stdout: SplitParser {
             onRead: data => { const h = Object.assign({}, root.have); h[data.trim()] = true; root.have = h }
         }
@@ -69,7 +69,8 @@ ShellRoot {
         { name: "Kodi", sub: "films · series · music", code: 0xF0314, tint: "#17b2e7", needs: ["kodi"], cmd: ["kodi"] },
         { name: "YouTube", sub: "on the big screen", code: 0xF05C3, tint: "#ff4646", needs: browsers, cmd: ["veloguard-tv-web", "tv", "https://www.youtube.com/tv"] },
         { name: "Steam", sub: "games · Big Picture", code: 0xF04D3, tint: "#66c0f4", needs: ["steam"], cmd: ["steam", "-gamepadui"] },
-        { name: "Web", sub: "search and browse", code: 0xF059F, tint: "#8f7bff", needs: browsers, cmd: ["veloguard-tv-web", "web"] }
+        { name: "Web", sub: "search and browse", code: 0xF059F, tint: "#8f7bff", needs: browsers, cmd: ["veloguard-tv-web", "web"] },
+        { name: "Install", sub: "onto this machine", code: 0xF01DA, tint: "#ff8a3d", needs: ["install"], cmd: ["/opt/veloguard/bin/veloguard-installer-gui"] }
     ]
     readonly property var apps: allApps.filter(a => a.needs.some(n => have[n] === true))
     readonly property var system: [
