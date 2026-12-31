@@ -4,7 +4,9 @@
 //! Launched from the Hyprland autostart. (--in-window: what runs in that terminal.)
 //! On the live disc it offers the installer instead, or opens it when the boot
 //! menu's "Install VeloGuardOS" was chosen.
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 use crate::{cmd, files, util};
 
@@ -18,12 +20,34 @@ fn live() -> i32 {
         cmd::sleep(2.0);
     } else {
         super::await_notifications();
-        // stays until it's answered or closed
-        let answer = cmd::out(&["notify-send", "-a", "VeloGuardOS", "-u", "critical", "-A", "install=Install VeloGuardOS", "This is the live system",
-                                "Try it out: nothing on this machine changes. Installing takes about a minute and needs no internet."]);
-        if answer != "install" { return 0; }
+        if !offer("notify-send", 5.0) { return 0; }
     }
     cmd::exec(&[INSTALLER])
+}
+
+/// The card with the installer's button, there until it's answered or closed; was it
+/// pressed? A desktop still busy starting can take longer for its first card than the
+/// 25 s notify-send gives it. The card comes all the same, but notify-send, which never
+/// learned its number (it says 0), waits for good for an answer it won't recognise: the
+/// same card again then, in the place of that one (they count from 1).
+fn offer(program: &str, pause: f64) -> bool {
+    for place in ["0", "1", "1"] {
+        let card = Command::new(program)
+            .args(["-p", "-r", place, "-a", "VeloGuardOS", "-u", "critical", "-A", "install=Install VeloGuardOS", "This is the live system",
+                   "Try it out: nothing on this machine changes. Installing takes about a minute and needs no internet."])
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+        let Ok(mut card) = card else { return false };
+        let mut said = card.stdout.take().into_iter().flat_map(|out| BufReader::new(out).lines()).map_while(Result::ok);
+        if said.next().is_some_and(|number| number.trim().parse::<u32>().is_ok_and(|n| n > 0)) {
+            let pressed = said.next().is_some_and(|button| button.trim() == "install");
+            let _ = card.wait();
+            return pressed;
+        }
+        let _ = card.kill();
+        let _ = card.wait();
+        cmd::sleep(pause);
+    }
+    false
 }
 
 fn wizard() -> i32 {
@@ -52,5 +76,34 @@ pub fn main(args: &[String]) -> i32 {
     match marked {
         Ok(()) => 0,
         Err(e) => { eprintln!("veloguard-firstboot-desktop: {}: {e}", user.display()); 1 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    /// What `offer` makes of a notify-send that does this ($n: its how-manieth start), and what that was started with.
+    fn offered(name: &str, script: &str) -> (bool, String) {
+        let dir = std::env::temp_dir().join(format!("vg-offer-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("notify-send");
+        std::fs::write(&program, format!("#!/bin/sh\ncd {}\necho \"$1 $2 $3\" >> starts\nn=$(wc -l < starts)\n{script}\n", dir.display())).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let pressed = super::offer(&program.to_string_lossy(), 0.0);
+        let starts = std::fs::read_to_string(dir.join("starts")).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        (pressed, starts)
+    }
+
+    #[test]
+    fn the_button_counts_even_if_the_first_card_came_too_late() {
+        assert_eq!(offered("pressed", "echo 7; echo install"), (true, "-p -r 0\n".into()));
+        assert_eq!(offered("closed", "echo 7"), (false, "-p -r 0\n".into()));
+        // the desktop was too slow for the first: number 0, and it would wait for good
+        let late = "[ $n -gt 1 ] || { echo 0; exec sleep 60; }\necho 1; echo install";
+        assert_eq!(offered("late", late), (true, "-p -r 0\n-p -r 1\n".into()));
+        assert!(!offered("never", "exit 1").0);
+        assert!(!super::offer("/nonexistent/notify-send", 0.0));
     }
 }
