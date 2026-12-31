@@ -11,6 +11,7 @@
 
 mod look;
 mod shield;
+mod timeline;
 
 use gtk4 as gtk;
 use gtk::prelude::*;
@@ -271,12 +272,18 @@ impl Progress {
     }
 }
 
+/// A note about something that went wrong
+const WARNING: &str = "vg-warning";
+
 /// A step in the list: shown once it's over, its notes under it
 struct StepRow {
     id: String,
     all: gtk::Box,
+    line: gtk::Box,
     tick: gtk::Label,
+    name: gtk::Label,
     secs: gtk::Label,
+    took: Cell<f64>,
 }
 
 impl StepRow {
@@ -296,13 +303,39 @@ impl StepRow {
         line.append(&secs);
         all.append(&line);
         all.set_visible(false);
-        StepRow { id: id.into(), all, tick, secs }
+        StepRow { id: id.into(), all, line, tick, name, secs, took: Cell::new(0.0) }
+    }
+
+    fn note(&self, text: &str, class: &str) {
+        let note = look::label(text, "vg-note");
+        note.add_css_class(class);
+        self.all.append(&note);
+    }
+
+    /// For the finished list: `bar` between the name and the seconds; the notes
+    /// for whoever points at it, only what went wrong stays in sight
+    fn one_line(&self, bar: &gtk::DrawingArea, longest: bool) {
+        let mut notes = vec![];
+        let mut next = self.line.next_sibling();
+        while let Some(note) = next {
+            next = note.next_sibling();
+            if !note.has_css_class(WARNING) {
+                notes.extend(note.downcast_ref::<gtk::Label>().map(|l| l.text().to_string()));
+                self.all.remove(&note);
+            }
+        }
+        self.all.set_tooltip_text((!notes.is_empty()).then(|| notes.join("\n")).as_deref());
+        look::set_class(&self.line, "vg-longest", longest);
+        self.name.set_hexpand(false);
+        self.secs.set_xalign(1.0);
+        self.line.insert_child_after(bar, Some(&self.name));
     }
 
     fn end(&self, secs: Option<f64>) {
         match secs {
             Some(s) => {
                 self.tick.set_text("✓");
+                self.took.set(s);
                 self.secs.set_text(&format!("{s:.1} s"));
             }
             None => {
@@ -320,6 +353,8 @@ struct View {
     title: gtk::Label,
     clock: gtk::Label,
     now: gtk::Label,
+    /// beside the clock, at the end: what comes next
+    next_up: gtk::Label,
     error: gtk::Label,
     hint: gtk::Label,
     bar: gtk::ProgressBar,
@@ -338,9 +373,12 @@ impl View {
         self.clock.set_text("0.0");
         self.now.set_text("Starting…");
         self.now.set_visible(true);
+        self.next_up.set_visible(false);
         self.error.set_visible(false);
         self.hint.set_visible(false);
         self.bar.set_fraction(0.0);
+        self.bar.set_visible(true);
+        look::set_class(&self.steps, "vg-finished", false);
         while let Some(row) = self.steps.first_child() {
             self.steps.remove(&row);
         }
@@ -355,12 +393,14 @@ impl View {
         look::repaint(&self.title);
     }
 
-    fn succeeded(&self, secs: f64) {
+    fn succeeded(&self, secs: f64, rows: &[StepRow]) {
         self.over();
         self.title.set_text("VeloGuardOS is installed");
         self.clock.set_text(&format!("{secs:.1}"));
-        self.now.set_text("Remove the disc and restart. Your AI agents and the default apps arrive in the background after the first start with a network.");
-        self.bar.set_fraction(1.0);
+        self.now.set_visible(false);
+        self.next_up.set_visible(true);
+        self.bar.set_visible(false);
+        timeline::show(&self.steps, rows, secs);
         self.restart.set_visible(true);
         self.restart.grab_focus();
         self.side.shield.join();
@@ -426,7 +466,7 @@ impl View {
         let view = self.clone();
         let t0 = Instant::now();
         // of this run alone: a later one has its own
-        let (mut over, mut progress, mut step) = (false, Progress::default(), None::<StepRow>);
+        let (mut over, mut progress, mut rows) = (false, Progress::default(), Vec::<StepRow>::new());
         glib::timeout_add_local(Duration::from_millis(50), move || {
             if !over {
                 view.clock.set_text(&format!("{:.1}", t0.elapsed().as_secs_f64()));
@@ -448,24 +488,24 @@ impl View {
                                 view.now.set_text(&format!("{title}…"));
                                 let row = StepRow::new(id, title);
                                 view.steps.append(&row.all);
-                                step = Some(row);
+                                rows.push(row);
                             }
                             Some(state @ ("done" | "failed")) => {
-                                if let Some(row) = step.as_ref().filter(|r| r.id == id) {
+                                if let Some(row) = rows.last().filter(|r| r.id == id) {
                                     row.end((state == "done").then(|| v["secs"].as_f64().unwrap_or(0.0)));
                                 }
                             }
                             _ => {}
                         }
                     }
-                    "note" => {
-                        let note = look::label(v["msg"].as_str().unwrap_or(""), "vg-note");
-                        note.add_css_class("vg-muted");
-                        step.as_ref().map_or(&view.steps, |r| &r.all).append(&note);
+                    "note" | "warn" => {
+                        if let Some(row) = rows.last() {
+                            row.note(v["msg"].as_str().unwrap_or(""), if kind == "warn" { WARNING } else { "vg-muted" });
+                        }
                     }
                     "done" => {
                         over = true;
-                        view.succeeded(v["secs"].as_f64().unwrap_or(0.0));
+                        view.succeeded(v["secs"].as_f64().unwrap_or(0.0), &rows);
                     }
                     "failed" => {
                         over = true;
@@ -474,7 +514,7 @@ impl View {
                     "exit" => {
                         // it ended without a word: refused as root, killed, crashed
                         if !over {
-                            if let Some(row) = step.as_ref().filter(|r| !r.all.is_visible()) {
+                            if let Some(row) = rows.last().filter(|r| !r.all.is_visible()) {
                                 row.end(None);
                             }
                             view.failed(
@@ -747,6 +787,11 @@ fn main() {
         l.set_valign(gtk::Align::Baseline);
         time.append(l);
     }
+    let next_up = look::label("Remove the disc and restart. Your AI agents and the default apps arrive in the background after the first start with a network.", "vg-next");
+    next_up.set_hexpand(true);
+    next_up.set_valign(gtk::Align::Center);
+    next_up.set_visible(false);
+    time.append(&next_up);
     p6.body.append(&time);
     let now = look::label("", "");
     p6.body.append(&now);
@@ -761,15 +806,20 @@ fn main() {
     bar.add_css_class("vg-line");
     p6.body.append(&bar);
     let steps = look::boxed(gtk::Orientation::Vertical, "vg-steps");
-    // room for the scrollbar beside the seconds
     steps.add_css_class("vg-list");
     let log = gtk::ScrolledWindow::builder().child(&steps).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
     log.add_css_class("vg-log");
-    // the newest step stays in sight: once the list has grown, not while GTK
-    // is still laying it out
-    log.vadjustment().connect_changed(|a| {
-        let a = a.clone();
-        glib::idle_add_local_once(move || a.set_value(a.upper() - a.page_size()));
+    // the newest step stays in sight, at the end the first: once the list has
+    // grown, not while GTK is still laying it out
+    let list = steps.clone();
+    log.vadjustment().connect_changed(move |a| {
+        let (a, list) = (a.clone(), list.clone());
+        glib::idle_add_local_once(move || {
+            let hidden = a.upper() - a.page_size();
+            // room for the scrollbar beside the seconds
+            look::set_class(&list, "vg-scrolls", hidden > 0.5);
+            a.set_value(if list.has_css_class("vg-finished") { 0.0 } else { hidden });
+        });
     });
     p6.body.append(&log);
     let restart = look::button("Restart now", "vg-primary");
@@ -781,6 +831,7 @@ fn main() {
         title: p6.title.clone(),
         clock,
         now,
+        next_up,
         error,
         hint: where_log,
         bar,

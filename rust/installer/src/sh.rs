@@ -71,6 +71,11 @@ impl Runner {
         self.event("note", serde_json::json!({ "msg": msg }));
     }
 
+    /// Something went wrong that doesn't stop the installation
+    pub fn warn(&self, msg: &str) {
+        self.event("warn", serde_json::json!({ "msg": msg }));
+    }
+
     /// Run a program; its stdout back, a failure as "prog: <its stderr>".
     pub fn run(&self, prog: &str, args: &[&str]) -> Res<String> {
         self.run_env(prog, args, &[], None)

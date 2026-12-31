@@ -204,30 +204,91 @@ pub fn my_home() -> String {
 
 // --- the sandbox -----------------------------------------------------------------
 
-/// An agent installed in the home folder (npm/bun prefix ~/.local, Claude
-/// Code's ~/.local/share/claude) is invisible in the brain's empty home: show
-/// its own program read-only — the package folder it runs from, and the
-/// ~/.local/bin link recreated as a link (Node resolves its imports from the
-/// real path). Nothing else of the home comes along. (options, paths shown)
+/// An agent installed in the home folder is invisible in the brain's empty home:
+/// show the program it starts from, read-only, and nothing else of the home. That
+/// is often a chain: a link, or a launcher of a few lines around a program whose
+/// Python is kept elsewhere again. (options, paths shown)
 fn install_binds(p: &Plugin, home: &str) -> (Vec<String>, Vec<String>) {
-    let (mut out, mut covered) = (Vec::new(), Vec::new());
-    let under = |x: &str| x.starts_with(&format!("{home}/"));
-    let Some(exe) = p.find_bin(home).filter(|e| under(e)) else { return (out, covered) };
-    let real = std::fs::canonicalize(&exe).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| exe.clone());
-    let mut show = |opt: &str, from: &str, to: &str| {
-        out.extend([opt.to_string(), from.to_string(), to.to_string()]);
-        covered.push(to.to_string());
-    };
-    if under(&real) {
-        let root = package_root(&real).unwrap_or(&real);
-        show("--ro-bind", root, root);
+    // (its config folders come whole, as overlays)
+    let config = p.list("overlay").iter().map(|d| expand(d, home)).filter(|d| Path::new(d).is_dir()).collect();
+    let mut shown = Shown { home, options: vec![], covered: config };
+    let (mut next, mut seen) = (Vec::from_iter(p.find_bin(home)), vec![]);
+    while let Some(path) = next.pop() {
+        if seen.len() == 16 || seen.contains(&path) { continue; }
+        if let Some(real) = shown.program(&path) { next.extend(starts(&path, &real, home)); }
+        seen.push(path);
     }
-    if let Some(link) = sys::readlink(&exe) {
-        show("--symlink", &link, &exe);
-    } else if exe != real || !under(&real) {
-        show("--ro-bind", &exe, &exe);
+    (shown.options, shown.covered)
+}
+
+fn under(path: &str, dir: &str) -> bool { path.strip_prefix(dir).is_some_and(|r| r.starts_with('/')) }
+
+struct Shown<'a> { home: &'a str, options: Vec<String>, covered: Vec<String> }
+
+impl Shown<'_> {
+    fn add(&mut self, option: &str, from: &str, to: &str) {
+        if self.covered.iter().any(|c| to == c || under(to, c)) { return; }
+        self.options.extend([option, from, to].map(String::from));
+        self.covered.push(to.into());
     }
-    (out, covered)
+
+    /// A program of the home, each link on the way to it as a link (Node and
+    /// Python look for their files from the real path). Some(the real path).
+    fn program(&mut self, path: &str) -> Option<String> {
+        let mut at = path.to_string();
+        for _ in 0..16 {
+            if !under(&at, self.home) { return None; } // it leads out of the home: /usr is all there
+            let steps: Vec<String> = Path::new(&at).ancestors().map(|a| a.to_string_lossy().into_owned()).collect();
+            let link = steps.iter().rev().filter(|a| under(a, self.home)).find_map(|a| Some((a, sys::readlink(a)?)));
+            let Some((link, to)) = link else {
+                if !sys::executable(&at) { return None; }
+                self.add("--ro-bind", installation(&at, self.home), installation(&at, self.home));
+                return Some(at);
+            };
+            self.add("--symlink", &to, link);
+            let target = Path::new(link).parent()?.join(&to).join(at[link.len()..].trim_start_matches('/'));
+            at = without_dots(&target);
+        }
+        None
+    }
+}
+
+/// `a/x/../b/./` → `a/b`
+fn without_dots(path: &Path) -> String {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            std::path::Component::ParentDir => { out.pop(); }
+            std::path::Component::CurDir => {}
+            c => out.push(c),
+        }
+    }
+    out.to_string_lossy().into_owned()
+}
+
+/// What a program needs beside it: its npm package, or its installation (a
+/// Python, a venv: bin/ beside lib/) — never ~/.local or the like, which holds
+/// everybody's. Else the file alone.
+fn installation<'a>(file: &'a str, home: &str) -> &'a str {
+    let prefix = Path::new(file).parent().filter(|b| b.ends_with("bin")).and_then(Path::parent).and_then(Path::to_str);
+    let own = |d: &&str| d.strip_prefix(home).is_some_and(|r| r.matches('/').count() > 1) && Path::new(d).join("lib").is_dir();
+    package_root(file).or(prefix.filter(own)).unwrap_or(file)
+}
+
+/// The programs a script names: the one that runs it (#!), those of this home
+/// ("$HOME/…"), and its neighbours ("$(dirname "$0")/…").
+fn starts(path: &str, real: &str, home: &str) -> Vec<String> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    let read = std::fs::File::open(real).and_then(|f| f.take(16384).read_to_end(&mut head));
+    if read.is_err() || !head.starts_with(b"#!") { return vec![]; }
+    let text = String::from_utf8_lossy(&head).replace("${HOME}", home).replace("$HOME", home);
+    let beside = |of: &str, name: &str| Some(Path::new(of).parent()?.join(name).to_string_lossy().into_owned());
+    text.split(|c: char| c.is_whitespace() || "\"'`;|&()<>=,#!".contains(c)).filter(|w| !w.is_empty()).flat_map(|w| {
+        let w = expand(w, home);
+        let name = w.rsplit('/').next().unwrap_or("").to_string();
+        if under(&w, home) { vec![Some(w)] } else { vec![beside(path, &name), beside(real, &name)] }
+    }).flatten().filter(|p| sys::executable(p)).collect()
 }
 
 /// …/node_modules/pkg or …/node_modules/@scope/pkg, the innermost, of a file in it.
@@ -576,6 +637,39 @@ pub mod tests {
         assert_eq!(run_brain_here(&bad, &home, "s", "u", None, 30).unwrap_err(), "BROKEN failed (exit 7): not signed in");
         let mute = fake_agent(&d.0, "mute", "cat >/dev/null");
         assert!(run_brain_here(&mute, &home, "s", "u", None, 30).unwrap_err().contains("returned nothing"));
+    }
+
+    /// Hermes's launcher: a script in ~/.local/bin around a program in a venv,
+    /// whose Python is a link to one uv keeps elsewhere in the home.
+    #[test]
+    fn a_launcher_finds_what_it_starts() {
+        if !bwrap_works() { return; }
+        let d = sys::TempDir::new("vg-rs-chain-").unwrap();
+        let home = d.0.to_string_lossy().into_owned();
+        let program = |path: &str, text: &str| {
+            std::fs::create_dir_all(d.join(path).parent().unwrap()).unwrap();
+            std::fs::write(d.join(path), text).unwrap();
+            std::fs::set_permissions(d.join(path), std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let link = |to: &str, path: &str| {
+            std::fs::create_dir_all(d.join(path).parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(to, d.join(path)).unwrap();
+        };
+        // (a shell in Python's place)
+        program(".local/share/uv/python/py-3.11.14/bin/python3.11", "");
+        std::fs::copy("/bin/sh", d.join(".local/share/uv/python/py-3.11.14/bin/python3.11")).unwrap();
+        program(".local/share/uv/python/py-3.11.14/lib/os.py", "");
+        link("py-3.11.14", ".local/share/uv/python/py-3.11");
+        link(&format!("{home}/.local/share/uv/python/py-3.11/bin/python3.11"), "apps/hermes/venv/bin/python");
+        program("apps/hermes/venv/lib/hermes.py", "");
+        program("apps/hermes/venv/bin/hermes", &format!("#!{home}/apps/hermes/venv/bin/python\necho \"IN:$(cat)\"; ls -A ~ ~/.local ~/.local/share ~/.local/bin\n"));
+        program(".local/bin/hermes-real", "#!/bin/sh\nexec \"$HOME/apps/hermes/venv/bin/hermes\" \"$@\"\n");
+        program(".local/bin/private-tool", "#!/bin/sh\n");
+        program(".local/share/keyrings/login.keyring", "secret");
+        let p = fake_agent(&d.0, "launch", "exec \"$(dirname \"$0\")/hermes-real\" \"$@\"");
+        let out = run_brain_here(&p, &home, "s", "u", None, 30).unwrap();
+        assert!(out.contains("IN:s"), "{out}");
+        assert!(!out.contains("keyrings") && !out.contains("private-tool"), "{out}");
     }
 
     #[test]

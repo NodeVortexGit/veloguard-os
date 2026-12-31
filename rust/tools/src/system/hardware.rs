@@ -178,7 +178,8 @@ fn upgrade(log: &Log, offline: bool) -> bool {
     // Keyring first (the one sanctioned partial update): the disc's predates every
     // packager who joined since. Then a FULL -Syu, never a bare -Sy: that is a partial
     // upgrade, and DKMS needs headers matching the kernel that's actually installed.
-    cmd::pacman(|| log.program(&["pacman", "-Sy", "--noconfirm", "--needed", "archlinux-keyring"]));
+    let keyring = if cfg!(target_arch = "aarch64") { "archlinuxarm-keyring" } else { "archlinux-keyring" };
+    cmd::pacman(|| log.program(&["pacman", "-Sy", "--noconfirm", "--needed", keyring]));
     if cmd::pacman(|| log.program(&["pacman", "-Syu", "--noconfirm"])) != 0 {
         log.say("system sync/upgrade failed (offline?) — will retry");
         return false;

@@ -21,7 +21,7 @@ const OUT: f64 = 0.09;
 const FLASH: f64 = 0.9;
 const TURN: f64 = 2.6;
 
-type Rgb = (f64, f64, f64);
+pub type Rgb = (f64, f64, f64);
 const fn rgb(c: u32) -> Rgb {
     ((c >> 16) as f64 / 255.0, ((c >> 8) & 255) as f64 / 255.0, (c & 255) as f64 / 255.0)
 }
@@ -30,8 +30,8 @@ const ORANGE: [Rgb; 3] = [rgb(0xffc04a), rgb(0xff8a1c), rgb(0xf0560a)];
 const BASE: Rgb = rgb(0x0b1728);
 const WHITE: Rgb = rgb(0xffffff);
 const ICE: Rgb = rgb(0xe3e9ff);
-const ELECTRIC: Rgb = rgb(0x4f7cff);
-const CYAN: Rgb = rgb(0x3ad7ff);
+pub const ELECTRIC: Rgb = rgb(0x4f7cff);
+pub const CYAN: Rgb = rgb(0x3ad7ff);
 const EMBER: Rgb = rgb(0xff8a3d);
 
 fn mix(a: Rgb, b: Rgb, t: f64) -> Rgb {
@@ -126,7 +126,7 @@ fn now() -> f64 {
     glib::monotonic_time() as f64 / 1e6
 }
 
-fn animated() -> bool {
+pub fn animated() -> bool {
     gtk::Settings::default().is_none_or(|s| s.is_gtk_enable_animations())
 }
 

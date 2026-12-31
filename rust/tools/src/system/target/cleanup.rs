@@ -134,7 +134,8 @@ fn keyring() {
         return;
     }
     rm_all(gnupg);
-    if cmd::ok(&["pacman-key", "--init"]) && cmd::ok(&["pacman-key", "--populate", "archlinux"]) {
+    // (no name: every keyring that's installed — Arch Linux ARM's is another one)
+    if cmd::ok(&["pacman-key", "--init"]) && cmd::ok(&["pacman-key", "--populate"]) {
         println!("pacman keyring initialised");
     } else {
         eprintln!("WARNING: pacman keyring setup failed — run: sudo pacman-key --init && sudo pacman-key --populate");

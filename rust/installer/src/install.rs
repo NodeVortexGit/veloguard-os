@@ -316,9 +316,12 @@ pub fn teardown(r: &Runner, target: &Path, luks: bool) {
 }
 
 fn system(cfg: &Config, r: &Runner, target: &Path, l: &disk::Layout, _live: &Live) -> Res<()> {
-    // the live session's keyring (made fresh at this boot by pacman-init) —
-    // saves re-making it (~10 s); the cleanup step keeps it
-    r.run("cp", &["-a", "/etc/pacman.d/gnupg", &at(target, "/etc/pacman.d/").to_string_lossy()])?;
+    // the live session's keyring (made fresh at this boot by pacman-init) saves
+    // making one (~5 s); the cleanup step keeps it. `start` waits if it's still
+    // being made: half a keyring would refuse packages later.
+    if r.run("timeout", &["90", "systemctl", "start", "pacman-init.service"]).is_ok() {
+        r.run("cp", &["-a", "/etc/pacman.d/gnupg", &at(target, "/etc/pacman.d/").to_string_lossy()])?;
+    }
     r.chroot(target, STEPS, &["cleanup"], &[("VELOGUARD_KEEP_KEYRING", "1")])?;
 
     // fstab: by UUID
@@ -362,7 +365,7 @@ fn system(cfg: &Config, r: &Runner, target: &Path, l: &disk::Layout, _live: &Liv
     // the services an installed system runs (the display manager's link came with the copy)
     for u in ["NetworkManager.service", "veloguard-update.timer", "veloguard-wifi-autodetect.service", "veloguard-hardware.service", "fstrim.timer"] {
         if r.chroot(target, "systemctl", &["enable", u], &[]).is_err() {
-            r.note(&format!("couldn't enable {u}"));
+            r.warn(&format!("couldn't enable {u}"));
         }
     }
     Ok(())
@@ -433,10 +436,10 @@ fn queue(cfg: &Config, r: &Runner, target: &Path) -> Res<()> {
     args.extend(cfg.agents.iter().cloned());
     let a: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     if let Err(e) = r.chroot(target, &p("install-agents.sh"), &a, &[]) {
-        r.note(&format!("AI agents: {e}"));
+        r.warn(&format!("AI agents: {e}"));
     }
     if let Err(e) = r.chroot(target, &p("install-default-apps.sh"), &["--queue-only", &cfg.user.name], &[]) {
-        r.note(&format!("default apps: {e}"));
+        r.warn(&format!("default apps: {e}"));
     }
     // the sandbox tiers + ClamAV's database: veloguard-sandbox-pending.service
     write(&at(target, "/var/lib/veloguard/sandbox-pending"), "queued by the installer\n")?;

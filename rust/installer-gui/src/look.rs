@@ -115,11 +115,16 @@ progressbar.vg-line > trough > progress { min-height: 4px; margin: 0; background
   border-radius: 2px; box-shadow: none; }
 .vg-log { min-height: 7em; }
 .vg-steps { border-spacing: .35em; }
-.vg-list { padding-right: .9em; }
+.vg-list.vg-scrolls { padding-right: .9em; }
+.vg-list.vg-finished { border-spacing: .12em; }
+.vg-span { min-height: .45em; }
+.vg-longest .vg-mono { color: #e3e9ff; }
+.vg-next { margin-left: 1.9em; }
 .vg-step { border-spacing: .8em; }
 .vg-tick { min-width: 1em; color: #5ef0b0; font-weight: bold; }
 .vg-tick.vg-error { color: #ff8a3d; }
 .vg-note { font-size: .93em; padding-left: 1.95em; }
+.vg-warning { color: #ffc04a; }
 
 .vg-window scrollbar { background: transparent; border: none; box-shadow: none; }
 .vg-window scrollbar slider { background: alpha(#e3e9ff, .25); border: none; }
