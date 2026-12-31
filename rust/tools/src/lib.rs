@@ -46,7 +46,7 @@ const OWN: &[Tool] = &[
     Tool { name: "veloguard-hypr-migrate", links: &["/usr/local/bin/veloguard-hypr-migrate"], what: "Hyprland accounts from hyprland.conf to Lua", run: hypr_migrate::main },
     Tool { name: "veloguard-kimi-usage", links: &["/usr/local/bin/veloguard-kimi-usage"], what: "Kimi Code's plan usage, from its own local server", run: kimi::main },
     Tool { name: "veloguard-netid", links: &["/usr/local/bin/veloguard-netid"], what: "which network this machine is on, as the guard sees it", run: netid::main },
-    Tool { name: "veloguard-theme-colors", links: &["/usr/local/bin/veloguard-theme-colors"], what: "a theme's palette for rofi, polybar, dunst, i3 and niri", run: theme_colors::main },
+    Tool { name: "veloguard-theme-colors", links: &["/usr/local/bin/veloguard-theme-colors"], what: "a theme's palette for rofi, polybar, dunst, i3, niri and Albert", run: theme_colors::main },
     Tool { name: "veloguard-voice", links: &["/usr/local/bin/veloguard-voice"], what: "Hey Guard: its pop-up, Voice ID, on and off", run: voice::main },
 ];
 

@@ -7,6 +7,8 @@ enabled=true
 
 [applications]
 enabled=true
+use_generic_name=true
+use_keywords=true
 
 [bluetooth]
 enabled=true

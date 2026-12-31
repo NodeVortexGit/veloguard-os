@@ -22,6 +22,8 @@ struct Theme {
     current: PathBuf,
     /// Colour files for the desktops whose configs can't read Waybar's CSS.
     generated: PathBuf,
+    /// Albert's copy: it takes no links for its themes.
+    launcher: PathBuf,
 }
 
 /// Where something could not be done: the script stopped there, saying this, with that code.
@@ -126,6 +128,16 @@ impl Theme {
         Ok(())
     }
 
+    /// The theme's own albert.ini, else the generated one, where Albert looks. Was it another one?
+    fn copy_launcher(&self) -> bool {
+        let Some(new) = [&self.current, &self.generated].iter().find_map(|d| std::fs::read_to_string(d.join("albert.ini")).ok()) else { return false };
+        if !self.launcher.is_symlink() && files::read(&self.launcher) == new { return false; }
+        match util::write_atomic(&self.launcher, &new, 0o644) {
+            Ok(()) => true,
+            Err(e) => { eprintln!("{}", failed(&self.launcher, e).1); false }
+        }
+    }
+
     /// The Xfce panel's own colour (solid, from the theme).
     fn colour_panel(&self) {
         let colours = files::read(self.generated.join("polybar-colors.ini"));
@@ -153,6 +165,8 @@ impl Theme {
             "xfce" => self.colour_panel(),
             _ => {}
         }
+        // (Albert reads its theme once; without one running this starts nothing)
+        if self.copy_launcher() && cmd::ok(&["pgrep", "-x", "albert"]) { cmd::ok(&["albert", "restart"]); }
         cmd::ok(&["pkill", "-SIGUSR2", "-x", "waybar"]);
         cmd::ok(&["veloguard-session", "wallpaper"]);
         Ok(())
@@ -197,7 +211,12 @@ impl Theme {
     fn run(&self, args: &[String]) -> Done {
         let usage = |text: &str| Err(Stop(2, format!("usage: veloguard-theme {text}")));
         match args.first().map(String::as_str).filter(|a| !a.is_empty()).unwrap_or("menu") {
-            "ensure" => self.ensure().and_then(|()| self.generate()),
+            "ensure" => {
+                self.ensure()?;
+                self.generate()?;
+                self.copy_launcher();
+                Ok(())
+            }
             "set" => match args.get(1).filter(|n| !n.is_empty()) { Some(name) => self.set(name), None => usage("set <name>") },
             "menu" => self.menu(),
             "list" => {
@@ -229,6 +248,7 @@ pub fn main(args: &[String]) -> i32 {
         themes: path("VELOGUARD_THEMES_DIR", "/usr/share/veloguard/themes".into()),
         current: path("VELOGUARD_CURRENT", mine.join("current")),
         generated: path("VELOGUARD_GENERATED", mine.join("generated")),
+        launcher: path("XDG_DATA_HOME", util::home().join(".local/share")).join("albert/widgetsboxmodel/themes/VeloGuard.ini"),
     };
     let Err(Stop(code, said)) = theme.run(args) else { return 0 };
     if !said.is_empty() { eprintln!("{said}"); }

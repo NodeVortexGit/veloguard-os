@@ -166,6 +166,37 @@ class SpeedtestLauncher(unittest.TestCase):
         self.assertFalse((self.data / "veloguard/speedtest/speedtest").exists())
 
 
+class LauncherTheme(unittest.TestCase):
+    """Albert passes over theme files that are links: veloguard-theme keeps a
+    real copy of the chosen theme's colours where it looks."""
+
+    def test_the_copy_follows_the_theme(self):
+        d = Path(tempfile.mkdtemp(prefix="vg-theme-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        ini, log, stubs = d / ".local/share/albert/widgetsboxmodel/themes/VeloGuard.ini", d / "log", d / "bin"
+        ini.parent.mkdir(parents=True)
+        ini.symlink_to("../../../../../.config/veloguard/current/albert.ini")   # what older releases left
+        stubs.mkdir()
+        for name, body in (("albert", f'echo "$@" >> {log}'), ("pgrep", ""), ("pkill", ""), ("notify-send", "")):
+            (stubs / name).write_text(f"#!/bin/sh\n{body}\n")
+            (stubs / name).chmod(0o755)
+        (stubs / "veloguard-theme-colors").symlink_to(program("veloguard-theme-colors"))
+
+        def theme(*args: str) -> str:
+            env = {"HOME": str(d), "PATH": f"{stubs}:/usr/bin:/bin", "VELOGUARD_THEMES_DIR": str(REPO / "desktop/themes")}
+            subprocess.run([program("veloguard-theme"), *args], env=env, check=True, capture_output=True, timeout=30)
+            self.assertFalse(ini.is_symlink())
+            return ini.read_text()
+
+        self.assertEqual(theme("ensure"), (REPO / "desktop/themes/aurora/albert.ini").read_text())
+        self.assertFalse(log.exists())
+        made = theme("set", "tokyo-night")      # a theme without colours of its own for Albert
+        for line in ("window=#16161e", "highlight=#7aa2f7", "window_background_brush=#e016161e"):
+            self.assertIn(line + "\n", made)
+        theme("set", "tokyo-night")
+        self.assertEqual(log.read_text(), "restart\n")      # it reads its theme once; nothing new, no restart
+
+
 @unittest.skipUnless(os.geteuid() == 0, "needs root")
 class BrotherPrinterSetup(unittest.TestCase):
     """brother-dcpt530dw-setup (the DCP-T530DW's plug-and-print): a queue with

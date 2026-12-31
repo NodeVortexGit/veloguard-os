@@ -111,6 +111,17 @@ window-rule {
     match app-id=r#"^polkit-gnome-authentication-agent-1$"#
     open-floating true
 }
+// Albert draws its own frame, in a bigger see-through window
+window-rule {
+    match app-id=r#"^albert$"#
+    opacity 1.0
+    background-effect {
+        blur false
+    }
+    border {
+        off
+    }
+}
 
 // The bar, the quick panel and the menus get the same frosted glass. Not
 // notifications (swaync): its layers are far bigger than what they draw (the

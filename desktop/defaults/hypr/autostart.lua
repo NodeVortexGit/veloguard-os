@@ -2,8 +2,6 @@
 -- default/hypr/autostart.conf, MIT). `exec-once` is now a handler for the
 -- "hyprland.start" event: it runs once per session, not on config reloads.
 hl.on("hyprland.start", function()
-  -- Make sure a theme is selected (creates ~/.config/veloguard/current if missing).
-  hl.exec_cmd("veloguard-theme ensure")
   -- Core session services (plain launches — VeloGuardOS does not use uwsm)
   hl.exec_cmd("hypridle")
   -- The bar and notifications through veloguard-session-start: their output
@@ -12,8 +10,10 @@ hl.on("hyprland.start", function()
   -- bar's quick panel). mako stays installed as a fallback, not started.
   hl.exec_cmd("veloguard-session-start swaync")
   hl.exec_cmd("veloguard-session-start waybar")
-  -- Albert: the search bar (Super+Alt / Super+R); fcitx5: Japanese input (jp layout)
-  hl.exec_cmd("veloguard-session-start albert")
+  -- Make sure a theme is selected (creates ~/.config/veloguard/current if missing),
+  -- then Albert, the search bar (Super+Alt / Super+R): it reads its theme once.
+  -- fcitx5: Japanese input (jp layout)
+  hl.exec_cmd("veloguard-theme ensure; exec veloguard-session-start albert")
   -- The quick panel (Quickshell) and the volume / brightness pop-up (swayosd)
   hl.exec_cmd("veloguard-session-start qs -c veloguard -n")
   -- "Hey Guard" (if turned on: veloguard-voice on); its pop-up is in the qs shell

@@ -43,6 +43,17 @@ hl.window_rule({
   center = true,
 })
 
+-- The launcher (Albert) draws its own frame and shadow in a bigger, see-through
+-- window: a border or a blur would show that window's edges.
+hl.window_rule({
+  name = "bare-launcher",
+  match = { class = "^(albert)$" },
+  float = true,
+  border_size = 0,
+  no_blur = true,
+  no_shadow = true,
+})
+
 -- Media and games are never frosted: video under glass is unwatchable.
 hl.window_rule({
   name = "opaque-media",
@@ -60,10 +71,10 @@ hl.window_rule({
 })
 
 -- Frosted layers: the bar, the quick panel and notifications (swaync), the
--- "Hey Guard" pop-up, the launcher (Albert), wofi menus and the lock screen
+-- "Hey Guard" pop-up, wofi menus and the lock screen
 -- blur what's behind them (only where they draw: ignore_alpha).
 for _, ns in ipairs({ "waybar", "swaync-control-center", "swaync-notification-window",
-                      "veloguard-quickpanel", "veloguard-voice", "swayosd", "albert", "wofi",
+                      "veloguard-quickpanel", "veloguard-voice", "swayosd", "wofi",
                       "notifications", "logout_dialog" }) do
   hl.layer_rule({ name = "frost-" .. ns, match = { namespace = ns }, blur = true, ignore_alpha = 0.15 })
 end
