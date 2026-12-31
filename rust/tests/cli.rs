@@ -315,8 +315,8 @@ fn a_claude_model_is_asked_about_before_it_is_set() {
     has(&std::fs::read_to_string(m.d.join("asked")).unwrap(), "/v1/models/no-such-model\"");
     m.fails(&["use", "claude", "no-such-model"], 2, "not switched");
     assert!(!stored().contains("no-such-model") && !stored().contains("\"active\""), "{}", stored());
-    // the setup screen: claude, keep the key, that model, no test, no instructions, the wake phrase as it is, no firewall
-    let r = m.say(&["setup"], "claude\n\nno-such-model\nn\n\n\nn\n");
+    // the setup screen: claude, keep the key, that model, no test, no instructions, the wake phrase as it is
+    let r = m.say(&["setup"], "claude\n\nno-such-model\nn\n\n\n");
     has(&r.out, "keeping 'claude-");
     assert!(!stored().contains("no-such-model"), "{}", stored());
     for (status, model) in [(200, "a-new-model"), (503, "one-it-cant-check")] { // (no telling: kept)
@@ -329,8 +329,8 @@ fn a_claude_model_is_asked_about_before_it_is_set() {
 #[test]
 fn a_new_wake_phrase_restarts_the_listener() {
     let m = Machine::new();
-    // mock, no test, no instructions, the phrase, no firewall
-    let setup = |phrase: &str| { let r = m.say(&["setup"], &format!("mock\nn\n\n{phrase}\nn\n")); assert_eq!(r.code, 0, "{}{}", r.out, r.err); m.ran() };
+    // mock, no test, no instructions, the phrase
+    let setup = |phrase: &str| { let r = m.say(&["setup"], &format!("mock\nn\n\n{phrase}\n")); assert_eq!(r.code, 0, "{}{}", r.out, r.err); m.ran() };
     const RESTART: &str = "systemctl --user try-restart veloguard-voice.service";
     has(&setup("hey akira"), RESTART);
     assert!(!setup("hey akira").contains(RESTART), "the same one");

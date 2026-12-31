@@ -3,7 +3,6 @@
 
 use crate::ai::{self, Brain};
 use crate::cli::{line, paint, status, unknown_claude_model};
-use crate::executor::Executor;
 use crate::{agent_plugins, audit, memory, owner_prompt, state, sys};
 use serde_json::json;
 use std::io::IsTerminal;
@@ -245,12 +244,6 @@ pub fn run() -> i32 {
 
     instructions();
     voice();
-
-    if yes("\nInitialize the VeloGuard firewall table now? [y/N]", "N") {
-        let root = sys::euid() == 0;
-        if !root { println!("  (not root — showing what it WOULD do; re-run with sudo to apply)"); }
-        match Executor::new(root).setup() { Ok(t) => t.lines().for_each(|l| println!("  {l}")), Err(e) => println!("  ✗ {e}") }
-    }
     println!("\n{}", paint("1;32", "── setup complete ──"));
     status()
 }

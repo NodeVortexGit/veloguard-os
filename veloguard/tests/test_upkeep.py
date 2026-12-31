@@ -12,8 +12,10 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socketserver
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -245,6 +247,57 @@ class SessionStartWithoutJournal(unittest.TestCase):
                                timeout=30, check=False)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertTrue((d / "ran").exists())
+
+
+class SessionStartOfABarNobodySees(unittest.TestCase):
+    """GTK's layer-shell library takes a window back for good when the
+    compositor doesn't answer within a second, as at a cold first login on a
+    slow machine: the bar runs on without ever being on screen. It's started
+    again then, and what it says still reaches the journal."""
+
+    LOST = "(waybar:7): Gtk-WARNING **: 08:09:32.901: Timed out waiting for initial .configure"
+
+    def start(self, d: Path, script: str) -> tuple[subprocess.CompletedProcess, bytes]:
+        bar = d / "waybar"
+        bar.write_text(f"#!/bin/sh\necho start >> {d}/starts\n{script}\n")
+        bar.chmod(0o755)
+        heard: list[bytes] = []
+
+        class Stream(socketserver.StreamRequestHandler):
+            def handle(self):
+                heard.append(self.rfile.read())
+
+        class Journal(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+            pass
+
+        with Journal(str(d / "journal"), Stream) as journal:  # (leaving it waits for the open streams)
+            threading.Thread(target=journal.serve_forever, daemon=True).start()
+            r = subprocess.run([program("veloguard-session-start"), str(bar), "an argument"], capture_output=True, text=True,
+                               env={**os.environ, "VELOGUARD_JOURNAL_SOCKET": str(d / "journal")}, timeout=40, check=False)
+            journal.shutdown()
+        return r, b"".join(heard)
+
+    def test_it_is_started_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            r, journal = self.start(d, f"""
+[ $(wc -l < {d}/starts) = 1 ] || {{ echo "shown with $1"; exit 0; }}
+echo '{self.LOST}' >&2
+exec sleep 30""")
+            self.assertEqual((r.returncode, (d / "starts").read_text()), (0, "start\nstart\n"), r.stderr)
+            # under its name (sd_journal_stream_fd's header), all it said, and why there are two
+            self.assertIn(b"waybar\n\n6\n1\n0\n0\n0\n", journal)
+            for said in (self.LOST.encode(), b"shown with an argument", b"<4>waybar "):
+                self.assertIn(said, journal)
+
+    def test_a_script_it_leaves_behind_holds_nothing_up(self):
+        with tempfile.TemporaryDirectory() as d:
+            began = time.monotonic()
+            r, journal = self.start(Path(d), "sleep 20 &\necho last words >&2\nexit 0")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(b"last words", journal)
+            self.assertLess(time.monotonic() - began, 10)
+            self.assertEqual((Path(d) / "starts").read_text(), "start\n")
 
 
 class IsoBuildFromAFreshClone(unittest.TestCase):
