@@ -1,7 +1,6 @@
 # Boot-testing an ISO (`iso/test/`)
 
-The harness every ISO check in `docs/OPEN-ITEMS.md` used (2026-11-21 → 12-05),
-taken out of a scratch directory so the settings survive. Host needs:
+The harness every disc of VeloGuardOS is checked with. Host needs:
 `qemu-system-x86_64` (≥ 7.1 for PNG screenshots, else ImageMagick), UEFI
 firmware (`ovmf` / `edk2-ovmf`), Python 3. For the ARM discs
 (`VM_ARCH=aarch64`): `qemu-system-aarch64` and its firmware
@@ -22,7 +21,7 @@ own loader — systemd-boot under OVMF, syslinux under `bios` (archiso
 releng's `bootmodes`) — like a user's VM;
 `virtio-vga` at 1280×800 (rendering is Mesa llvmpipe: *Accelerated: no*);
 `usb-tablet` for absolute clicks; a virtio-serial port for the QEMU guest agent
-(both discs run `qemu-guest-agent` — it's how every check talks to the guest)
+(every disc runs `qemu-guest-agent` — it's how every check talks to the guest)
 and a `qemu-vdagent` (SPICE) port for `spice-vdagentd`; serial, HMP monitor
 and QMP on UNIX sockets; a fresh copy of the OVMF NVRAM each boot. Without
 `/dev/kvm` it emulates (TCG, `-cpu Nehalem`); with it, `-accel kvm -cpu host`
@@ -46,7 +45,9 @@ emulator/network, not the disc. The one failed unit on a healthy live disc is
 `systemd-loop@…sr0`.
 
 **Into the live session** (user `veloguard`, uid 1000, autologin — SDDM →
-Hyprland on the regular disc, GDM → GNOME on the VM disc):
+Hyprland on the regular disc, GDM → GNOME on the VM disc, SDDM → Steam or
+VeloGuard TV on the gaming and theater ones; without a GPU gamescope can't
+start and the gaming disc shows Hyprland and says why):
 
 ```bash
 # GNOME: wait for the shell, then ask it
@@ -94,7 +95,7 @@ chroot "$ROOT" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/bin HOME
 
 Behind a TLS-intercepting proxy, pass `HTTPS_PROXY`/`https_proxy`/`http_proxy`
 through `env -i` and add the proxy's CA inside the root (`trust anchor --store
-ca.crt`); never turn verification off. One flavour is ~2.3–2.8 GB out, plus
+ca.crt`); never turn verification off. One flavour is ~2.3–3.5 GB out, plus
 several GB of `WORK` (the unpacked root); keep `WORK` per flavour.
 
 ## The X11 rices without a VM (i3, Xfce)

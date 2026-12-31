@@ -1,68 +1,74 @@
 # VeloGuardOS ISO — live USB (archiso)
 
-Builds a **live, bootable, mutable** VeloGuardOS ISO — boot it or `dd` it to a
-USB stick and it runs live, with an "Install to Disk" option. Built by
-[`build.sh`](build.sh), which layers our overlay on top of archiso's official
-`releng` profile (so the BIOS+UEFI boot configs are always correct).
+Builds the **live, bootable** VeloGuardOS discs: write one to a USB stick, start
+from it, look around, install it. Built by [`build.sh`](build.sh), which layers
+our overlay on top of archiso's official `releng` profile (so the BIOS + UEFI
+boot configs are always correct).
 
-## Two discs
+The boot menu's first entry, **Start VeloGuardOS**, is the live system.
+**Install VeloGuardOS** is the same with the installer already open and nothing
+before it (the gaming disc starts Steam otherwise, the theater disc the TV).
 
-| | `veloguardos-*.iso` (regular) | `veloguardos-vm-*.iso` (for virtual machines) |
-|---|---|---|
-| On the disc, live and as the installer's default | VeloGuard Hyprland (SDDM) | **GNOME** (GDM) |
-| Offline install gets | VeloGuard Hyprland | GNOME |
-| Hardware | firmware, Wi-Fi, Bluetooth, the Broadcom driver depot | none of it: a VM has no such hardware |
-| Guest tools | console-only (from archiso) | QEMU/KVM (`qemu-guest-agent`, `spice-vdagent`), VirtualBox, VMware, Hyper-V — each starts only on its own hypervisor |
-| Tuning | — | animations off (software rendering), no auto-suspend, the power button powers off, blank after 15 min, journal ≤ 256 MB |
+## The discs
 
-Both come from the same tree; a **flavour** is `iso/flavours/<name>/`:
-`flavour.conf` (which desktop is on the disc, its display manager, the ISO's
-name), `packages.add` / `packages.drop`, and an `airootfs/` overlay. Every
-other desktop is still on the Desktop page of both installers (downloaded
-during installation). An installed system remembers its flavour
+| | regular | vm | gaming | theater |
+|---|---|---|---|---|
+| File | `veloguardos-*.iso` | `veloguardos-vm-*.iso` | `veloguardos-gaming-*.iso` | `veloguardos-theater-*.iso` |
+| For | a laptop or desktop | virtual machines | a gaming PC | the PC under the TV |
+| Starts in | VeloGuard Hyprland (SDDM) | **GNOME** (GDM) | Steam's gamepad UI under gamescope | VeloGuard TV, made for a remote |
+| Its desktop | VeloGuard Hyprland | GNOME | VeloGuard Hyprland | VeloGuard Hyprland |
+| Hardware | every driver and firmware family; the installer keeps what the machine needs | none of it: a VM has no such hardware | as regular, and NVIDIA's driver on the disc | as regular |
+| Of its own | — | guest tools for QEMU/KVM, VirtualBox, VMware and Hyper-V (each starts only on its own hypervisor); animations off, no suspend, journal ≤ 256 MB | Steam with its 32-bit libraries, gamescope, MangoHud, GameMode | Kodi, a browser for YouTube's TV site, HDMI-CEC |
+| ARM (aarch64, UEFI) | yes | yes | no: Steam is x86 only | yes |
+
+All come from the same tree; a **flavour** is `iso/flavours/<name>/`:
+`flavour.conf` (which desktop is on the disc, its display manager, the session
+it starts, the ISO's name), `packages.add` / `packages.drop`, and an `airootfs/`
+overlay. The other desktops are on the installer's Desktop page (downloaded
+once the machine is online). An installed system remembers its flavour
 (`/usr/share/veloguard/flavour.conf`), so `veloguard-update` keeps a VM
 install a VM install.
+
+What a live session writes stays in RAM: up to half of it, taken as it's used.
 
 ## What's in it
 
 - Arch base + an **Omarchy-derived Hyprland desktop on Wayland + PipeWire**
-  (Waybar, mako, wofi, SDDM autologin → Hyprland via uwsm), NetworkManager.
-  The desktop is vendored hermetically from `desktop/` (official Arch repos
-  only, no AUR); see [`desktop/README.md`](../desktop/README.md).
-- The **VeloGuard guard** at `/opt/veloguard` with `veloguard`, `veloguard-vpn`,
-  `veloguard-update`, `veloguard-install`, `veloguard-bulgarian-mode` on `PATH`.
-- Security stack: `nftables`, `wireguard-tools`, `bubblewrap`, `tor`.
-- `flatpak`, `mpv`/`ffmpeg`, broad filesystem tools.
+  (Waybar, swaync, Albert, Quickshell), NetworkManager. The desktop is vendored
+  hermetically from `desktop/`; see [`desktop/README.md`](../desktop/README.md).
+  Everything comes from the official Arch repositories except the few packages
+  in `iso/pkgs`, built from the recipes in `iso/pkgs-src`.
+- The **VeloGuard guard** at `/opt/veloguard`, its programs on `PATH`
+  (`veloguard`, `veloguard-vpn`, `veloguard-update`, …).
+- Security stack: `nftables`, Proton VPN, `bubblewrap`, `firecracker`, `clamav`,
+  Tor Browser.
+- `flatpak`, `vlc`/`ffmpeg`, broad filesystem tools, printing and scanning.
 - **Updater baked in**: `veloguard-update.timer` is enabled (signed, fail-closed;
-  stays quiet until you add your release key — see `veloguard/keys/SIGNING.md`).
+  see `veloguard/keys/SIGNING.md`).
 - Bulgarian Mode assets at `/opt/Bulgarian_Mode` + its launcher. 🇧🇬
-- **Install VeloGuardOS** launcher → **Calamares**, the one installer
-  (archinstall is gone). Beyond the stock pages it adds a **Desktop** page —
-  Clean Config (NodeVortex's Hyprland rice, installed exactly as published,
-  pre-selected on laptops), VeloGuard Hyprland, GNOME, Xfce, niri, i3, COSMIC,
-  or **Headless** (no desktop: text login, desktop stack removed; the guard,
-  VPN, drivers and Ollama stay). The installer wears the default VeloGuard
-  theme (navy + cyan). During installation it probes every
-  component (`veloguard-hwprobe`) and installs its drivers: NVIDIA (open/
-  legacy, DKMS for every kernel), Vulkan, VA-API, Broadcom `wl`, Bluetooth,
-  and on laptops power-profiles/thermald/sensors/fingerprint/Thunderbolt and
-  NVIDIA PRIME power management. Offline installs still work: VeloGuard
-  Hyprland is on the disc, and the drivers + chosen desktop finish on the
-  first online boot (`veloguard-hardware.service`).
+- **Install VeloGuardOS**, VeloGuard's own installer (`rust/installer`): offline,
+  under a minute on an SSD. It keeps only the drivers and firmware this
+  machine's devices use (`veloguard-hwplan`); what needs a network arrives in
+  the background at the first start with one.
+- **Install VeloGuardOS (advanced)**, Calamares: your own partitions, dual boot,
+  LVM. It adds a **Desktop** page — Clean Config (NodeVortex's Hyprland rice,
+  installed exactly as published, pre-selected on laptops), VeloGuard Hyprland,
+  GNOME, Xfce, niri, i3, COSMIC, or **Headless** (no desktop: text login; the
+  guard, VPN, drivers and Ollama stay). It doesn't start at the moment:
+  [`docs/OPEN-ITEMS.md`](../docs/OPEN-ITEMS.md) §3.
 
 ## Build it
 
-In CI: push a `v*` tag → `.github/workflows/build-iso.yml` builds both and
-attaches them to a Release. **Not until 0.1.1 is signed:** that Release
-becomes the repo's *latest*, and the manifest signed before 0.1.1 fetches the
-kernel from `releases/latest/download/…` (`docs/OPEN-ITEMS.md` §7). 0.1.1's
-names the Release tag (`kernel-v7.0`), so once it's signed, tags are safe. Locally, on Arch or in an Arch container (as root):
+In CI: Actions → *Build VeloGuardOS ISO* builds the four x86_64 discs, the
+three aarch64 ones, or all seven, and keeps them as the run's artifacts; a
+`v*` tag builds all and attaches them to a Release. Locally, on Arch or in an
+Arch container (as root), for the machine's own architecture:
 
 ```bash
 pacman -Sy --needed archiso
 bash iso/build.sh            # → ./out/veloguardos-*.iso      (regular)
-bash iso/build.sh vm         # → ./out/veloguardos-vm-*.iso   (virtual machines)
-bash iso/build.sh all        # both, one after the other
+bash iso/build.sh vm         # → ./out/veloguardos-vm-*.iso   (or gaming, theater)
+bash iso/build.sh all        # every one, one after the other
 # OUT=…, WORK=… and PROFILE=… move the output, work and profile directories;
 # WORK must be empty (mkarchiso would reuse what's there) and goes once written
 
@@ -79,7 +85,7 @@ sudo dd if=out/veloguardos-*.iso of=/dev/sdX bs=4M status=progress oflag=sync
 
 Or several discs on one stick with [Ventoy](https://www.ventoy.net): copy the
 `.iso` files onto it and pick one at boot — VeloGuardOS boots that way
-(tested by the owner, 2026-12-06). Both discs are under 4 GiB, so any
+(tested by the owner, 2026-12-06). Every disc is under 4 GiB, so any
 filesystem Ventoy offers holds them.
 
 ## The custom kernel (retired)

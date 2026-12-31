@@ -41,8 +41,10 @@ ship with it. Until they say so: no tag, no merge, no release. Then, in order:
 For the release notes: a machine on 0.1.1 takes this update with its old Python
 updater, whose last lines may read oddly (it reports on files the Rust programs
 replaced); afterwards it runs the new one. `/opt/veloguard/.venv` can then be
-deleted by hand, and voice engines set up before need
-`sudo /opt/veloguard/provision/install-voice.sh` once more.
+deleted by hand, voice engines set up before need
+`sudo /opt/veloguard/provision/install-voice.sh` once more, and a micro-VM image
+made before keeps its old init until `sudo
+/opt/veloguard/provision/install-sandbox.sh --firecracker` is run again.
 
 ## 2. Waiting for the owner
 
@@ -59,16 +61,13 @@ deleted by hand, and voice engines set up before need
   `sudo iso/pkgs-src/rebuild.sh calamares` on Arch and a commit of `iso/pkgs`.
   Until then the launcher says so and points to the fast installer. No aarch64
   build either.
-- **Passwords as arguments.** A new Wi-Fi network from the bar's menu goes to
-  `nmcli` as an argument (`rust/tools/src/desktop/wifi_menu.rs`), so other
-  programs of this machine can read it while it connects. The TV's page doesn't
-  (it answers nmcli's question). The data-broker opt-out passes the e-mail
-  address to `curl` the same way (`rust/tools/src/guard/privacy_optout.rs`).
 - **The login screen**: tried with one monitor and one keyboard layout. A GNOME
   chosen in the installer of a non-GNOME disc gets the extension with an update,
   but keeps its own schema override.
-- **The micro-VM sandbox needs KVM.** Whether Firecracker runs on a Raspberry
-  Pi 5 has to be tried on one. `system_state` says which sandboxes a machine has.
+- **The micro-VM sandbox needs KVM.** Its init (`vg-init`) has run in an emulated
+  boot of Firecracker's own guest kernel and image, never in Firecracker itself.
+  Whether that runs on a Raspberry Pi 5 has to be tried on one. `system_state`
+  says which sandboxes a machine has.
 - **A launcher that starts a sibling program** (an agent's CLI as a wrapper
   script) ends with exit 127 in the agent sandbox: only the launcher itself is
   bound (`desktop/agents/plugins/*.json`).

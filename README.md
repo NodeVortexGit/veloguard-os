@@ -105,11 +105,11 @@ desktop / hardware / apps / updater provisioning.
 ## 💿 Build an ISO
 
 A real bootable ISO is large and needs root + image tooling, so it's built in
-**CI, not committed**. Push a tag (or run the workflow) and GitHub Actions builds
-it and attaches the `.iso` to a Release:
+**CI, not committed**. Run the workflow and the discs are its artifacts; push a
+tag and GitHub Actions attaches them to a Release:
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0     # → Actions builds → Releases/*.iso
+git tag vX.Y.Z && git push origin vX.Y.Z     # → Actions builds → Releases/*.iso
 ```
 
 The recipe lives in [`iso/`](iso/) (archiso profile) and
@@ -117,9 +117,6 @@ The recipe lives in [`iso/`](iso/) (archiso profile) and
 our `veloguard/` tree, the guard, the default apps, and a first-boot setup, on
 Arch's own kernel (the custom kernel channel is retired — [`kernel/`](kernel/README.md)).
 See [`iso/README.md`](iso/README.md).
-
-> **Status:** the ISO pipeline is a first cut — expect a round or two of fixes on
-> the first CI run, as every ISO build does.
 
 ## 💿 Four discs
 
@@ -131,6 +128,9 @@ See [`iso/README.md`](iso/README.md).
 | **VeloGuardOS Theater** (`theater`) | VeloGuard TV — big tiles for Kodi, YouTube's TV site, Steam, the web; Wi-Fi, Bluetooth, sound and power pages made for a remote (HDMI-CEC, IR, Bluetooth) | the PC under the TV |
 
 Each is `bash iso/build.sh <disc>`; `iso/flavours/<disc>/` says what it carries.
+All but gaming (Steam is x86 only) also come for **ARM** (aarch64, UEFI). In
+the boot menu, *Start* is the live system and *Install* goes straight to the
+installer.
 
 ## ⚡ Installation: offline, under a minute
 
