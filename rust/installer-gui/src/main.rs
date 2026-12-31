@@ -654,6 +654,13 @@ fn main() {
     p3.body.append(&form.grid);
     p3.body.append(&look::label("Your password is also the administrator's (sudo); the root account stays locked.", "vg-muted"));
 
+    // what was wrong with an answer is taken back as soon as one changes
+    for field in [&full, &user, &host].map(|e| e.upcast_ref::<gtk::Editable>()).into_iter()
+        .chain([&pw1, &pw2, &pass1, &pass2].map(|e| e.upcast_ref())) {
+        let err = err.clone();
+        field.connect_changed(move |_| err.set_text(""));
+    }
+
     // --- desktop & AI
     let p4 = page("Your desktop and AI agents", "A desktop other than the disc's is installed on the first start with a network; until then you have the disc's.");
     let de = look::dropdown(&DESKTOPS.map(|d| d.0), 0);
@@ -939,6 +946,8 @@ fn main() {
         win.connect_close_request(move |_| {
             if installing.get() {
                 err.set_text("Still installing: this window can be closed when it's done.");
+                let err = err.clone();
+                glib::timeout_add_seconds_local_once(8, move || err.set_text(""));
                 return glib::Propagation::Stop;
             }
             ml.quit();

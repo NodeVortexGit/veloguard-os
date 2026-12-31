@@ -98,17 +98,20 @@ sed -i "s/^title .*/title    Start $TITLE/" "$L/01-archiso-linux.conf"
 C="$PROFILE/syslinux/archiso_sys-linux.cfg"
 sed -i "s/$TITLE install medium (.*) with/Start $TITLE with/" "$L"/*.conf "$C"
 FIRST="$(sed '/^$/q' "$C")"             # the first entry: up to the first empty line
-{ sed "s/^MENU LABEL .*/MENU LABEL Start $TITLE/" <<< "$FIRST"
+{ sed -e "s/^MENU LABEL .*/MENU LABEL Start $TITLE/" -e "s/^Boot the .*/Try $TITLE from this disc./" \
+      -e 's/^It allows you to .*/Nothing on this machine changes./' <<< "$FIRST"
   echo
   sed -e 's/^LABEL .*/LABEL veloguardinstall/' -e "s/^MENU LABEL .*/MENU LABEL ^Install $TITLE/" \
       -e "s/^Boot the .*/Start $TITLE with its installer open./" \
       -e 's/^It allows you to .*/Nothing on this machine changes before you press Install there./' \
       -e '/^APPEND /s/$/ veloguard.install/' <<< "$FIRST"
   echo
-  sed '1,/^$/d' "$C"
+  sed -e '1,/^$/d' -e "s/^Boot the .*/Start $TITLE with a screen reader (speakup)./" -e '/^It allows you to /d' "$C"
 } > "$C.new"
 mv "$C.new" "$C"
-sed -i 's/^MENU ROWS .*/MENU ROWS 8/' "$PROFILE/syslinux/archiso_head.cfg"
+# the BIOS menu's picture and layout (iso/bootmenu); its help texts start below the shield
+cp "$REPO"/iso/bootmenu/{archiso_head.cfg,splash.png} "$PROFILE/syslinux/"
+sed -i '/^TEXT HELP/,/^ENDTEXT/{/^TEXT HELP/b;/^ENDTEXT/b;s/^/       /}' "$C" "$PROFILE/syslinux/archiso_tail.cfg"
 [ "$(cat "$L"/*.conf "$C" | grep -c 'veloguard\.install$')" = 2 ] || { echo "ERROR: archiso's boot entries look different now: no Install entry" >&2; exit 1; }
 # What the live session writes is kept in RAM, as it's written: up to half of
 # it, not archiso's 256 MB — Steam's client alone is over 1 GB the first time.
@@ -385,15 +388,12 @@ else
   printf '[Autologin]\nUser=veloguard\nSession=%s\nRelogin=true\n' "$SESSION" > "$PROFILE/airootfs/etc/sddm.conf.d/10-veloguard-autologin.conf"
 fi
 
-# 7.7 boot + login ART generated from the wallpaper — replaces Arch's logo/splash.
+# 7.7 Calamares's pictures, generated from the wallpaper.
 IM="$(command -v magick || command -v convert || true)"
 [ -n "$IM" ] || { pacman -S --noconfirm --needed imagemagick; \
                   IM="$(command -v magick || command -v convert)"; }
 WALLSRC="$PROFILE/airootfs/usr/share/backgrounds/veloguard/default.png"
-# BIOS (syslinux) boot-menu background — overwrite the Arch splash.
-"$IM" "$WALLSRC" -resize 640x480^ -gravity center -extent 640x480 \
-  "$PROFILE/syslinux/splash.png" || echo "  (splash gen skipped)"
-# Calamares installer branding: the wide artwork for the welcome page, and a
+# The wide artwork for the welcome page, and a
 # SQUARE crop of the shield for the sidebar logo / window icon (Calamares
 # draws those square — the wide picture came out squashed). Fitted to the
 # 2026-12-06 wallpaper: the shield alone (29% wide, 62% tall, from 4.8% down —

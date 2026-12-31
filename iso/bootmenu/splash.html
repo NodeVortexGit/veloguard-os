@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- The picture behind the BIOS boot menu (splash.png): the login screen's shield
+     and sky, the menu's text goes on the empty right half (archiso_head.cfg).
+     After a change of the logo or the theme, from this folder:
+       chromium -headless -hide-scrollbars -window-size=640,480 -screenshot=splash.png splash.html -->
+<meta charset="utf-8">
+<style>
+  body { margin: 0; width: 640px; height: 480px; overflow: hidden; background: #070a16 }
+  body > * { position: absolute }
+  .sky { inset: -30px; background: url(../../desktop/themes/aurora/background.jpg) 62% 50% / cover; filter: blur(8px) brightness(.72) }
+  .shade { inset: 0; background: linear-gradient(90deg, rgba(7,10,22,0) 20%, rgba(7,10,22,.6) 50%),
+                                 linear-gradient(180deg, rgba(7,10,22,.1) 55%, rgba(7,10,22,.72) 84%) }
+  .glow { left: -12px; top: 24px; width: 324px; height: 324px; background: radial-gradient(closest-side, rgba(79,124,255,.36), rgba(79,124,255,0)) }
+  .line { left: 149.5px; top: 0; width: 1px; height: 86px; background: linear-gradient(180deg, rgba(227,233,255,.05), rgba(227,233,255,.4)) }
+  .shield { left: 49px; top: 84px; width: 202px; height: 205px }
+  .name { left: 328px; top: 90px; width: 250px; height: 32px; overflow: hidden }
+  .name img { width: 301px; margin: -9.5px 0 0 -51.8px } /* (the name alone: the logo beside it is cut off) */
+</style>
+<div class="sky"></div><div class="shade"></div><div class="glow"></div><div class="line"></div>
+<img class="shield" src="../../desktop/art/veloguard.svg">
+<div class="name"><img src="../../desktop/art/veloguard-text-dark.svg"></div>
