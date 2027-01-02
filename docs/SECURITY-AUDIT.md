@@ -93,6 +93,26 @@ are shell-quoted; host keys are pinned. The reverse-tunnel link
   owner opts in, and open port 22 only then.
 - The MCP server is **stdio only** — no network socket.
 
+### The VPN helper — a passwordless-root program that runs wg-quick
+`veloguard-vpn` is passwordless for `wheel` (polkit), and `wg-quick` runs a
+config's `PreUp`/`PostUp`/`PostDown` hooks **as root**. A config with a hook
+line would therefore be passwordless-root code execution. `check_conf` closes
+it: only `[Interface]`/`[Peer]` sections, and every line's key must be in a plain
+WireGuard allowlist — any hook key is refused by name. `import` also reads the
+source **as the calling user** (`runuser`, so root can't be tricked into reading
+a file the caller couldn't), validates a private temp copy, and installs the
+*same bytes it validated* (no check-then-swap). Profile names are charset- and
+length-checked, closing an earlier `../modprobe.d/evil` arbitrary-write. Configs
+already in `/etc/wireguard/` are root-owned, so a non-root user can't plant a
+hooked one to bring up later.
+
+### The sandbox installer
+gVisor (`runsc`) and Firecracker are downloaded then **sha512-verified against
+the published sum** before anything is unpacked or installed, into a private
+temp dir (the code notes the fixed-`/tmp` swap risk between checksum and
+root-owned install), and installed `root:root 0755`. Trust is anchored in TLS
+to the official vendor buckets.
+
 ### Handling attacker-chosen strings
 A crafted Wi-Fi SSID or Bluetooth device name is treated as hostile input:
 it is always passed as a **separate argv element**, never interpolated into a
