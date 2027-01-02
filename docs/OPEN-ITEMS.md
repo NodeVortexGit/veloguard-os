@@ -93,8 +93,9 @@ at all. The first real run is the check.
   from the disc.
 - HDMI-CEC and infrared remotes, YouTube's TV site in the TV browser.
 - Sound moving to a real TV over HDMI/DisplayPort and to real Bluetooth earbuds:
-  the rule ran with sound cards plugged into an emulated computer, and with the
-  data such devices report.
+  the rule ran with USB sound cards plugged into an emulated computer, and with
+  pretend cards that behave like a laptop's HDMI and headphone sockets, a graphics
+  card's HDMI and Bluetooth earbuds.
 - Proton VPN's app and the VPN lock's two-minute path; a real access point with
   NetworkManager's own policies.
 - `iso/test/boot.sh` with KVM: every boot here was emulated.

@@ -302,7 +302,8 @@ fn read() -> Option<Reading> {
     let mut all = outputs(&cards, &sinks, &pactl(&["get-default-sink"]));
     for o in all.iter_mut().filter(|o| o.bus == "usb") {
         // …/1-2/1-2:1.0/sound/card1: the whole USB device is 1-2
-        o.aside |= Path::new(&format!("/sys{}", o.sysfs)).ancestors().nth(3).is_some_and(|device| joystick(device, 6));
+        o.aside |= Path::new(&format!("/sys{}", o.sysfs)).ancestors().nth(3)
+            .is_some_and(|device| device.starts_with("/sys/devices") && joystick(device, 6));
     }
     let mono = clock(libc::CLOCK_MONOTONIC);
     Some(Reading {
@@ -409,6 +410,8 @@ struct Memory {
     asleep: HashSet<String>,
     /// outputs that went: when, and the time slept until just before
     gone: HashMap<String, (f64, f64)>,
+    /// outputs that have played, the latest last
+    played: Vec<String>,
 }
 
 fn key(o: &Output) -> &str { if o.card.is_empty() { &o.id } else { &o.card } }
@@ -428,6 +431,12 @@ impl Memory {
             self.gone.insert(o.id.clone(), (now.mono, before.slept));
         }
     }
+
+    fn heard(&mut self, now: &Reading) {
+        let Some(o) = now.outputs.iter().find(|o| o.active) else { return };
+        self.played.retain(|id| *id != o.id);
+        self.played.push(o.id.clone());
+    }
 }
 
 /// The output that was really just connected, if one was.
@@ -444,6 +453,17 @@ fn newcomer<'a>(memory: &Memory, before: &Reading, now: &'a Reading) -> Option<&
         }
     })
     .min_by_key(|o| match o.kind { "headphones" | "buds" | "headset" => 0, "tv" => 1, _ => 2 })
+}
+
+/// What played is gone: back to what played before it. The session manager does that
+/// by itself between sinks. It can't where two outputs share a card: in many laptops
+/// the headphones and a TV need different profiles, so out of the headphones it only
+/// finds the speakers, with the TV still there.
+fn before_that<'a>(memory: &Memory, before: Option<&Reading>, now: &'a Reading) -> Option<&'a Output> {
+    let here = |id: &str| now.outputs.iter().find(|o| o.id == id);
+    let went = before?.outputs.iter().find(|o| o.active)?;
+    if here(&went.id).is_some() { return None; }
+    memory.played.iter().rev().find_map(|id| here(id)).filter(|o| !o.active && !o.aside)
 }
 
 /// The session manager ranks any USB card above the speakers, so a controller's or
@@ -548,11 +568,14 @@ fn watch() -> i32 {
         if let Some(now) = settled() {
             let new = before.as_ref().and_then(|b| newcomer(&memory, b, &now));
             let chosen = new.filter(|o| (!o.off || wakes(&o.card)) && switch(&o.id)).map(|o| o.id.clone());
-            let returned = chosen.is_none() && astray(before.as_ref(), &now, picked).is_some_and(|o| switch(&o.id));
+            let returned = chosen.is_none()
+                && before_that(&memory, before.as_ref(), &now).or_else(|| astray(before.as_ref(), &now, picked)).is_some_and(|o| switch(&o.id));
             memory.update(before.as_ref(), &now);
             // (`now` stays what the next reading is compared with: whatever came while we switched is still news)
             let after = if returned || chosen.is_some() { settled() } else { None };
-            publish(&memory, after.as_ref().unwrap_or(&now), chosen.as_deref(), returned, &mut shown);
+            let then = after.as_ref().unwrap_or(&now);
+            memory.heard(then);
+            publish(&memory, then, chosen.as_deref(), returned, &mut shown);
             before = Some(now);
         }
         if events.recv().is_err() { break; }
@@ -756,6 +779,33 @@ mod tests {
         assert_eq!(went(None, &reading(&[playing(speakers), pad.clone()], 500.0), false), None);
         let mics = json!([usb(1, "a", "Yeti Stereo Microphone"), usb(2, "b", "Podcaster Mic"), usb(3, "c", "Michi Amp")]);
         assert_eq!(outputs(&mics, &json!([]), "").iter().map(|o| o.aside).collect::<Vec<_>>(), [true, true, false]);
+    }
+
+    #[test]
+    fn when_the_headphones_come_out_the_tv_plays_again() {
+        let (tv, phones, buds) = (tv_off(), out("pci", "pci", "headphones"), out("bluez_card.A", "bluetooth", "buds"));
+        let plays = |all: &[&Output], id: &str| reading(&all.iter().map(|o| Output { active: o.id == id, ..(*o).clone() }).collect::<Vec<_>>(), 500.0);
+        let speakers = speakers();
+        let mut memory = Memory::default();
+        let back = |memory: &Memory, before: &Reading, now: &Reading| before_that(memory, Some(before), now).map(|o| o.id.clone());
+        for (all, id) in [(vec![&speakers], &speakers.id), (vec![&speakers, &buds], &buds.id), (vec![&speakers, &buds, &tv], &tv.id),
+                          (vec![&speakers, &buds, &tv, &phones], &phones.id)] { memory.heard(&plays(&all, id)); }
+        let before = plays(&[&speakers, &buds, &tv, &phones], &phones.id);
+        // the session manager stayed on that sink, and its port is the speakers' now
+        assert_eq!(back(&memory, &before, &plays(&[&speakers, &buds, &tv], &speakers.id)), Some(tv.id.clone()));
+        // the TV has gone too: the buds; and when they already play, there's nothing to do
+        assert_eq!(back(&memory, &before, &plays(&[&speakers, &buds], &speakers.id)), Some(buds.id.clone()));
+        assert_eq!(back(&memory, &before, &plays(&[&speakers, &buds], &buds.id)), None);
+        // the headphones are still in, and somebody picked the speakers
+        assert_eq!(back(&memory, &before, &plays(&[&speakers, &buds, &tv, &phones], &speakers.id)), None);
+        // a controller's socket had the sound for a moment: that's not what people listened to
+        let pad = Output { aside: true, ..out("pad", "usb", "usb") };
+        memory.heard(&plays(&[&speakers, &pad], &pad.id));
+        memory.heard(&plays(&[&speakers, &pad, &buds], &buds.id));
+        assert_eq!(back(&memory, &plays(&[&speakers, &pad, &buds], &buds.id), &plays(&[&speakers, &pad], &speakers.id)), None);
+        // nobody knows what played before (the watch has just started)
+        assert_eq!(back(&Memory::default(), &before, &plays(&[&speakers, &tv], &speakers.id)), None);
+        assert!(before_that(&memory, None, &before).is_none());
     }
 
     #[test]

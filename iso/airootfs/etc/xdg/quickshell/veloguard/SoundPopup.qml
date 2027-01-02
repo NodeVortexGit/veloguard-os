@@ -124,7 +124,7 @@ Scope {
     readonly property string glyph: subject === "bright" ? "󰃠" : subject === "mic" ? (isMuted ? "󰍭" : "󰍬")
                                   : isMuted ? "󰝟" : current ? kinds.iconFor(current.kind) : "󰕾"
     readonly property string name: subject === "bright" ? "Brightness" : subject === "mic" ? "Microphone"
-                                 : current ? current.name : sink ? sink.description : "Sound"
+                                 : current ? current.name : sink && sink.name !== "auto_null" ? sink.description : "No sound device"
     readonly property string amount: subject === "mic" ? (isMuted ? "off" : "on")
                                    : isMuted ? "muted" : Math.round(value * 100) + "%"
     Outputs { id: kinds; shell: s.shell; visible: false }    // for its icons
