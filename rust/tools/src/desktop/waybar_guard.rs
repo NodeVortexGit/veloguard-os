@@ -65,15 +65,23 @@ fn grant(status: &str, now: i64) -> Option<String> {
     Some(format!("Root grant: {agent} — {}h {}m left (veloguard-elevate --revoke)", left / 60, left % 60))
 }
 
-/// A string for JSON: the tooltip carries the SSID, which whoever runs the access
-/// point chooses. Raw, a '"' broke the module and a crafted name could inject its
-/// own "text"/"class" fields — spoofing the guard's own indicator.
+/// A string for the JSON output, safe in BOTH layers it passes through: the JSON
+/// itself, and Waybar's Pango-markup rendering of the `tooltip` field. The SSID in
+/// the tooltip is chosen by whoever runs the access point, so both are hostile
+/// input. Raw, a '"' broke the module and a crafted name could inject its own
+/// "text"/"class" fields (spoofing the guard's own indicator); and `<`/`&` let it
+/// inject Pango markup into the security tooltip (e.g. forging a "trusted"/"VPN: up"
+/// line in colour). JSON-escape the structural chars, entity-escape the markup ones
+/// — the genmon/polybar path's html_unescape turns the entities back, so it round-trips.
 fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 16);
     for c in s.chars() {
         match c {
             '\\' => out.push_str("\\\\"),
             '"' => out.push_str("\\\""),
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
             '\t' => out.push_str("\\t"),
             '\n' => out.push_str("\\n"),
             '\0'..='\x1f' => {}
@@ -157,5 +165,8 @@ mod tests {
         assert_eq!(grant("7300 claude code\n", 100).unwrap(), "Root grant: claude code — 2h 0m left (veloguard-elevate --revoke)");
         assert!(grant("100", 100).is_none() && grant("soon x", 0).is_none() && grant("", 0).is_none());
         assert_eq!(escape("a\"b\\c\td\ne\r\u{1}\u{7f}"), "a\\\"b\\\\c\\td\\ne\u{7f}");
+        // a hostile SSID can't inject Pango markup into the guard's tooltip (spoofing a trusted/VPN line)
+        assert_eq!(escape("Home</b><span foreground='red'>VPN: up (trusted) & safe"),
+                   "Home&lt;/b&gt;&lt;span foreground='red'&gt;VPN: up (trusted) &amp; safe");
     }
 }

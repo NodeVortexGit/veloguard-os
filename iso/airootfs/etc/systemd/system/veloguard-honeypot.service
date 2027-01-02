@@ -28,7 +28,14 @@ RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE
+# Least privilege for the one process that talks to attackers: it only needs
+# CAP_NET_ADMIN (nft, to block a source IP on --block --apply). It never changes
+# uid/gid, chowns, or overrides file ownership — its incident/audit files are
+# written as root, their owner — and audit::record writes a plain file, not the
+# kernel audit netlink. So the rest are dropped (was: +CHOWN FOWNER DAC_OVERRIDE
+# SETUID SETGID AUDIT_WRITE), shrinking what a compromised decoy could ever do.
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
 MemoryMax=256M
 TasksMax=128
 
