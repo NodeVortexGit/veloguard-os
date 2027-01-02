@@ -271,7 +271,7 @@ printf '%s\n' "$*" >> "$VG_LOG"
 case "$*" in
   *"connection show"*) cat "$VG_KNOWN" 2>/dev/null ;;
   "connection delete id "*) : > "$VG_KNOWN" ;;
-  "connection up id "*) [ "${VG_UP:-ok}" = ok ] || { echo "Error: Connection activation failed: $VG_UP" >&2; exit 4; } ;;
+  "connection up id "*|"connection up uuid "*) [ "${VG_UP:-ok}" = ok ] || { echo "Error: Connection activation failed: $VG_UP" >&2; exit 4; } ;;
   *"--ask device wifi connect"*)
     printf 'Password: '; IFS= read -r pw; echo "Living Room" > "$VG_KNOWN"
     if [ -n "${VG_FAIL:-}" ]; then echo "Error: $VG_FAIL"; exit 10; fi
@@ -340,6 +340,28 @@ printf '%s\n' "${{@: -1}}" >> {said}
             self.assertIn(want, said.read_text())
             self.assertIn("device wifi connect Living Room", self.log.read_text())
             self.assertNotIn(typed, self.log.read_text())
+
+    def test_the_bars_button_opens_the_panels_page_and_the_list_is_the_fallback(self):
+        nmcli = self.NMCLI.replace('case "$*" in', """case "$*" in
+  "-t radio wifi") echo enabled ;;
+  *IN-USE*) echo ":80:WPA2:Living Room" ;;""")
+        stubs = {"nmcli": nmcli,
+                 "qs": '#!/bin/bash\necho "qs $*" >> "$VG_LOG"\necho "$VG_SHOWN"\n',
+                 "veloguard-dmenu": '#!/bin/bash\necho "menu $*" >> "$VG_LOG"\nexit 1\n'}
+        for name, body in stubs.items():
+            (self.d / name).write_text(body); (self.d / name).chmod(0o755)
+        for shown in ("true", "false"):
+            self.log.write_text("")
+            e = {**os.environ, "PATH": f"{self.d}:{os.environ['PATH']}", "VG_LOG": str(self.log), "VG_SHOWN": shown}
+            subprocess.run([program("veloguard-wifi-menu")], env=e, timeout=30, check=True, capture_output=True)
+            log = self.log.read_text()
+            self.assertIn("qs -c veloguard ipc call panel wifi\n", log)
+            self.assertEqual("menu -p Wi-Fi networks" in log, shown == "false", log)
+
+    def test_a_saved_profile_is_connected_by_its_uuid(self):
+        self.assertEqual(self.go("up", "Living Room", "0f5c-AB12")[0], 0)      # whatever its profile is called
+        self.assertEqual(self.log.read_text(), "connection up uuid 0f5c-AB12\n")
+        self.assertEqual(self.go("up", "Living Room", "x; reboot")[0], 2)
 
 
 if __name__ == "__main__":

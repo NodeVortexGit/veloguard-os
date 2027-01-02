@@ -5,6 +5,7 @@
 pub mod bar;
 pub mod clean_config;
 pub mod cmd;
+pub mod dbus;
 pub mod desktop;
 pub mod files;
 pub mod glob;

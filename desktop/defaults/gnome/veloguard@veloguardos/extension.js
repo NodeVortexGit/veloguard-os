@@ -1344,9 +1344,9 @@ function unpatchEndSession() {
 // ── where the sound plays ───────────────────────────────────────────────────
 // `veloguard-sound watch` gives the sound to the device connected last and
 // writes what happened into its state file. The volume has GNOME's own pop-up.
-const SOUND_ICONS = {
-    speakers: 'audio-speakers', headphones: 'audio-headphones', buds: 'audio-headphones',
-    headset: 'audio-headset', tv: 'video-display', bluetooth: 'bluetooth-active',
+const SOUND_ICONS = {       // (the computer's own speakers: the computer)
+    laptop: 'computer', computer: 'computer', speakers: 'audio-speakers', bluetooth: 'audio-speakers',
+    headphones: 'audio-headphones', buds: 'audio-headphones', headset: 'audio-headset', tv: 'video-display',
 };
 
 // Its buttons are the changer: out from the start, not only under the pointer.

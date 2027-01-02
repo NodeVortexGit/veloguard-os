@@ -224,7 +224,7 @@ ShellRoot {
     // The device connected last gets it (veloguard-sound watch, a user service);
     // its state file says so, and the note below shows it over whatever is playing.
     function soundCode(kind) {
-        return ({ headphones: 0xF02CB, headset: 0xF02CE, buds: 0xF184F, tv: 0xF0502, usb: 0xF0553, bluetooth: 0xF09A2 })[kind] || 0xF04C3
+        return ({ laptop: 0xF0322, computer: 0xF07C0, headphones: 0xF02CB, headset: 0xF02CE, buds: 0xF184F, tv: 0xF0502, usb: 0xF0553 })[kind] || 0xF04C3
     }
     FileView {
         property real at: -1

@@ -99,6 +99,21 @@ const WL_ONLY: [&str; 5] = ["0x4331", "0x4358", "0x4359", "0x43a0", "0x43b1"];
 /// Fingerprint sensor vendors libfprint drives.
 const FP_VENDORS: [&str; 8] = ["06cb", "27c6", "138a", "04f3", "10a5", "147e", "08ff", "1c7a"];
 
+fn battery(sys: &Path) -> bool {
+    entries(&sys.join("class/power_supply")).iter().any(|b| rd(&b.join("type")) == "Battery" && rd(&b.join("scope")) != "Device")
+}
+
+/// laptop | desktop | vm | unknown (SMBIOS types: 8 9 10 11 14 30 31 32 portable).
+pub fn chassis(sys: &Path, virt: &str) -> &'static str {
+    match rd(&sys.join("class/dmi/id/chassis_type")).as_str() {
+        "8" | "9" | "10" | "11" | "14" | "30" | "31" | "32" => "laptop",
+        _ if virt != "none" => "vm",
+        _ if battery(sys) => "laptop",
+        "" => "unknown",
+        _ => "desktop",
+    }
+}
+
 pub fn facts(r: &Roots) -> Facts {
     let sys = &r.sys;
     let mut f = Facts::default();
@@ -106,22 +121,9 @@ pub fn facts(r: &Roots) -> Facts {
         f.flags.insert(k.to_string(), v);
     };
 
-    // --- virtualization + chassis (SMBIOS types: 8 9 10 11 14 30 31 32 portable)
+    // --- virtualization + chassis
     let virt = r.virt.clone().unwrap_or_else(detect_virt);
-    let ctype = rd(&sys.join("class/dmi/id/chassis_type"));
-    let mut battery = false;
-    for b in entries(&sys.join("class/power_supply")) {
-        if rd(&b.join("type")) == "Battery" && rd(&b.join("scope")) != "Device" {
-            battery = true;
-        }
-    }
-    let chassis = match ctype.as_str() {
-        "8" | "9" | "10" | "11" | "14" | "30" | "31" | "32" => "laptop",
-        _ if virt != "none" => "vm",
-        _ if battery => "laptop",
-        "" => "unknown",
-        _ => "desktop",
-    };
+    let chassis = chassis(sys, &virt);
     // virt_kvm, virt_qemu, virt_vmware, virt_microsoft, virt_oracle, … (systemd-detect-virt's names)
     if virt != "none" {
         set(&format!("virt_{}", virt.replace('-', "_")), true);
@@ -129,7 +131,7 @@ pub fn facts(r: &Roots) -> Facts {
     set("laptop", chassis == "laptop");
     set("desktop", chassis == "desktop");
     set("vm", chassis == "vm");
-    set("battery", battery);
+    set("battery", battery(sys));
 
     // --- PCI: GPUs, Wi-Fi
     let (mut gi, mut ga, mut gn, mut gsp, mut wl) = (false, false, false, false, false);

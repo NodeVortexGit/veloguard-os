@@ -1,7 +1,10 @@
-//! veloguard-bt-menu — Bluetooth from the bar: on/off, your paired devices
-//! (connect / disconnect, battery when the device reports it), pair a new one.
+//! veloguard-bt-menu — the bar's Bluetooth button: opens the quick panel's live
+//! Bluetooth page. Where the shell can't show it: a list to switch on/off and to
+//! connect your paired devices (battery when the device reports it).
+//! `pair PATH` and `connect PATH` are the page's helper (bt_pair.rs).
 use std::time::Duration;
 
+use super::{bt_pair, quickpanel};
 use crate::{cmd, util};
 
 const PAIR: &str = "\u{f00b0}  Pair a new device…";
@@ -15,11 +18,13 @@ fn note(text: &str) { super::note("Bluetooth", text); }
 /// `bluetoothctl … >/dev/null`, errors shown.
 fn control(args: &[&str]) -> i32 { super::redirected(&[&["bluetoothctl"], args].concat(), true, false) }
 
-pub fn main(_: &[String]) -> i32 {
+pub fn main(args: &[String]) -> i32 {
+    if args.first().is_some_and(|a| a == "pair" || a == "connect") { return bt_pair::main(args); }
     if !util::has_bluetooth() {
         note("This computer has no Bluetooth adapter");
         return 0;
     }
+    if quickpanel::page("bluetooth") { return 0; }
     let state = util::run_for(&["bluetoothctl", "show"], Duration::from_secs(5));
     if !state.contains("Powered: yes") { return turn_on(); }
     let mut rows: Vec<String> = paired().lines().filter_map(device).map(|(mac, name)| row(mac, name)).collect();

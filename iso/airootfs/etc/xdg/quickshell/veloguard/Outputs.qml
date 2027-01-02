@@ -10,8 +10,9 @@ Item {
     property string pending: ""             // just picked, not yet confirmed
     signal chosen(string id)
 
-    readonly property var icons: ({ speakers: "󰓃", headphones: "󰋋", headset: "󰋎", buds: "󱡏", tv: "󰔂",
-                                    usb: "󰕓", digital: "󱊸", car: "󰄋", bluetooth: "󰦢" })
+    // (the computer's own speakers: the computer; a speaker is one that stands for itself)
+    readonly property var icons: ({ laptop: "󰌢", computer: "󰟀", speakers: "󰓃", bluetooth: "󰓃", headphones: "󰋋", headset: "󰋎",
+                                    buds: "󱡏", tv: "󰔂", usb: "󰕓", digital: "󱊸", car: "󰄋" })
     function iconFor(kind) { return icons[kind] || "󰕾" }
 
     // two or four sit evenly in two columns

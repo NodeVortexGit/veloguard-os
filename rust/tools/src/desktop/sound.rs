@@ -107,7 +107,15 @@ struct Output {
 
 /// For the pop-ups and the TV's Sound page.
 fn json(outputs: &[&Output]) -> Value {
-    outputs.iter().map(|o| json!({"id": o.id, "name": o.name, "kind": o.kind, "active": o.active})).collect()
+    static OWN: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
+    let own = OWN.get_or_init(|| if veloguard_hw::probe::chassis(Path::new("/sys"), "none") == "laptop" { "laptop" } else { "computer" });
+    outputs.iter().map(|o| json!({"id": o.id, "name": o.name, "kind": shown(o, own), "active": o.active})).collect()
+}
+
+/// What to draw it as: the computer's own speakers are the computer (`own`), a speaker is one that stands for itself.
+fn shown(o: &Output, own: &'static str) -> &'static str {
+    let built_in = !o.card.is_empty() && !matches!(o.bus.as_str(), "usb" | "bluetooth");
+    if o.kind == "speakers" && built_in { own } else { o.kind }
 }
 
 /// (with a comma locale pactl writes 0,00 into its JSON)
@@ -698,6 +706,13 @@ mod tests {
                                               ("usb", "Podcaster", "", true, "usb"), ("bluetooth", "Ana's AirPods", "Headset", true, "buds")] {
             assert_eq!(kind(bus, name, port, card), want, "{name}");
         }
+    }
+
+    #[test]
+    fn the_computers_own_speakers_look_like_the_computer() {
+        let drawn = |card, bus, kind| shown(&out(card, bus, kind), "laptop");
+        assert_eq!([drawn("c", "pci", "speakers"), drawn("c", "", "speakers"), drawn("c", "pci", "tv")], ["laptop", "laptop", "tv"]);
+        assert_eq!([drawn("c", "bluetooth", "speakers"), drawn("c", "usb", "speakers"), drawn("", "", "speakers")], ["speakers"; 3]);
     }
 
     // --- the rule

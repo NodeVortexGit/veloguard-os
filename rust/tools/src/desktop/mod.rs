@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 use crate::{Tool, cmd, files};
 
 mod bt_menu;
+mod bt_pair;
 mod dmenu;
 mod guard_menu;
 mod hypr;
@@ -25,7 +26,7 @@ mod workspace;
 
 pub const TOOLS: &[Tool] = &[
     Tool { name: "veloguard-albert", links: &[], what: "an application menu in Albert's place, where there is none", run: launcher::main },
-    Tool { name: "veloguard-bt-menu", links: &["/usr/local/bin/veloguard-bt-menu"], what: "Bluetooth from the bar: on/off, your devices", run: bt_menu::main },
+    Tool { name: "veloguard-bt-menu", links: &["/usr/local/bin/veloguard-bt-menu"], what: "the bar's Bluetooth button: the panel's page, or a list; pairs for the page", run: bt_menu::main },
     Tool { name: "veloguard-close-workspace", links: &["/usr/local/bin/veloguard-close-workspace"], what: "close every window on this workspace",
            run: workspace::close },
     Tool { name: "veloguard-dmenu", links: &["/usr/local/bin/veloguard-dmenu"], what: "one menu for every desktop: wofi, rofi or zenity", run: dmenu::main },
@@ -50,7 +51,7 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "veloguard-tor-browser", links: &[], what: "the Tor Project's browser on ARM, where Arch's launcher has none", run: tor_browser::main },
     Tool { name: "veloguard-waybar-guard", links: &["/usr/local/bin/veloguard-waybar-guard"], what: "the guard's state as one line of JSON for the bar",
            run: waybar_guard::main },
-    Tool { name: "veloguard-wifi-menu", links: &["/usr/local/bin/veloguard-wifi-menu"], what: "Wi-Fi from the bar: networks, connect, on/off",
+    Tool { name: "veloguard-wifi-menu", links: &["/usr/local/bin/veloguard-wifi-menu"], what: "the bar's Wi-Fi button: the panel's page, or a list",
            run: wifi_menu::main },
 ];
 

@@ -173,17 +173,39 @@ What makes that possible:
 | `veloguard-desktop-autostart` | Starts the VeloGuard session on niri, COSMIC, i3, Xfce and GNOME. |
 | `veloguard-desktop-setup` | Puts a desktop's VeloGuard configs into an account (the installer runs it; files already there are kept). |
 | `veloguard-polybar` | polybar on i3, with this machine's battery / Wi-Fi filled in. |
+| `veloguard-wifi-menu`, `veloguard-bt-menu` | The bar's network and Bluetooth buttons (below). |
 | `veloguard-sound` | Where the sound plays: `watch` (the service), `list`, `use NAME`, `next`, `show` (below). |
 | `veloguard-osd` | The volume, microphone and brightness keys. |
 
 Changing your mind later: `sudo /opt/veloguard/bin/veloguard-target desktop <desktop> <you>` installs
 another desktop with its VeloGuard rice; pick it at the login screen.
 
+### Wi-Fi and Bluetooth: lists that keep themselves up to date
+
+The bar's two buttons (and the arrows on the quick panel's two tiles) open a list in
+the quick panel's window. It opens with everything the computer already knows and
+follows every change while it's open: signal, new and vanished networks, devices that
+connect, batteries. Rows stay where they are while the pointer is on them.
+
+- **Wi-Fi**: a click connects; the password is asked for in the row, and a wrong one is
+  said there. Right-click a saved network to forget it. The radio is asked to listen
+  again every 4 seconds; a round takes it a few seconds, and a network that's gone
+  leaves the list after two of them.
+- **Bluetooth**: your devices, and under them what's nearby. It searches only while the
+  list is open. A click pairs and connects; codes to compare, show or type appear in
+  the row. Right-click one of your devices to disconnect or forget it.
+- **Keyboard**: arrows, Enter, Right (more), Backspace (to the panel), Escape.
+- Files: `quickshell/veloguard/{WifiMenu,BluetoothMenu,MenuPage,MenuRow}.qml`. They read
+  NetworkManager and BlueZ directly; `veloguard-tv-wifi` connects and
+  `veloguard-bt-menu pair|connect` pairs. Without the panel the two buttons show a
+  plain list. GNOME and Clean Config use their own.
+
 ### Sound: the device connected last plays
 
 Plug in a TV, connect earbuds: the sound moves there by itself, playing streams
 included, and a card at the screen's lower edge says so, with a tile for every
-output. When the device goes, the sound returns to where it was before. Turning the
+output (the computer's own speakers as a laptop or a PC, Bluetooth and USB speakers as
+a speaker). When the device goes, the sound returns to where it was before. Turning the
 volume, muting, the microphone's key and the brightness keys show the same card for a
 moment, only the level.
 

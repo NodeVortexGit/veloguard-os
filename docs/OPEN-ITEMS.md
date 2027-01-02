@@ -96,6 +96,11 @@ at all. The first real run is the check.
   the rule ran with USB sound cards plugged into an emulated computer, and with
   pretend cards that behave like a laptop's HDMI and headphone sockets, a graphics
   card's HDMI and Bluetooth earbuds.
+- Pairing real Bluetooth devices from the Bluetooth list: it ran against BlueZ with a
+  pretend radio on each side (comparing a code) and against a stand-in (typing and
+  showing codes, refusals).
+- The Wi-Fi list with a real card: it ran against NetworkManager with pretend routers,
+  whose radio listens far more slowly than a real one.
 - Proton VPN's app and the VPN lock's two-minute path; a real access point with
   NetworkManager's own policies.
 - `iso/test/boot.sh` with KVM: every boot here was emulated.

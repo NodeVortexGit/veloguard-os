@@ -4,6 +4,8 @@
 // Guard, Voice ID and the microphone, volume and brightness, what's playing,
 // every AI subscription's plan usage, and screenshot / lock / agent / power.
 // Frosted glass (Hyprland layer rule "veloguard-quickpanel"), Frost colours.
+// Wi-Fi and Bluetooth have a menu of their own in the same window
+// (WifiMenu.qml, BluetoothMenu.qml), always up to date while it's open.
 // The same shell draws the "Hey Guard" voice pop-up (VoicePopup.qml) and the
 // sound pop-up (SoundPopup.qml).
 //
@@ -15,6 +17,8 @@
 //
 //   qs -c veloguard ipc call panel toggle     # Super alone, Super+U, the bar's 󰒓
 //   qs -c veloguard ipc call panel usage      # the bar's AI-usage button
+//   qs -c veloguard ipc call panel wifi       # the bar's network button (veloguard-wifi-menu)
+//   qs -c veloguard ipc call panel bluetooth  # the bar's Bluetooth button (veloguard-bt-menu)
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -36,6 +40,8 @@ ShellRoot {
     }
     property bool open: false
     property bool usageOnly: false
+    property string page: ""                // "" the panel itself | wifi | bluetooth
+    property bool fromPanel: false          // that menu was opened from its tile: there's a way back
     // Hyprland closes the panel on a click elsewhere (focus grab); elsewhere
     // it closes when it loses the keyboard after having had it.
     readonly property bool hypr: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
@@ -55,12 +61,14 @@ ShellRoot {
     // the icons' own widths: the plain variant draws them off centre
     readonly property string iconFont: "JetBrainsMono Nerd Font Propo"
 
-    // live state, refreshed while the panel is open
-    property bool wifiThere: true
-    property bool wifiOn: false
-    property string network: ""
-    property bool btThere: true
-    property bool btOn: false
+    // live state, refreshed while the panel is open; Wi-Fi and Bluetooth come
+    // from their menus the moment they change (`told`: where there's none)
+    readonly property bool wifiThere: wifi ? wifi.there : told.wifi !== "none"
+    readonly property bool wifiOn: wifi ? wifi.on : told.wifi === "enabled"
+    readonly property string network: wifi && wifi.there ? wifi.network : told.net || ""
+    readonly property bool btThere: bluetooth ? bluetooth.there : told.bt !== "none"
+    readonly property bool btOn: bluetooth ? bluetooth.on : told.bt === "1"
+    property var told: ({})
     property bool vpnOn: false
     property bool airplane: false
     property bool night: false
@@ -74,12 +82,41 @@ ShellRoot {
     // volume, microphone, brightness, and where the sound goes (SoundPopup.qml)
     SoundPopup { id: sound; shell: root }
 
+    // The two menus, loaded by name: a Quickshell without their modules keeps
+    // the rest of the shell, and the bar's buttons open a plain list instead.
+    readonly property var wifi: wifiMenu.item
+    readonly property var bluetooth: btMenu.item
+    Loader { id: wifiMenu; Component.onCompleted: setSource("WifiMenu.qml", { shell: root }) }
+    // (Quickshell looks for the Bluetooth service once, at first use: not before it runs)
+    Loader { id: btMenu }
+    Process {
+        id: bluez
+        running: true
+        command: ["busctl", "--system", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", "s", "org.bluez"]
+        stdout: SplitParser { onRead: line => { if (line === "b true" && !btMenu.item) btMenu.setSource("BluetoothMenu.qml", { shell: root }) } }
+    }
+    Timer { interval: 1000; running: root.open && !root.bluetooth; repeat: true; triggeredOnStart: true; onTriggered: bluez.running = true }
+
     IpcHandler {
         target: "panel"
-        function toggle(): void { root.usageOnly = false; root.open = !root.open; if (root.open) root.refresh() }
-        function usage(): void { root.usageOnly = true; root.open = true; root.refresh() }
-        function close(): void { root.open = false }
+        function toggle(): void { const other = root.page !== ""; root.show(""); root.open = other || !root.open; if (root.open) root.refresh() }
+        function usage(): void { root.show(""); root.usageOnly = true; root.open = true; root.refresh() }
+        function wifi(): bool { return root.menu("wifi") }
+        function bluetooth(): bool { return root.menu("bluetooth") }
+        function close(): void { root.close() }
     }
+    function show(name) { usageOnly = false; fromPanel = false; page = name }
+    // one of the two menus, or away with it; false: this Quickshell can't show it
+    function menu(name) {
+        if ((name === "wifi" ? wifiMenu : btMenu).status === Loader.Error) return false
+        if (open && page === name) { close(); return true }
+        show(name)
+        open = true
+        return true
+    }
+    function fromTile(name, otherwise) { if (menu(name)) fromPanel = true; else { close(); sh(otherwise) } }
+    function back() { show(""); refresh() }
+    function close() { open = false }
 
     function sh(cmd) { Quickshell.execDetached(["sh", "-c", cmd]) }
     function refresh() { stateProc.running = true; plansProc.running = true }
@@ -94,21 +131,19 @@ ShellRoot {
             "there() { ls -d /sys/class/$1/* >/dev/null 2>&1; };" +
             "echo bri=$(brightnessctl -m -c backlight 2>/dev/null | cut -d, -f4 | tr -d '%');" +
             "echo mic=$(LC_ALL=C pactl get-source-mute @DEFAULT_SOURCE@ 2>/dev/null);" +
-            "there ieee80211 && echo wifi=$(nmcli radio wifi 2>/dev/null) || echo wifi=none;" +
+            (root.wifi ? "" : "there ieee80211 && echo wifi=$(nmcli radio wifi 2>/dev/null) || echo wifi=none;") +
             "echo net=$(veloguard-netid 2>/dev/null | cut -f3);" +
             "veloguard-vpn active >/dev/null 2>&1 && echo vpn=1 || echo vpn=0;" +
             "case $(rfkill list 2>/dev/null) in ''|*'Soft blocked: no'*) echo air=0 ;; *) echo air=1 ;; esac;" +
             "[ \"$(veloguard-session nightlight status)\" = true ] && echo night=1 || echo night=0;" +
             "echo dnd=$(veloguard-session dnd status);" +
-            "if there bluetooth; then timeout 5 bluetoothctl show 2>/dev/null | grep -q 'Powered: yes' && echo bt=1 || echo bt=0; else echo bt=none; fi"]
+            (root.bluetooth ? "" : "if there bluetooth; then timeout 5 bluetoothctl show 2>/dev/null | grep -q 'Powered: yes' && echo bt=1 || echo bt=0; else echo bt=none; fi")]
         stdout: SplitParser { onRead: line => root.learn(line) }
     }
     function learn(line) {
         const i = line.indexOf("="); if (i < 0) return
         const k = line.slice(0, i), v = line.slice(i + 1).trim()
-        if (k === "wifi") { root.wifiThere = v !== "none"; root.wifiOn = v === "enabled" }
-        else if (k === "net") root.network = v
-        else if (k === "bt") { root.btThere = v !== "none"; root.btOn = v === "1" }
+        if (k === "wifi" || k === "net" || k === "bt") root.told = Object.assign({}, root.told, { [k]: v })
         else if (k === "vpn") root.vpnOn = v === "1"
         else if (k === "air") root.airplane = v === "1"
         else if (k === "night") root.night = v === "1"
@@ -123,7 +158,7 @@ ShellRoot {
             onStreamFinished: { try { root.plans = JSON.parse(this.text) } catch (e) { root.plans = [] } }
         }
     }
-    Timer { interval: 2500; running: root.open; repeat: true; onTriggered: stateProc.running = true }
+    Timer { interval: 2500; running: root.open && root.page === ""; repeat: true; onTriggered: stateProc.running = true }
 
     // The panel's window, in the form each desktop takes it:
     //  - Wayland (Hyprland, niri, COSMIC): a layer over the screen
@@ -190,20 +225,30 @@ ShellRoot {
     }
 
     // ── the panel itself ────────────────────────────────────────────────
-    component PanelBody: Rectangle {
-            implicitHeight: body.implicitHeight + 28
-            color: root.glass
-            border.color: root.edge
-            border.width: 1
+    component PanelBody: FocusScope {       // (a scope: typing a password in it isn't losing the focus)
+            implicitHeight: (root.page === "" ? body : menu).implicitHeight + 28
             focus: true
             Keys.onEscapePressed: root.open = false
             onActiveFocusChanged: {
                 if (activeFocus) root.hadFocus = true
                 else if (root.open && root.hadFocus && !root.hypr) root.open = false
             }
+            Rectangle { anchors.fill: parent; color: root.glass; border.color: root.edge; border.width: 1 }
+
+            Loader {
+                id: menu
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
+                focus: true
+                sourceComponent: root.page === "" ? null : root.page === "wifi" ? root.wifi.view : root.bluetooth ? root.bluetooth.view : noBluetooth
+            }
+            Component {
+                id: noBluetooth
+                MenuPage { shell: root; title: "Bluetooth"; empty: root.btThere ? "Bluetooth isn't running" : "This computer has no Bluetooth adapter" }
+            }
 
             ColumnLayout {
                 id: body
+                visible: root.page === ""
                 anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
                 spacing: 12
 
@@ -229,12 +274,12 @@ ShellRoot {
                     // (without a Wi-Fi adapter: the wired network, as a mere sign)
                     Toggle { icon: root.wifiThere ? "󰤨" : "󰈀"; there: root.wifiThere
                              label: !root.wifiThere ? (root.network || "No network") : root.wifiOn ? (root.network || "Wi-Fi") : "Wi-Fi off"
-                             on: root.wifiThere ? root.wifiOn : root.network !== ""
-                             onClicked: root.sh(root.wifiOn ? "nmcli radio wifi off" : "nmcli radio wifi on")
-                             onSecondary: { root.open = false; root.sh("veloguard-wifi-menu") } }
-                    Toggle { icon: root.btThere ? "󰂯" : "󰂲"; label: root.btThere ? "Bluetooth" : "No Bluetooth"; on: root.btOn; there: root.btThere
-                             onClicked: root.sh(root.btOn ? "bluetoothctl power off" : "rfkill unblock bluetooth; bluetoothctl power on")
-                             onSecondary: { root.open = false; root.sh("veloguard-bt-menu") } }
+                             on: root.wifiThere ? root.wifiOn : root.network !== ""; more: root.wifiThere
+                             onClicked: root.wifi ? root.wifi.toggle() : root.sh(root.wifiOn ? "nmcli radio wifi off" : "nmcli radio wifi on")
+                             onSecondary: root.fromTile("wifi", "veloguard-wifi-menu") }
+                    Toggle { icon: root.btThere ? "󰂯" : "󰂲"; label: root.btThere ? "Bluetooth" : "No Bluetooth"; on: root.btOn; there: root.btThere; more: root.btThere
+                             onClicked: root.bluetooth ? root.bluetooth.toggle() : root.sh(root.btOn ? "bluetoothctl power off" : "rfkill unblock bluetooth; bluetoothctl power on")
+                             onSecondary: root.fromTile("bluetooth", "veloguard-bt-menu") }
                     Toggle { icon: "󰒃"; label: root.vpnOn ? "VPN on" : "VPN off"; on: root.vpnOn
                              onClicked: root.sh((root.vpnOn ? "pkexec veloguard-vpn disconnect" : "pkexec veloguard-vpn connect") + "; pkill -RTMIN+7 waybar")
                              onSecondary: { root.open = false; root.sh("veloguard-guard-menu vpn") } }
@@ -371,6 +416,7 @@ ShellRoot {
         property string label
         property bool on
         property bool there: true // false: nothing to switch on this computer
+        property bool more: false // an arrow at its right edge opens its menu, like a right-click
         signal clicked()
         signal secondary()
         Layout.fillWidth: true
@@ -379,10 +425,10 @@ ShellRoot {
         color: on ? Qt.rgba(59 / 255, 91 / 255, 217 / 255, 0.78) : root.tile
         border.color: on ? root.accent2 : root.edge; border.width: 1
         ColumnLayout {
-            anchors.centerIn: parent; spacing: 2
+            anchors.centerIn: parent; anchors.horizontalCenterOffset: t.more ? -arrow.width / 2 : 0; spacing: 2
             Text { Layout.alignment: Qt.AlignHCenter; text: t.icon; color: t.on ? "#ffffff" : root.fg; font { family: root.iconFont; pixelSize: 17 } }
-            Text { Layout.alignment: Qt.AlignHCenter; text: t.label; color: t.on ? "#ffffff" : root.fg; font.pixelSize: 11
-                   elide: Text.ElideRight; Layout.maximumWidth: t.width - 12 }
+            Text { Layout.alignment: Qt.AlignHCenter; text: t.label; textFormat: Text.PlainText; color: t.on ? "#ffffff" : root.fg; font.pixelSize: 11
+                   elide: Text.ElideRight; Layout.maximumWidth: t.width - 12 - (t.more ? arrow.width : 0) }
         }
         MouseArea {
             anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; hoverEnabled: true
@@ -390,6 +436,16 @@ ShellRoot {
             onClicked: m => { if (m.button === Qt.RightButton) t.secondary(); else { t.clicked(); delay.restart() } }
             onEntered: t.border.color = root.accent2
             onExited: t.border.color = t.on ? root.accent2 : root.edge
+        }
+        Rectangle {
+            id: arrow
+            visible: t.more
+            anchors { right: parent.right; top: parent.top; bottom: parent.bottom; margins: 1 }
+            width: 26
+            color: am2.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
+            Rectangle { width: 1; height: parent.height; color: t.on ? Qt.rgba(1, 1, 1, 0.22) : root.edge }
+            Text { anchors.centerIn: parent; text: "󰅂"; color: t.on ? "#ffffff" : root.fg; font { family: root.iconFont; pixelSize: 17 } }
+            MouseArea { id: am2; anchors.fill: parent; hoverEnabled: true; onClicked: t.secondary() }
         }
         Timer { id: delay; interval: 600; onTriggered: stateProc.running = true }
     }

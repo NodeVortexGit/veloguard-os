@@ -1,9 +1,11 @@
-//! veloguard-wifi-menu — Wi-Fi from the bar: networks around you (signal,
-//! security, which one you're on, whether VeloGuard trusts it), connect —
-//! asking for the password if it's new —, Wi-Fi on/off, the full settings.
+//! veloguard-wifi-menu — the bar's Wi-Fi button: opens the quick panel's live
+//! Wi-Fi page. Where the shell can't show it: a list of the networks around you
+//! (signal, security, which one you're on, whether VeloGuard trusts it),
+//! connect — asking for the password if it's new —, Wi-Fi on/off, the settings.
 use std::collections::HashSet;
 use std::process::{Command, Stdio};
 
+use super::quickpanel;
 use crate::{cmd, files, util};
 
 const TRUSTED: &str = "/var/lib/veloguard/trusted-ssids";
@@ -17,6 +19,7 @@ fn note(text: &str) { super::note("Wi-Fi", text); }
 fn settings() -> i32 { cmd::exec(&["alacritty", "-e", "nmtui"]) }
 
 pub fn main(_: &[String]) -> i32 {
+    if quickpanel::page("wifi") { return 0; }
     if cmd::out(&["nmcli", "-t", "radio", "wifi"]) != "enabled" { return turn_on(); }
     // a fresh scan for next time: not waited for
     let _ = Command::new("nmcli").args(["-t", "device", "wifi", "rescan"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();

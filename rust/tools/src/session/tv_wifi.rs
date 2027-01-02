@@ -1,7 +1,8 @@
 //! veloguard-tv-wifi — Wi-Fi for the VeloGuard TV launcher (its Wi-Fi page).
 //!
 //!   veloguard-tv-wifi list          the networks in range (nmcli -t lines)
-//!   veloguard-tv-wifi up SSID       connect with what's saved here;
+//!   veloguard-tv-wifi up SSID [UUID]  connect with what's saved here (UUID:
+//!                                   with exactly that profile);
 //!                                   exit 10 = it needs a password
 //!   veloguard-tv-wifi join SSID     connect; the password comes on stdin (a
 //!                                   command line can be read by any process)
@@ -101,16 +102,23 @@ pub fn main(args: &[String]) -> i32 {
             }
         }
         _ => {
-            eprintln!("usage: veloguard-tv-wifi list | up SSID | join SSID | open SSID");
+            eprintln!("usage: veloguard-tv-wifi list | up SSID [UUID] | join SSID | open SSID");
             return 2;
         }
     }
     match what {
         "up" => {
-            if !known(ssid) {
+            // a profile can have another name than its network
+            let uuid = arg(2);
+            if !uuid.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+                eprintln!("veloguard-tv-wifi: not a profile's UUID");
+                return 2;
+            }
+            if uuid.is_empty() && !known(ssid) {
                 return 10;
             }
-            let (ok, output) = attempt(&["nmcli", "connection", "up", "id", ssid]);
+            let (key, which) = if uuid.is_empty() { ("id", ssid) } else { ("uuid", uuid) };
+            let (ok, output) = attempt(&["nmcli", "connection", "up", key, which]);
             if ok {
                 return 0;
             }
