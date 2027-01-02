@@ -143,3 +143,9 @@ Under emulation (no KVM), each of these cost time once:
   isn't in that environment.
 - Quickshell built against an older Qt than the disc's warns in the user
   journal: rebuild order at Arch, gone with their next Quickshell.
+- Only a "Dummy Output" after someone ran `wpctl` while the sound server was
+  starting: PipeWire 1.6.12 keeps the unfinished answer to a program that quits
+  early and gives it to everyone (`remove_busy_resource` in `impl-device.c`, the
+  same in its master), so a card that has just appeared has no profiles.
+  `systemctl --user restart pipewire pipewire-pulse wireplumber` cures it.
+  VeloGuard's own programs use `pactl`, which can't cause it.

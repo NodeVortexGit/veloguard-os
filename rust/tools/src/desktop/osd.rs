@@ -1,24 +1,18 @@
 //! veloguard-osd volume|mic|brightness up|down|mute — the media keys. They only
-//! change the level: the pop-up watches the sound server itself, and for the
-//! brightness a file written here.
+//! change the level: the pop-up watches the sound server itself. The files written
+//! here tell it of what it can't see there: the brightness, a volume key at either
+//! end (it changes nothing and is answered all the same), a virtual microphone.
 use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 
+use super::sound;
 use crate::{cmd, util};
-
-const SINK: &str = "@DEFAULT_AUDIO_SINK@";
-const SOURCE: &str = "@DEFAULT_AUDIO_SOURCE@";
 
 pub fn main(args: &[String]) -> i32 {
     let arg = |i: usize| args.get(i).map_or("", String::as_str);
     match (arg(0), arg(1)) {
-        ("volume", "up") => {
-            cmd::run(&["wpctl", "set-mute", SINK, "0"]); // turning it up means wanting to hear it
-            cmd::run(&["wpctl", "set-volume", "-l", "1", SINK, "5%+"]);
-        }
-        ("volume", "down") => { cmd::run(&["wpctl", "set-volume", SINK, "5%-"]); }
-        ("volume", "mute") => { cmd::run(&["wpctl", "set-mute", SINK, "toggle"]); }
-        ("mic", "mute") => { cmd::run(&["wpctl", "set-mute", SOURCE, "toggle"]); }
+        ("volume", key) if sound::volume_key(key) => note("volume", sound::level().0),
+        ("mic", "mute") => note("mic", if sound::mic_key() { 100 } else { 0 }),
         ("brightness", "up") => brightness(true),
         ("brightness", "down") => brightness(false),
         _ => {
@@ -39,11 +33,15 @@ fn step(up: bool, now: u32) -> &'static str {
 
 fn brightness(up: bool) {
     let ctl = |set: &[&str]| percent(&cmd::out(&[&["brightnessctl", "-m", "-c", "backlight"], set].concat()));
-    let Some(percent) = ctl(&[]).and_then(|now| ctl(&["s", step(up, now)])) else { return };
+    if let Some(percent) = ctl(&[]).and_then(|now| ctl(&["s", step(up, now)])) { note("brightness", percent) }
+}
+
+/// For the pop-up: this key was pressed, and the level is now that.
+fn note(level: &str, percent: u32) {
     let Some(runtime) = cmd::env("XDG_RUNTIME_DIR") else { return };
     let dir = Path::new(&runtime).join("veloguard");
     let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir);
-    let _ = util::write_atomic(&dir.join("brightness"), &format!("{percent}\n"), 0o600);
+    let _ = util::write_atomic(&dir.join(level), &format!("{percent}\n"), 0o600);
 }
 
 #[cfg(test)]

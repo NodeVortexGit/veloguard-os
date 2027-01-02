@@ -54,8 +54,9 @@ Scope {
         try { d = JSON.parse(text) } catch (e) { return }
         if (!d || !Array.isArray(d.outputs)) return
         // what was already there when the shell started is old news; a file
-        // that only appears later is news if something was plugged in
-        const news = at === undefined ? stateMissing && d.why === "connected" : d.at !== at
+        // that only appears later is news if something was plugged in. Without
+        // a reason only the sound service started again.
+        const news = d.why && (at === undefined ? stateMissing && d.why === "connected" : d.at !== at)
         at = d.at
         outputs = d.outputs
         if (current && current.id === pending) pending = ""
@@ -76,31 +77,50 @@ Scope {
     readonly property PwNode sink: Pipewire.defaultAudioSink
     readonly property PwNode mic: Pipewire.defaultAudioSource
     PwObjectTracker { objects: [Pipewire.defaultAudioSink, Pipewire.defaultAudioSource] }
+    // (for the quick panel)
+    readonly property real volume: sink && sink.audio ? sink.audio.volume : 0
+    readonly property bool muted: !!(sink && sink.audio && sink.audio.muted)
+    function mute() { if (sink && sink.audio) sink.audio.muted = !sink.audio.muted }
+    function set(node, x) {
+        if (!node || !node.audio) return
+        node.audio.volume = Math.max(0, Math.min(1, x))
+        node.audio.muted = false
+    }
     Watch { node: s.sink; onMoved: if (!s.cosmic) s.level("sound") }
     Watch { node: s.mic; muteOnly: true; onMoved: s.level("mic") }
 
     property real brightness: 0
-    property bool briSeen: false
-    FileView {
-        path: s.runtime + "brightness"
+    Presses { key: "brightness"; onPressed: n => { s.brightness = n / 100; s.level("bright") }
+              onFound: n => s.brightness = n / 100 }
+    Presses { key: "volume"; onPressed: if (!s.cosmic) s.level("sound") }
+    // (a virtual microphone's state can only be seen this way)
+    Presses { key: "mic"; onPressed: n => { s.shell.micMuted = n === 0; if (s.mic) s.level("mic") } }
+
+    // veloguard-osd writes each key press down, with the level it led to: at
+    // 0 and at 100 % nothing else tells of one
+    component Presses: FileView {
+        id: p
+        required property string key
+        property bool seen: false
+        signal found(int percent)
+        signal pressed(int percent)
+        path: s.runtime + key
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
-        onLoadFailed: s.briSeen = true
+        onLoadFailed: seen = true
         onLoaded: {
             const n = parseInt(text())
             if (isNaN(n)) return
-            s.brightness = n / 100
-            // each write is a key press, the same number too (at 100 % it still answers)
-            if (s.briSeen) s.level("bright")
-            s.briSeen = true
+            if (seen) pressed(n); else found(n)
+            seen = true
         }
     }
 
     // ── what the header says ────────────────────────────────────────────
     readonly property var node: subject === "mic" ? mic : subject === "sound" ? sink : null
-    readonly property real value: subject === "bright" ? brightness : node && node.audio ? node.audio.volume : 0
-    readonly property bool isMuted: !!(node && node.audio && node.audio.muted)
+    readonly property real value: subject === "bright" ? brightness : node && node.audio ? node.audio.volume : subject === "mic" && !isMuted ? 1 : 0
+    readonly property bool isMuted: node && node.audio ? node.audio.muted : subject === "mic" && shell.micMuted
     readonly property string glyph: subject === "bright" ? "󰃠" : subject === "mic" ? (isMuted ? "󰍭" : "󰍬")
                                   : isMuted ? "󰝟" : current ? kinds.iconFor(current.kind) : "󰕾"
     readonly property string name: subject === "bright" ? "Brightness" : subject === "mic" ? "Microphone"
@@ -108,13 +128,6 @@ Scope {
     readonly property string amount: subject === "mic" ? (isMuted ? "off" : "on")
                                    : isMuted ? "muted" : Math.round(value * 100) + "%"
     Outputs { id: kinds; shell: s.shell; visible: false }    // for its icons
-
-    function setLevel(x) {
-        if (!node || !node.audio) return
-        node.audio.volume = Math.max(0, Math.min(1, x))
-        node.audio.muted = false
-    }
-    function toggleMute() { if (node && node.audio) node.audio.muted = !node.audio.muted }
 
     // ── up and away ─────────────────────────────────────────────────────
     function level(what) {
@@ -322,7 +335,7 @@ Scope {
                     turned -= n * 120
                     if (n === 0 || s.subject === "bright") return
                     // never past 100 % — nor pulled down to it by turning up
-                    s.setLevel(n > 0 ? Math.max(s.value, Math.min(1, s.value + 0.05 * n)) : s.value + 0.05 * n)
+                    s.set(s.node, n > 0 ? Math.max(s.value, Math.min(1, s.value + 0.05 * n)) : s.value + 0.05 * n)
                 }
             }
 
@@ -347,7 +360,8 @@ Scope {
                     horizontalAlignment: Text.AlignHCenter
                     text: s.glyph; color: s.shell.fg
                     font { family: s.shell.iconFont; pixelSize: 26 }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: s.toggleMute() }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: if (s.subject === "mic") Quickshell.execDetached(["veloguard-osd", "mic", "mute"]); else s.mute() }
                 }
                 Text {
                     id: amount
@@ -392,8 +406,8 @@ Scope {
                         enabled: s.subject !== "bright"
                         cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                         preventStealing: true
-                        onPressed: m => { s.dragging = true; s.setLevel(m.x / width) }
-                        onPositionChanged: m => { if (pressed) s.setLevel(m.x / width) }
+                        onPressed: m => { s.dragging = true; s.set(s.node, m.x / width) }
+                        onPositionChanged: m => { if (pressed) s.set(s.node, m.x / width) }
                         onReleased: s.dragging = false
                         onCanceled: s.dragging = false
                     }

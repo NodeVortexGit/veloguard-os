@@ -113,6 +113,46 @@ fn json(outputs: &[&Output]) -> Value {
 /// (with a comma locale pactl writes 0,00 into its JSON)
 fn pactl(args: &[&str]) -> String { cmd::out(&[&["env", "LC_ALL=C.UTF-8", "pactl"], args].concat()) }
 
+/// A volume key: up, down or mute; false for anything else. Never with `wpctl`: it asks the
+/// sound server for every card's settings and may quit before the answer. PipeWire (1.6) then
+/// keeps the unfinished answer and gives it to everyone: keys that change nothing from then on,
+/// or, while the sound server is starting, a card without any output.
+pub fn volume_key(key: &str) -> bool {
+    let sink = "@DEFAULT_SINK@";
+    match key {
+        "up" => {
+            pactl(&["set-sink-mute", sink, "0"]); // turning it up means wanting to hear it
+            pactl(&["set-sink-volume", sink, &louder(level().0)]);
+        }
+        "down" => { pactl(&["set-sink-volume", sink, "-5%"]); }
+        "mute" => { pactl(&["set-sink-mute", sink, "toggle"]); }
+        _ => return false,
+    }
+    true
+}
+
+/// One step up, never beyond 100 % (and back to it, if a mixer went further).
+fn louder(now: u32) -> String {
+    if now > 100 { "100%".into() } else { format!("+{}%", (100 - now).min(5)) }
+}
+
+/// How loud it is in percent (the louder side), and whether it's muted.
+pub fn level() -> (u32, bool) {
+    let volume = pactl(&["get-sink-volume", "@DEFAULT_SINK@"]);
+    (loudest(&volume), pactl(&["get-sink-mute", "@DEFAULT_SINK@"]).ends_with("yes"))
+}
+
+/// The microphone key. Back comes whether it's on now.
+pub fn mic_key() -> bool {
+    pactl(&["set-source-mute", "@DEFAULT_SOURCE@", "toggle"]);
+    !pactl(&["get-source-mute", "@DEFAULT_SOURCE@"]).ends_with("yes")
+}
+
+/// "Volume: front-left: 26214 /  40% / -23.88 dB,   front-right: 29491 /  45% / -20.81 dB …" → 45
+fn loudest(line: &str) -> u32 {
+    line.split_whitespace().filter_map(|w| w.strip_suffix('%')?.parse().ok()).max().unwrap_or(0)
+}
+
 fn listing(what: &str) -> Option<Value> { serde_json::from_str(&pactl(&["-f", "json", "list", what])).ok() }
 
 fn text(v: &Value) -> &str { v.as_str().unwrap_or("") }
@@ -528,6 +568,13 @@ fn watch() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_step_louder_ends_at_100() {
+        assert_eq!([0, 40, 97, 100, 130].map(louder), ["+5%", "+5%", "+3%", "+0%", "100%"]);
+        let both = "Volume: front-left: 26214 /  40% / -23.88 dB,   front-right: 29491 /  45% / -20.81 dB\n        balance 0.11";
+        assert_eq!([loudest(both), loudest("Volume: mono: 0 /   0% / -inf dB"), loudest("")], [45, 0, 0]);
+    }
 
     fn port(kind: &str, available: &str, description: &str, profiles: &[&str]) -> Value {
         json!({"type": kind, "availability": available, "description": description, "priority": 100, "profiles": profiles, "properties": {}})

@@ -17,7 +17,7 @@ mod osd;
 mod polybar;
 mod powermenu;
 mod quickpanel;
-mod sound;
+pub mod sound;
 mod tor_browser;
 mod waybar_guard;
 mod wifi_menu;

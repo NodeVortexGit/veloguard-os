@@ -65,8 +65,6 @@ ShellRoot {
     property bool airplane: false
     property bool night: false
     property bool dnd: false
-    property real volume: 0
-    property bool sinkMuted: false
     property real brightness: -1
     property bool micMuted: false
     property var plans: []
@@ -94,9 +92,8 @@ ShellRoot {
         id: stateProc
         command: ["sh", "-c",
             "there() { ls -d /sys/class/$1/* >/dev/null 2>&1; };" +
-            "echo vol=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null);" +
-            "echo mic=$(wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null);" +
             "echo bri=$(brightnessctl -m -c backlight 2>/dev/null | cut -d, -f4 | tr -d '%');" +
+            "echo mic=$(LC_ALL=C pactl get-source-mute @DEFAULT_SOURCE@ 2>/dev/null);" +
             "there ieee80211 && echo wifi=$(nmcli radio wifi 2>/dev/null) || echo wifi=none;" +
             "echo net=$(veloguard-netid 2>/dev/null | cut -f3);" +
             "veloguard-vpn active >/dev/null 2>&1 && echo vpn=1 || echo vpn=0;" +
@@ -116,9 +113,8 @@ ShellRoot {
         else if (k === "air") root.airplane = v === "1"
         else if (k === "night") root.night = v === "1"
         else if (k === "dnd") root.dnd = v === "true"
-        else if (k === "vol") { const m = v.match(/([0-9.]+)/); root.volume = m ? parseFloat(m[1]) : 0; root.sinkMuted = v.indexOf("MUTED") >= 0 }
-        else if (k === "mic") root.micMuted = v.indexOf("MUTED") >= 0
         else if (k === "bri") root.brightness = v === "" ? -1 : parseInt(v) / 100
+        else if (k === "mic") root.micMuted = v === "Mute: yes"
     }
     Process {
         id: plansProc
@@ -257,15 +253,15 @@ ShellRoot {
                     Toggle { icon: "󰈷"; label: voice.voiceid ? "Voice ID" : "Set up Voice ID"; on: voice.voiceid
                              onClicked: { root.open = false; voice.setup() } }
                     Toggle { icon: root.micMuted ? "󰍭" : "󰍬"; label: root.micMuted ? "Mic off" : "Mic on"; on: !root.micMuted
-                             onClicked: root.sh("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle") }
+                             onClicked: root.sh("veloguard-osd mic mute") }
                 }
 
                 // ── sliders ─────────────────────────────────────────────
                 SliderRow {
                     visible: !root.usageOnly
-                    icon: root.sinkMuted ? "󰝟" : "󰕾"; value: root.volume
-                    onIconClicked: root.sh("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
-                    onMoved: v => root.sh("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ " + v.toFixed(2))
+                    icon: sound.muted ? "󰝟" : "󰕾"; value: sound.volume
+                    onIconClicked: sound.mute()
+                    onMoved: v => sound.set(sound.sink, v)
                 }
                 Outputs {
                     visible: !root.usageOnly && sound.outputs.length > 1
@@ -410,7 +406,11 @@ ShellRoot {
         Slider {
             id: sl
             Layout.fillWidth: true
-            from: 0; to: 1; value: s.value
+            implicitHeight: 24              // its parts have no size of their own: without this it can't be grabbed
+            focusPolicy: Qt.NoFocus         // the panel closes when it loses the focus
+            from: 0; to: 1
+            // (not while it's being dragged: the answer to the last step would pull it back)
+            Binding on value { value: s.value; when: !sl.pressed; restoreMode: Binding.RestoreNone }
             onMoved: s.moved(value)
             background: Rectangle {
                 x: sl.leftPadding; y: sl.topPadding + sl.availableHeight / 2 - height / 2

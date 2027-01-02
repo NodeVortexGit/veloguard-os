@@ -493,9 +493,8 @@ class TheQuickPanelAsksTheMachine(unittest.TestCase):
 
     QML = REPO / "iso/airootfs/etc/xdg/quickshell/veloguard/shell.qml"
     SAYS = {  # a computer without radios, backlight and Bluetooth
-        "wpctl": "case $2 in *SINK*) echo 'Volume: 0.40 [MUTED]' ;; *) exit 1 ;; esac",
         "brightnessctl": """case "$*" in *"-c backlight"*) exit 1 ;; *) echo 'input1::numlock,leds,1,100%,1' ;; esac""",
-        "nmcli": "echo enabled", "rfkill": ":", "bluetoothctl": "exec sleep 60", "veloguard-vpn": "exit 1",
+        "pactl": "echo Mute: yes", "nmcli": "echo enabled", "rfkill": ":", "bluetoothctl": "exec sleep 60", "veloguard-vpn": "exit 1",
         "veloguard-netid": "printf 'wired\\twired:52\\tCable\\twired\\tenp0s1\\n'", "veloguard-session": "echo false",
     }
 
@@ -512,8 +511,7 @@ class TheQuickPanelAsksTheMachine(unittest.TestCase):
         said = dict(line.split("=", 1) for line in r.stdout.splitlines())
         self.assertIn(said.pop("bt"), ("none", "0"), r.stderr)           # ("0": the tests' machine has an adapter)
         self.assertIn(said.pop("wifi"), ("none", "enabled"))
-        self.assertEqual(said, {"vol": "Volume: 0.40 [MUTED]", "mic": "", "bri": "", "net": "Cable",
-                                "vpn": "0", "air": "0", "night": "0", "dnd": "false"})
+        self.assertEqual(said, {"bri": "", "mic": "Mute: yes", "net": "Cable", "vpn": "0", "air": "0", "night": "0", "dnd": "false"})
         # and each is taken as it comes, not when the last one is there
         self.assertIn("SplitParser { onRead: line => root.learn(line) }", qml)
         self.assertEqual({k for k in said} | {"bt", "wifi"}, set(re.findall(r'k === "(\w+)"', qml)))

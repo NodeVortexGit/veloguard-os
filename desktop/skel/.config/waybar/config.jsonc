@@ -134,11 +134,11 @@
   },
   "pulseaudio": {
     "format": "{icon} {volume}%",
-    "format-muted": "󰝟",
+    "format-muted": "󰝟 {volume}%",  // as wide as before: the second right-click hits the same button
     "format-icons": { "headphone": "󰋋", "headset": "󰋎", "default": ["󰕿", "󰖀", "󰕾"] },
     "scroll-step": 5,
     "on-click": "veloguard-sound show",
-    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+    "on-click-right": "veloguard-osd volume mute",
     "tooltip-format": "{desc} · {volume}%"
   },
   "backlight": {
